@@ -7,6 +7,7 @@
 #include "delivery/types/RelayEnvelope.h"
 
 #include <atomic>
+#include <deque>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -31,7 +32,9 @@ struct RelayInbox {
  * others at every kOtherRelaysEverySyncs-th — and all of them on a forced sync (a push or a wake: any relay may hold
  * the mail that woke us). Another relay is polled only once we are registered there. Each inbox keeps its own cursor
  * (persisted, RelayInboxCursors, by relay: a relay made preferred keeps its cursor, one no longer ours loses it) and
- * one poll at a time; a batch is handed to `take` on the ingest lane, then acked on the relay it came from. A message
+ * one poll at a time; a batch is handed to `take` on the ingest lane, then acked on the relay it came from. The next poll
+ * does not wait for that, but the file does, and then the ack: they say what is taken in with every batch before it, so
+ * a device stopped midway reads the rest again when it starts (what it had is dropped as seen). A message
  * that arrives through two relays is taken twice: the receive pipeline drops the second by its id. A cursor counts in
  * one mailbox: the registration we held there (Ports::mailbox, kept beside the cursor). A fresh registration is a new
  * mailbox numbered from the start, so a cursor kept for another one, or while it was not known, is dropped and that
@@ -134,7 +137,10 @@ private:
   bool TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id, Roe<RelayPollResult>& poll);
   /** The cursor kept for `inbox`; none when it was kept for another `mailbox` than this one (dropped then). */
   std::string CursorOf(const Inbox& inbox, const std::string& account_id, const std::string& mailbox);
-  void KeepCursor(const Inbox& inbox, const std::string& account_id, const std::string& cursor);
+  /** The batch up to `cursor` was read: the next poll goes on from there. Its number for TakenIn; none: not ours. */
+  std::optional<uint64_t> KeepCursor(const Inbox& inbox, const std::string& account_id, const std::string& cursor);
+  /** That batch is taken in: writes the file as far as every batch before is too. The cursor to ack, when one is. */
+  std::optional<std::string> TakenIn(const std::string& relay, uint64_t batch);
   /**
    * An older app's file's re-read at `inbox`, after a poll answered `messages` and `next_cursor`: phase 1 takes them all
    * and, once the inbox is read through (an empty page with no cursor), moves to phase 2 (the cursor dropped: true, the
@@ -145,7 +151,18 @@ private:
   /** Phase 2's floor for an older app's file last written at `written_ms`; none when that time cannot be trusted. */
   static std::optional<int64_t> RereadFloor(std::optional<int64_t> written_ms);
   void LoadCursorsLocked(const std::string& account_id);
-  /** Drops the cursors of relays not listed and writes the file (cursors read for an account). */
+  /** How far an inbox is read, and in which mailbox. */
+  struct Place {
+    std::string cursor;
+    std::string mailbox;
+    std::optional<RelayInboxReread> reread;
+  };
+  Place PlaceLocked(const std::string& relay) const;
+  /** The file's places, just read. */
+  void KeepLoadedLocked();
+  /** `relay`'s place changed other than by a batch: the file has it once the batches read before are taken in. */
+  void KeepPlaceLocked(const std::string& relay);
+  /** Drops what is kept of relays not listed and writes the file (cursors read for an account). */
   void SaveCursorsLocked();
   /** SaveCursorsLocked on the ack lane (called without the lock; the task takes it). */
   void SaveCursorsSoon();
@@ -165,6 +182,20 @@ private:
   std::map<std::string, RelayInboxReread> rereads_;
   /** The message ids phase 1 of a re-read took, by relay (RelayOriginKey); lost on a restart (duplicates only). */
   std::map<std::string, std::unordered_set<std::string>> phase1_taken_;
+  /** A batch read and maybe not taken in yet. */
+  struct Read {
+    uint64_t batch = 0;
+    bool taken = false;
+    /** Where the inbox is read once this batch and all before it are taken in. */
+    Place place;
+    std::string cursor;
+    std::string mailbox;
+  };
+  /** Per relay (RelayOriginKey), in the order read, from the first not taken in. */
+  std::map<std::string, std::deque<Read>> read_;
+  /** What the file has: each relay's place with nothing before it left to take in. */
+  std::map<std::string, Place> stored_;
+  uint64_t batches_ = 0;
   uint64_t syncs_ = 0;
   /** What the lanes run for this coordinator (last: gone first, its tear-down waits for them). */
   pp::Lifetime lifetime_;
