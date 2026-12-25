@@ -195,6 +195,11 @@ public:
     }
     return texts;
   }
+  /** The rows of `group_id`'s chat. */
+  std::vector<ThreadMessage> RowsOf(const std::string& group_id) {
+    return store_.GetMessages((*store_.FindGroupThread(group_id))->id).value();
+  }
+  void SetSystemControls(const SystemControlRegistry& controls) { pipeline_.SetSystemControls(&controls); }
   int taken = 0;
   int quiet = 0;
   int twice = 0;
@@ -738,6 +743,57 @@ TEST_F(RelayRecordsTest, WhatAMemberMissedForWantOfTheirCardReachesTheirDevicesO
   ASSERT_TRUE(mesh_->SendGroupMessage(chat, "third"));
   Settle(2);
   EXPECT_TRUE(missed_.ListFor(far.account.account_id)->empty());
+}
+
+// A transaction told of in the chat, days late: a line with its own time, and nothing an app acts on.
+TEST_F(RelayRecordsTest, ATransactionsLineThatComesDaysLateIsOnlyThatLine) {
+  KeepWhatIsMissed();
+  const Peer near = Someone(1);
+  const Peer far = Stranger(1);
+  const std::string chat = GroupOf({&near, &far});
+  SendRelayOptions options;
+  options.content_type = ChatContentType::CryptoTx;
+  options.payload_json =
+      R"({"chain_id":"1","asset":"ETH","amount":"0.5","direction":"out","tx_hash":"0xabc","status":"pending","to_address":"0xdef"})";
+  const auto sent = mesh_->SendGroupMessage(chat, "Sent 0.5 ETH", options);
+  ASSERT_TRUE(sent) << sent.error().message;
+  Settle(1);
+  (void)relay_->Take();
+  // Six days ago, as this device's rows have it.
+  const int64_t then = util::NowUnixMs() - (6LL * 24 * 60 * 60 * 1000);
+  ThreadMessage row = **store_.GetMessage(chat, sent->id);
+  row.thread_id = chat;
+  row.timestamp = then;
+  ASSERT_TRUE(store_.UpdateMessage(row));
+  GroupMissedCopy missed = missed_.ListFor(far.account.account_id)->front();
+  ASSERT_TRUE(missed_.Forget(missed));
+  missed.sent_at = then;
+  ASSERT_TRUE(missed_.Put(missed));
+
+  Learn(far);
+  Settle(1);
+  const std::vector<RelayEnvelope> late = relay_->Take();
+  const AccountCard ours = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+  Reader reader(far.account, *far.devices.front(), ours);
+  reader.BelongsTo("group:g", ours.keys.account_id);
+  int acted = 0;
+  SystemControlRegistry controls; // every family an app could bind
+  SystemControlFamily any;
+  any.name = "any";
+  any.owns = [&acted](const ThreadMessage&) { return ++acted > 0; };
+  any.apply = [](ThreadMessage&, const SystemControlContext&) -> Roe<void> { return {}; };
+  controls.Bind(std::move(any));
+  reader.SetSystemControls(controls);
+  reader.Reads(late);
+  reader.Reads(late);
+  EXPECT_EQ(reader.taken, 1);
+  EXPECT_EQ(reader.twice, 1);
+  const std::vector<ThreadMessage> rows = reader.RowsOf("group:g");
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows.front().content_type, ChatContentType::CryptoTx);
+  EXPECT_EQ(rows.front().text, "Sent 0.5 ETH");
+  EXPECT_EQ(rows.front().timestamp, then) << "its own time, not its arrival's";
+  EXPECT_EQ(acted, 0) << "no family is even asked";
 }
 
 // The relay will not take it now: the row stays, nobody is told again, and the next message that reaches them brings it.

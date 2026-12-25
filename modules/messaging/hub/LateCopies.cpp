@@ -250,7 +250,7 @@ void LateCopies::SettleLocked(const std::string& member) {
       continue;
     }
     if (now.not_now) {
-      run.stopped = true;
+      run.stopped = true; // what a relay did take of it is not counted: it goes again whole
     } else if (OverLocked(run, now) && !rows_.Forget(now.row)) {
       run.stopped = true; // a row that does not go must not bring the message again at once
     }

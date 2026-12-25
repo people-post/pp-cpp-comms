@@ -43,7 +43,8 @@ LateTakes LateShare(size_t members);
 /**
  * Our messages in a group that a member did not get, as we had no key of theirs: which they are is kept
  * (IGroupMissedStore), and they go to that member once a card of theirs is known — the same message id and time, sealed
- * anew, waking nobody. Text, pictures, files, cards and payments; reactions, edits and deletions do not go. The newest
+ * anew, waking nobody. Text, pictures, files, contact cards and a transaction's line in the chat go; reactions, edits,
+ * deletions and what an app acts on (System: payment offers and claims, the group's events) do not. The newest
  * go: as many as this device's share holds (LateShare), at most kMaxMissedCopies.
  *
  * Our card is most of what a late copy takes, and a device drops a message whose sender's card it has not. So the first
