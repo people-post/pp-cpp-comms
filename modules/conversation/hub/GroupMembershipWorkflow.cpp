@@ -1849,6 +1849,7 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
                                                                    const GroupRosterStatement& statement,
                                                                    const std::string& first) {
   namespace codec = group_roster_sync_codec;
+  constexpr size_t kRoomForACard = 20 * 1024; // a member's with one device
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
@@ -1859,7 +1860,6 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
     auto stated = encoded ? codec::WithStatement(*encoded, statement) : std::move(encoded);
     return stated ? codec::WithChanges(*stated, changes) : std::move(stated);
   };
-  const size_t most = MaxDetailBytes();
   auto bare = encode(joined, {});
   if (!bare) {
     return bare.error();
@@ -1868,6 +1868,11 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
   // whoever the newcomer hands it on to; in those after it not, as a device that reads our message has our card.
   codec::CarriedChanges proof =
       group_roster_sync::AddsOf(roster_, joined.group_id, joined.member_identity, codec::kReplyChangesBudgetBytes);
+  // Beside our card, or with it gone ahead when the statement and what proves the join leave it no room (CardAhead).
+  size_t most = MaxDetailBytes();
+  if (const auto least = encode(joined, proof); least && least->size() + kRoomForACard > most) {
+    most = delivery::MaxCopyPlaintextBytes(0) - codec::kBesideDetailBytes;
+  }
   const std::string lead = !first.empty() || proof.changes.empty() ? first : group_change::Id(proof.changes.front());
   codec::CarriedChanges changes =
       group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, lead, codec::RoomBeside(bare->size(), most));

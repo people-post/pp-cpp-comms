@@ -152,6 +152,7 @@ TEST_P(JoinBundleSizeTest, TheNewcomerListsEveryoneAndHasTheirCardsWithTheOwnerO
     bytes += detail.size();
   }
   EXPECT_LE(bundles.size(), 8u);
+  EXPECT_EQ(bob.post.card_ahead, 0) << "our card has room beside each";
   RecordProperty("messages", static_cast<int>(bundles.size()));
   RecordProperty("kilobytes", static_cast<int>(bytes / 1024));
   Carry({&dave});
@@ -280,13 +281,29 @@ TEST_F(JoinBundleTest, ASendThatFailsIsSaidAndGoesAgain) {
   ExpectDaveIsIn();
 }
 
+// A statement that leaves the add no room beside our card, and does without it: our card goes ahead, and they are in.
+// The members' cards come another way then, as for any that has no room.
+TEST_F(JoinBundleTest, AnAddThatHasNoRoomBesideOurCardGoesWithoutIt) {
+  Grow(3, 1);
+  const GroupRosterStatement large = alice.Removed(335);
+  for (Party* p : {&alice, &bob}) {
+    p->Hears(large);
+  }
+  EXPECT_EQ(bob.post.card_ahead, 0);
+  Accepts(bob);
+  EXPECT_EQ(bob.post.card_ahead, 1);
+  EXPECT_FALSE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
+  Carry({&dave});
+  ExpectDaveListsEveryone();
+}
+
 // The statement leaves no room for the add that brings them in: a bundle without it proves nothing, so none goes, and the
 // one who invited is told.
 TEST_F(JoinBundleTest, AnAddWithNoRoomBesideTheStatementIsSaid) {
   std::vector<std::function<void()>> later;
   bob.groups.SetFoldLater([&later](int64_t, std::function<void()> job) { later.push_back(std::move(job)); });
   Grow(3, 1);
-  const GroupRosterStatement large = alice.Removed(320);
+  const GroupRosterStatement large = alice.Removed(395);
   for (Party* p : {&alice, &bob}) {
     p->Hears(large);
   }
