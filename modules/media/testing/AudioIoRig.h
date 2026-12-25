@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace pp::media::media_testing {
@@ -54,7 +55,10 @@ public:
   uint64_t Mixes() const { return mixes_.load(); }
   /** Whether a silence packet counts as sent (then AudioIo paces it). */
   void SetSends(bool sends) { send_.store(sends); }
-  /** The longest time between two captured packets since ResetGap (0: fewer than two since). */
+  /**
+   * The longest time between two captured packets since ResetGap (0: fewer than two since). By steady_clock: Windows'
+   * MonotonicNowMs moves in steps of about 16 ms, so it reads 31 for a true 40.
+   */
   int64_t MaxGapMs() const;
   /** The shortest such time (-1: fewer than two since): a loaded machine only makes one longer. */
   int64_t MinGapMs() const;
@@ -65,7 +69,7 @@ private:
   HearingMeter meter_;
   std::vector<int16_t> silence_;
   int64_t fed_ms_ = 0;
-  int64_t gap_from_ms_ = 0; // the last packet since ResetGap (0: none yet)
+  std::optional<std::chrono::steady_clock::time_point> gap_from_; // the last packet since ResetGap
   int64_t max_gap_ms_ = 0;
   int64_t min_gap_ms_ = -1;
   std::array<uint64_t, 3> packets_{};
