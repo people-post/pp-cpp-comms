@@ -1188,13 +1188,13 @@ void MakeRoomInLinks(GroupRosterStatement& draft) {
 }
 
 /**
- * Still too large, `draft` leaves accounts removed out, until kFreeAfterRemovedLeftOut is free: those `before` lists first,
+ * `draft`, which names no change yet, leaves accounts removed out until kFreeForNames is free: those `before` lists first,
  * and of the older or of the new ones by their removals' ids. Nothing says which has been out the longest, but every
  * device of the owner's leaves out the same, and no one chooses their place by their account. An add of theirs from
- * before is below the floor by then; what is lost is that a member may bring them in again.
+ * before is below the floor by then; what goes with the row is what kept a member from bringing them in again.
  */
 void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement& draft) {
-  if (Fits(draft)) {
+  if (Fits(draft, kFreeForNames)) {
     return;
   }
   std::set<std::string> listed;
@@ -1216,7 +1216,7 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
   while (low < high) {
     const size_t middle = low + ((high - low) / 2);
     without(middle);
-    if (Fits(draft, kFreeAfterRemovedLeftOut)) {
+    if (Fits(draft, kFreeForNames)) {
       high = middle;
     } else {
       low = middle + 1;
@@ -1226,9 +1226,9 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
 }
 
 /**
- * With nobody removed left to leave out, `draft` names fewer of the changes that say a later statement: first not those of
- * `held` whose signer it does not list, which no device holds once it has the statement. Another it has no room to name
- * is taken in as they all are, and stays held: the next fold names it, and is signed soon after (names_for_room).
+ * `draft` names as many of the changes in `draft.folded`, those that say a later statement, as it has room for: first those
+ * of members. No device holds one of `held` whose signer the statement does not list once it has it. A member's that finds
+ * no room is taken in as they all are, and stays held: the next fold names it. How many those are.
  */
 size_t MakeRoomInNames(const std::vector<GroupChange>& held, GroupRosterStatement& draft) {
   if (Fits(draft)) {
@@ -1253,6 +1253,14 @@ size_t MakeRoomInNames(const std::vector<GroupChange>& held, GroupRosterStatemen
   }
   draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(fit));
   return need > fit ? need - fit : 0;
+}
+
+/** What each says is the same, their epochs and floors apart. */
+bool SaysTheSame(const GroupRosterStatement& a, const GroupRosterStatement& b) {
+  GroupRosterStatement as = a;
+  as.roster_epoch = b.roster_epoch;
+  as.change_floor_epoch = b.change_floor_epoch;
+  return group_roster_statement::SignBytes(as) == group_roster_statement::SignBytes(b);
 }
 
 } // namespace
@@ -1348,11 +1356,20 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
       set_title_version();
     }
     FoldInto(base, view, draft, GroupFoldFloor::AtTheStatement);
+    out.settled_all = true;
+    // A name is for one statement, and a removed account's row keeps them out for good: names push none out.
+    std::vector<GroupFoldedChange> names = std::move(draft.folded);
+    draft.folded.clear();
     const std::size_t removed = draft.removed.size();
     MakeRoomInRemoved(base, draft);
-    out.settled_all = true;
     out.removed_for_room = removed - draft.removed.size();
+    draft.folded = std::move(names);
     out.names_for_room = MakeRoomInNames(HeldChanges(roster, metadata.group_id), draft);
+    if (!base.owner_signature_b64.empty() && SaysTheSame(draft, base)) {
+      draft = base; // over the most with nothing to give: no statement after another for that
+      draft.owner_signature_b64.clear();
+      out.names_for_room = 0;
+    }
   }
   if (left_out) {
     *left_out = out;

@@ -104,6 +104,9 @@ TEST_F(FoldInPartsTest, OneWithNoRoomForAnyNameIsNotFollowedByAnother) {
   ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());
   EXPECT_EQ(Held(), kPlacesFromLater);
   EXPECT_EQ(RunsLater(), 0u);
+  const uint64_t epoch = alice.Metadata().roster_epoch;
+  ASSERT_TRUE(alice.groups.FoldNow(kGroup));
+  EXPECT_EQ(alice.Metadata().roster_epoch, epoch) << "nor does it say the same again as a new one";
 }
 
 } // namespace

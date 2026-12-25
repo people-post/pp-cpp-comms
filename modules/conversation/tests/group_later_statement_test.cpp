@@ -225,7 +225,8 @@ TEST_F(GroupLaterStatementTest, ManyMoreThanThePlacesAreGoneAfterAFoldForEverySi
   });
 }
 
-// A store that holds more of them than there are places: the owner folds them all, and a member's go 64 with each fold.
+// A store that holds more of them than there are places: the owner's go with two folds, as one has not the
+// room to name them all, and a member's go 64 with each fold.
 TEST_F(GroupLaterStatementTest, AStoreWithMoreOfThemThanPlacesIsEmptiedAndTakesNewChanges) {
   for (const bool owners : {true, false}) {
     SCOPED_TRACE(owners ? "the owner's" : "a member's");
@@ -247,7 +248,7 @@ TEST_F(GroupLaterStatementTest, AStoreWithMoreOfThemThanPlacesIsEmptiedAndTakesN
       }
       member.Hears(owner.Folds());
     }
-    EXPECT_EQ(folds, owners ? 1u : kMaxHeldChanges / kPlacesFromLater);
+    EXPECT_EQ(folds, owners ? 2u : kMaxHeldChanges / kPlacesFromLater);
     const uint64_t epoch = full.Metadata().roster_epoch;
     EXPECT_EQ(Takes(full, On(epoch, dave, dave.Add(frank.Id()))), grs::ChangeHeld::Proved);
   }

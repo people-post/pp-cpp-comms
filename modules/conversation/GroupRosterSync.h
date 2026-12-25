@@ -266,10 +266,11 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
 bool Fits(const GroupRosterStatement& draft, std::size_t beside = 0);
 
 /**
- * Free after removed accounts were left out for room: some twenty removals more, so that the folds after this one name
- * what they fold, and do not each have to settle whatever is still on its way (GroupFoldFloor::AtTheStatement).
+ * What a statement that settles all (GroupFoldFloor::AtTheStatement) keeps free of removed accounts: room to name the changes
+ * of members that say a later statement (kPlacesFromLater), and, when there are few, for some twenty removals more, so that
+ * the folds after this one name what they fold and do not each settle whatever is still on its way.
  */
-inline constexpr std::size_t kFreeAfterRemovedLeftOut = 6 * 1024;
+inline constexpr std::size_t kFreeForNames = 6 * 1024;
 
 /** What OwnerDraft left out of the view it folds, for the log: counts only. */
 struct OwnerDraftLeftOut {

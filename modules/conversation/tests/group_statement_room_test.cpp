@@ -257,16 +257,43 @@ TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNotHeldOrIsNamedByTheStat
       EXPECT_EQ(Says(*d), Says(owner));
     }
     EXPECT_EQ(member.HeldCount(), 0u);
-    EXPECT_EQ(owner.Title(), "T63");
+    EXPECT_EQ(member.Title(), owner.Title());
     // All of it said again, as by a device that held it all along: who is in and out stays as it is.
     const std::set<std::string> says = Says(owner);
     for (Device* d : {&owner, &member, &away}) {
       ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
       d->Recompute();
       EXPECT_EQ(Says(*d), says);
-      EXPECT_EQ(d->Title(), "T63");
+      EXPECT_EQ(d->Title(), "T63") << "a title that found no place before has one now";
     }
   }
+}
+
+// Changes by who came and went, each said to be on a later statement, ask for more names than there is room for. They push
+// out no one removed: only what is kept free for names does.
+TEST_F(GroupStatementRoomTest, NamesPushOutNoOneRemoved) {
+  GroupRosterStatement start = Full(170);
+  Device owner(hikers);
+  owner.Hears(start);
+  std::vector<GroupChange> all;
+  for (size_t n = 0; n < kPlacesForAny - 1; ++n) {
+    const Person& who = Passing(n);
+    GroupChange add = bob.Add(who.Id());
+    add.base_epoch = start.roster_epoch;
+    all.push_back(bob.Signed(std::move(add)));
+    GroupChange leave = who.Leave({grc::Id(all.back())});
+    leave.base_epoch = 1000;
+    all.push_back(who.Signed(std::move(leave)));
+  }
+  ASSERT_TRUE(grs::HoldCarried(owner.roster, all, hikers.book.Lookup(), kNowMs));
+  owner.Recompute();
+  ASSERT_GT(owner.HeldCount(), 300u);
+  grs::OwnerDraftLeftOut left_out;
+  const GroupRosterStatement next = owner.Folds(&left_out);
+  EXPECT_LE(left_out.removed_for_room, grs::kFreeForNames / 200);
+  EXPECT_FALSE(next.folded.empty());
+  EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
+  EXPECT_EQ(owner.HeldCount(), 0u);
 }
 
 // Two devices of the owner's, that heard the same in another order, leave out the same: of those listed before, the ones
@@ -319,7 +346,7 @@ TEST_F(GroupStatementRoomTest, ARowBelowTheFloorStillKeepsAMemberFromBringingThe
     SCOPED_TRACE(with_the_row);
     GroupRosterStatement s = Full(1, 9);
     s.links.clear();
-    s.members.resize(5);
+    s.members = hikers.Statement(1).members;
     s.change_floor_epoch = 9;
     if (!with_the_row) {
       s.removed.clear();
