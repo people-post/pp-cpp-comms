@@ -21,7 +21,8 @@ pp_comms_apply_warnings(pp_live_types)
 # (LiveSessionPath: the session's path; LivePairPathLogic, LivePlannerSelectLogic, LiveTxOnlyEscalation,
 # SeedParkOutcome), why and whom a pair path reaches (LivePairReach), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), the participants'
 # liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's), and the data
-# track's numbering, resends and gaps (LiveDataTrack, traffic-classes TC009).
+# track's numbering, resends and gaps (LiveDataTrack, traffic-classes TC009), and what names and proves a relay seat
+# (RelaySeatKeys, MEDIA_FRAMES § Seats and keys).
 pp_comms_add_library(pp_live
   SOURCES
     LiveAdaptation.cpp
@@ -43,6 +44,7 @@ pp_comms_add_library(pp_live
     LiveSignalCodec.cpp
     MediaKeyWrap.cpp
     ParticipantLiveness.cpp
+    RelaySeatKeys.cpp
   PUBLIC_LIBS
     pp_live_types
     pp_core_error
