@@ -95,7 +95,6 @@ struct FaultScript::State {
   /** The hearing check on what the speakers played (48 kHz only; the first channel). */
   mutable std::mutex heard_mu;
   HearingMeter heard;
-  int64_t heard_fed_ms = 0;
 
   void FeedPlayed(const int16_t* pcm, const int frames, const int channels) {
     std::vector<int16_t> mono(static_cast<size_t>(frames));
@@ -103,8 +102,7 @@ struct FaultScript::State {
       mono[static_cast<size_t>(f)] = pcm[static_cast<ptrdiff_t>(f) * channels];
     }
     std::lock_guard lock(heard_mu);
-    heard_fed_ms = util::MonotonicNowMs();
-    heard.Feed(mono.data(), mono.size(), heard_fed_ms);
+    heard.Feed(mono.data(), mono.size(), util::MonotonicNowMs());
   }
 
   /** Counts the call, then lets its fault act: holds it (Hang), slows it (Slow), or says how it ends (a Fail's own
@@ -526,17 +524,12 @@ void FaultScript::StartUnits(const UnitDirection direction) {
 
 HearingMeter::Reading FaultScript::Played() const {
   std::lock_guard lock(state_->heard_mu);
-  HearingMeter::Reading reading = state_->heard.Read();
-  if (util::MonotonicNowMs() - state_->heard_fed_ms > HearingMeter::kHoldMs) {
-    reading.tone_hz = 0; // nothing played for a while: nothing heard
-  }
-  return reading;
+  return state_->heard.Read(util::MonotonicNowMs());
 }
 
 void FaultScript::ResetPlayed() {
   std::lock_guard lock(state_->heard_mu);
   state_->heard = HearingMeter();
-  state_->heard_fed_ms = 0;
 }
 
 bool FaultScript::UnitsStopped(const UnitDirection direction) const {

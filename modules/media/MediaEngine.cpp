@@ -2306,7 +2306,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
       s.last_rx_ms = track->last_rx_ms;
       s.peak_level = track->peak_level;
       if (impl->hearing_check.load(std::memory_order_relaxed)) {
-        const HearingMeter::Reading heard = track->hearing.Read();
+        const HearingMeter::Reading heard = track->hearing.Read(util::MonotonicNowMs());
         s.heard_tone_hz = heard.tone_hz;
         s.heard_level = heard.level;
         s.heard_since_ms = heard.since_ms;
