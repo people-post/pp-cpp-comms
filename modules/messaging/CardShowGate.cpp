@@ -25,4 +25,8 @@ bool CardShowGate::Allow(const std::string& account, const bool tied, const int6
   return true;
 }
 
+std::string CardShownMark(const int64_t card_at, const int64_t now_ms) {
+  return "card_shown/" + std::to_string(card_at) + "/" + std::to_string(now_ms / kCardShowGapMs);
+}
+
 } // namespace pp::messaging

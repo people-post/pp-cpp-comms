@@ -246,8 +246,13 @@ protected:
     ASSERT_TRUE(identity_.SetDek(Dek(3)) && psk_.SetDek(Dek(3)) && store_.SetDek(Dek(3)));
     ASSERT_TRUE(identity_.LoadOrCreate());
     relay_ = std::make_shared<KeepingRelay>();
+    StartMessaging();
+  }
+  /** The messaging of one run of the app, on the stores of the runs before it. */
+  void StartMessaging() {
     mesh_ =
         std::make_unique<MeshDeliveryOrchestrator>(store_, contacts_, identity_, relay_, inbox_, keys_, psk_, roster_);
+    mesh_->SetControlLaneSeen(&lane_seen_);
     mesh_->SetProfileDataDir(dir_.string());
     mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
         .preferred = relay_, .history = relay_, .sender = relay_.get(), .inboxes = {RelayInbox{"https://r", relay_}}});
@@ -410,6 +415,7 @@ protected:
   InMemoryPeerCardStore card_rows_;
   WatchedPeerCards watched_;
   GroupMissedMemory missed_;
+  InMemoryControlLaneSeenStore lane_seen_;
   PeerCards cards_;
   AccountKeyResolver keys_;
   std::shared_ptr<KeepingRelay> relay_;
@@ -972,6 +978,59 @@ TEST_F(RelayRecordsTest, ThoseWeKnowAreAnsweredWhateverTheRestAsk) {
   mesh_->AnswerCardAsk(self, known.account.account_id);
   Settle(kUntiedCardShowsPerWindow + 1);
   EXPECT_EQ(relay_->Take().back().recipient_account_id, known.account.account_id);
+}
+
+// The app stopped and started again, more than once: the same ten minutes hold.
+TEST_F(RelayRecordsTest, AnAccountSentOurCardByAnEarlierRunIsNotSentItAgain) {
+  WeHave(1);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(1);
+  const Peer other = Someone(1);
+  const int64_t block = util::NowUnixMs() / kCardShowGapMs;
+  mesh_->AnswerCardAsk(self, peer.account.account_id);
+  Settle(1);
+  for (int run = 0; run < 2; ++run) {
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    mesh_.reset();
+    StartMessaging();
+    (void)relay_->Take();
+    mesh_->AnswerCardAsk(self, peer.account.account_id);
+    mesh_->AnswerCardAsk(self, run == 0 ? other.account.account_id : peer.account.account_id);
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    if (util::NowUnixMs() / kCardShowGapMs != block) {
+      GTEST_SKIP() << "the clock's ten minutes ended meanwhile";
+    }
+    Settle(run == 0 ? 1 : 0);
+  }
+}
+
+TEST_F(RelayRecordsTest, WithNoMarkToReadThisRunsCountDecides) {
+  class Unreadable final : public IControlLaneSeenStore {
+  public:
+    Roe<bool> FirstSight(const std::string&, const std::string&, int64_t) override { return Error("locked"); }
+    void Forget(const std::string&, const std::string&) override {}
+  } unreadable;
+  WeHave(1);
+  mesh_->SetControlLaneSeen(&unreadable);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(1);
+  mesh_->AnswerCardAsk(self, peer.account.account_id);
+  mesh_->AnswerCardAsk(self, peer.account.account_id);
+  Settle(1);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  mesh_->SetControlLaneSeen(&lane_seen_);
+}
+
+// A mark stands under the account beside its messages' ids: a message that names one as its id is no message.
+TEST_F(RelayRecordsTest, AMessageWithAMarkForItsIdIsRefusedAsItIsRead) {
+  WeHave(1);
+  const Peer peer = Someone(1);
+  mesh_->AnswerCardAsk(mesh_->OwnAccountCards().DevicePeerId().value(), peer.account.account_id);
+  Settle(1);
+  RelayEnvelope envelope = relay_->Take().front();
+  EXPECT_TRUE(ParseRelayEnvelope(RelayEnvelopeToJson(envelope)));
+  envelope.message_id = CardShownMark(1, 1);
+  EXPECT_FALSE(ParseRelayEnvelope(RelayEnvelopeToJson(envelope)));
 }
 
 } // namespace

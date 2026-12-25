@@ -470,13 +470,24 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
 }
 
 bool MeshDeliveryOrchestrator::MaySendCardTo(const std::string& account) {
-  const auto card = own_cards_.Card(util::NowUnixMs());
+  const int64_t now_ms = util::NowUnixMs();
+  const auto card = own_cards_.Card(now_ms);
   if (!card) {
     return false;
   }
   const bool tied = Tied(account);
-  std::lock_guard lock(card_asks_mutex_);
-  return card_show_gate_.Allow(account, tied, card->issued_at, util::MonotonicNowMs());
+  {
+    std::lock_guard lock(card_asks_mutex_);
+    if (!card_show_gate_.Allow(account, tied, card->issued_at, util::MonotonicNowMs())) {
+      return false;
+    }
+  }
+  if (control_lane_seen_) {
+    // An earlier run may have sent it. Not readable: this run's count alone.
+    const auto first = control_lane_seen_->FirstSight(account, CardShownMark(card->issued_at, now_ms), now_ms);
+    return !first || *first;
+  }
+  return true;
 }
 
 void MeshDeliveryOrchestrator::AnswerCardAsk(const std::string& to_device, const std::string& asker_account) {

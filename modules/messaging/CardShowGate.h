@@ -40,4 +40,13 @@ private:
   std::deque<int64_t> untied_ms_; // within the window, oldest first
 };
 
+/**
+ * What stands for "sent our card issued at `card_at`" in the ten minutes of the wall clock around `now_ms`, kept under the
+ * account beside the ids of its control messages (IControlLaneSeenStore): that outlives this run, which the gate does
+ * not. A received message's id holds letters, digits, '-' and '_' (ParseRelayEnvelope), so none is ever a mark.
+ *
+ * With the clock set forward or back it is another ten minutes: a card more, or none until these are over.
+ */
+std::string CardShownMark(int64_t card_at, int64_t now_ms);
+
 } // namespace pp::messaging

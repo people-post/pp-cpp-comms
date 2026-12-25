@@ -11,7 +11,8 @@ namespace pp::delivery {
 /**
  * Control-lane ids already applied, per sender: a lane message is applied at most once — a relay redelivery, a second
  * transport or a replay within the freshness window is dropped. Any thread. The app's storage keeps them; tests use an
- * in-memory one.
+ * in-memory one. An entry leaves by its age alone (kRetentionMs), never to make room: one that left early would let its
+ * message be applied again. Beside the ids it holds a few marks of what was sent (CardShownMark), which no id can be.
  */
 class IControlLaneSeenStore {
 public:

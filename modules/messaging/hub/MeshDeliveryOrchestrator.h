@@ -650,7 +650,10 @@ private:
    * for one (RelayReceivePipeline::ReplayHeldControl) are checked again on a worker, and followed up as on arrival.
    */
   void ReplayHeldControl(const std::string& account);
-  /** Counts one card to `account` in card_show_gate_; false: not now. Reads the address book and the rosters. */
+  /**
+   * Counts one card to `account`, in card_show_gate_ and with a mark that outlives this run (CardShownMark); false: not
+   * now. Reads the address book and the rosters.
+   */
   bool MaySendCardTo(const std::string& account);
   CardShowGate card_show_gate_; // under card_asks_mutex_
   std::function<bool(const std::string& account)> tied_;

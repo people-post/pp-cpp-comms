@@ -72,5 +72,15 @@ TEST(CardShowGateTest, TheListBoundsItselfAndNothingLeavesItEarly) {
   EXPECT_FALSE(gate.Allow("one", true, kCard, 0) && gate.Allow("one", true, kCard, 1));
 }
 
+TEST(CardShowGateTest, AMarkIsOneForACardAndTenMinutesAndNoMessagesId) {
+  const int64_t now = kCard + 5;
+  const std::string mark = CardShownMark(kCard, now);
+  EXPECT_EQ(mark, CardShownMark(kCard, now + 1));
+  EXPECT_NE(mark, CardShownMark(kCard + 1, now)) << "a newer card";
+  EXPECT_NE(mark, CardShownMark(kCard, now + kCardShowGapMs));
+  EXPECT_NE(mark, CardShownMark(kCard, now - kCardShowGapMs));
+  EXPECT_NE(mark.find('/'), std::string::npos) << "which a received message's id may not hold";
+}
+
 } // namespace
 } // namespace pp::messaging
