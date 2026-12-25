@@ -89,6 +89,28 @@ size_t GroupChangePlaces::Count(bool One::* const kind) const {
   }));
 }
 
+bool GroupChangePlaces::EndsAStatementsPlace(const One& one) {
+  if (!one.account) {
+    return false;
+  }
+  for (size_t n = 0; n < one.account->begun.size(); ++n) {
+    if (one.account->ended_by[n] == one.ending && one.account->begun[n].id.empty()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool GroupChangePlaces::StatementsPlaceIsFree(const GroupChange& ending) {
+  const Account& account = AccountOf(ending.kind == GroupChangeKind::Leave ? ending.signer : ending.member);
+  return !account.begun.empty() && account.begun.front().id.empty() && account.ended_by.front() == Account::kFree;
+}
+
+size_t GroupChangePlaces::CountLater() const {
+  return static_cast<size_t>(std::count_if(held_.begin(), held_.end(),
+                                           [](const One& one) { return one.later && !EndsAStatementsPlace(one); }));
+}
+
 const GroupChangeVerdict* GroupChangePlaces::VerdictOn(const std::string& id) const {
   const auto found = verdicts_.find(id);
   return found == verdicts_.end() ? nullptr : found->second;
@@ -102,7 +124,8 @@ bool GroupChangePlaces::Counts(const GroupChange& change, const std::string& id)
 GroupChangePlaces::One GroupChangePlaces::Of(const GroupChange& change, const std::string& id) const {
   const GroupChangeVerdict* verdict = VerdictOn(id);
   return {.unsettled = !verdict || !FoldsIn(*verdict),
-          .outsiders = bound_outsiders_ && !statement_.Lists(change.signer) && !view_.Lists(change.signer)};
+          .outsiders = bound_outsiders_ && !statement_.Lists(change.signer) && !view_.Lists(change.signer),
+          .later = change.base_epoch > statement_.roster_epoch};
 }
 
 bool GroupChangePlaces::Put(const GroupChange& change, const std::string& id) {
@@ -137,6 +160,12 @@ bool GroupChangePlaces::Take(const GroupChange& change, const std::string& id) {
   const bool unbound = (!one.unsettled || Count(&One::unsettled) < kPlacesUnsettled) &&
                        (!one.outsiders || Count(&One::outsiders) < kPlacesOfOutsiders);
   if (!unbound && !Counts(change, id)) {
+    return false;
+  }
+  // Only what no fold settles is refused whatever the count: it would keep its place for good. One that changes nothing
+  // here takes a place, and the next fold names it.
+  if (one.later &&
+      (one.unsettled || (CountLater() >= kPlacesFromLater && !(Counts(change, id) && StatementsPlaceIsFree(change))))) {
     return false;
   }
   if (Put(change, id) || (unbound && held_.size() - pairs_ <= kPlacesForAny)) {

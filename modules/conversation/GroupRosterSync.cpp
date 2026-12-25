@@ -487,7 +487,10 @@ std::set<std::string> WithAPlace(const GroupMetadata& metadata, const std::vecto
                                  const int64_t now_ms, const bool handed_on) {
   std::set<std::string> with;
   const std::optional<GroupRosterStatement> statement = Held(metadata);
-  if (!statement || held.size() + fresh.size() <= std::min(kPlacesUnsettled, kPlacesOfOutsiders)) {
+  const bool later = statement && std::any_of(fresh.begin(), fresh.end(), [&statement](const CheckedGroupChange* one) {
+                       return one->change.base_epoch > statement->roster_epoch;
+                     });
+  if (!statement || (!later && held.size() + fresh.size() <= std::min(kPlacesUnsettled, kPlacesOfOutsiders))) {
     for (const CheckedGroupChange* one : fresh) {
       if (held.size() + with.size() < kPlacesForAny) {
         with.insert(one->id);

@@ -23,6 +23,8 @@ inline constexpr size_t kPlacesForAny = 224;
 /** Of those for anything, how many a fold may leave held (FoldsIn), and how many accounts that are not in may sign. */
 inline constexpr size_t kPlacesUnsettled = 64;
 inline constexpr size_t kPlacesOfOutsiders = 64;
+/** Of those for anything, how many may say a later statement than the one held (a change says the one it was made on). */
+inline constexpr size_t kPlacesFromLater = 64;
 static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
 
 /**
@@ -42,6 +44,11 @@ static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
  * What a fold does not settle (no card here, a revoke of a link nobody holds) keeps its place through every fold, so
  * kPlacesUnsettled bounds it; kPlacesOfOutsiders bounds what accounts that are not in sign. Only an ending passes these
  * two for the pair it makes.
+ *
+ * No statement's floor settles a change that says a later one: it takes a name. So kPlacesFromLater bounds them, and only
+ * an ending paired with a member's place in the statement passes it: who leaves is gone and cannot be asked again. One that
+ * finds no place is refused, and so is one no fold settles; it comes again by catch-up, and is as any other once the
+ * statement it was made on is held.
  */
 class GroupChangePlaces {
 public:
@@ -89,6 +96,7 @@ private:
   struct One {
     bool unsettled = false;
     bool outsiders = false;
+    bool later = false;
     Account* account = nullptr;
     size_t ending = 0;
   };
@@ -100,6 +108,12 @@ private:
   One Of(const GroupChange& change, const std::string& id) const;
   /** Of those held, how many are `kind`, the endings in a pair apart. */
   size_t Count(bool One::* kind) const;
+  /** Of those held, how many say a later statement, the endings of a place in the statement apart. */
+  size_t CountLater() const;
+  /** It is paired with its account's place in the statement. */
+  static bool EndsAStatementsPlace(const One& one);
+  /** The statement lists whom `ending` is about, and no ending held is paired with that place (an account's first). */
+  bool StatementsPlaceIsFree(const GroupChange& ending);
   /** Holds it, whatever the places; true when that made one more pair. */
   bool Put(const GroupChange& change, const std::string& id);
 
