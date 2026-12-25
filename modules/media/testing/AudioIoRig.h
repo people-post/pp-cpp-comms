@@ -50,6 +50,8 @@ public:
   void SetSends(bool sends) { send_.store(sends); }
   /** The longest time between two captured packets since ResetGap (0: fewer than two since). */
   int64_t MaxGapMs() const;
+  /** The shortest such time (-1: fewer than two since): a loaded machine only makes one longer. */
+  int64_t MinGapMs() const;
   void ResetGap();
 
 private:
@@ -59,6 +61,7 @@ private:
   int64_t fed_ms_ = 0;
   int64_t gap_from_ms_ = 0; // the last packet since ResetGap (0: none yet)
   int64_t max_gap_ms_ = 0;
+  int64_t min_gap_ms_ = -1;
   std::array<uint64_t, 3> packets_{};
   uint64_t os_packets_ = 0;
   bool last_voice_ = false;
