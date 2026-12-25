@@ -15,6 +15,8 @@
 #include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/LinkHandshake.h"
+#include "core/crypto/ProfileSecretsEngine.h"
+#include "core/crypto/RecoveryPhrase.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/testing/InMemoryPeerCards.h"
@@ -180,6 +182,47 @@ TEST_F(OwnAccountTest, BeforeMessagingNothingOfOursIsThere) {
   account_.ExpectDeviceJoin(1); // no card of ours: nothing to expect a join on
   account_.AnnounceOwnDevicesToContacts();
   EXPECT_TRUE(announced_.empty());
+}
+
+// A restore says why it failed in a way a caller can word: another account on the profile, or a wrong PIN, keeps its
+// category and code through it.
+TEST_F(OwnAccountTest, ARestoreKeepsWhyTheImportFailed) {
+  Registered(); // the account to restore: its phrase, and its exported locker file
+  AccountLockerWorkflow locker(*identity_, *contacts_, AccountLockerWorkflow::Sources{});
+  const std::string saved_copy = locker.ExportFileJson().value();
+  const SecretText phrase = core::EncodeRecoveryPhrase(identity_->RecoverySeed().value().value()).value();
+
+  const std::filesystem::path here = dir_ / "here"; // the profile it is restored onto holds another account
+  std::filesystem::create_directories(here);
+  IdentityStore identity(here.string(), "here");
+  ContactsStore contacts(here.string());
+  core::ProfileSecretsEngine secrets;
+  ASSERT_TRUE(static_cast<bool>(secrets.Initialize(here.string())));
+  secrets.RegisterDekConsumer(&identity);
+  ASSERT_TRUE(static_cast<bool>(secrets.Unlock(SecretText("1234"))));
+  ASSERT_TRUE(static_cast<bool>(identity.LoadOrCreate()));
+  ASSERT_TRUE(static_cast<bool>(identity.Modify([](LocalIdentity& ours) { return ours.account_held = true; })));
+  account_.SetPorts({.initialized = []() { return true; },
+                     .messaging_ready = []() { return false; },
+                     .identity = [&identity]() { return &identity; },
+                     .contacts = [&contacts]() { return &contacts; },
+                     .secrets = [&secrets]() { return &secrets; }});
+  account_.OpenLocker(identity, contacts, here.string());
+
+  const Roe<void> other = account_.RestoreFromRecoveryPhrase(phrase, SecretText("1234"), {saved_copy});
+  ASSERT_FALSE(static_cast<bool>(other));
+  EXPECT_EQ(AppError::CategoryOf(other.error()), ErrorCategory::Auth) << other.error().message;
+  EXPECT_EQ(other.error().code, static_cast<int32_t>(Err::Auth::ProfileHoldsOtherAccount));
+  EXPECT_EQ(other.error().message.rfind("Account restore failed: ", 0), 0U) << other.error().message;
+
+  secrets.Lock();
+  const Roe<void> wrong = account_.RestoreFromRecoveryPhrase(phrase, SecretText("4321"), {saved_copy});
+  ASSERT_FALSE(static_cast<bool>(wrong));
+  EXPECT_EQ(AppError::CategoryOf(wrong.error()), ErrorCategory::Pin) << wrong.error().message;
+  EXPECT_FALSE(secrets.IsUnlocked());
+  account_.CloseLocker();
+  account_.SetPorts({});
+  secrets.UnregisterDekConsumer(&identity);
 }
 
 TEST_F(OwnAccountTest, WithOurCardThisDeviceIsTheMainAndOnlyOneAndTheRegistrationsCarryIt) {
