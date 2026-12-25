@@ -446,16 +446,10 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   if (account.empty() || own_cards_.SignedOut()) {
     return;
   }
-  {
-    std::lock_guard lock(card_asks_mutex_);
-    const int64_t now = util::MonotonicNowMs();
-    auto [it, fresh] = cards_shown_.try_emplace(account, now);
-    if (!fresh && now - it->second < kShowCardGapMs) {
+  AppRuntime::PostWorkerNormal([this, account]() {
+    if (!MaySendCardTo(account)) {
       return;
     }
-    it->second = now;
-  }
-  AppRuntime::PostWorkerNormal([this, account]() {
     if (auto sent = delivery_.Lane().Send(account, DeviceListNotice(), false, true); !sent) {
       log().info << "card not shown to " << pp::logging::LogId(account) << ": " << sent.error().message;
       return;
@@ -465,10 +459,23 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   });
 }
 
+bool MeshDeliveryOrchestrator::MaySendCardTo(const std::string& account) {
+  const auto card = own_cards_.Card(util::NowUnixMs());
+  if (!card) {
+    return false;
+  }
+  const bool tied = Tied(account);
+  std::lock_guard lock(card_asks_mutex_);
+  return card_show_gate_.Allow(account, tied, card->issued_at, util::MonotonicNowMs());
+}
+
 void MeshDeliveryOrchestrator::AnswerCardAsk(const std::string& to_device, const std::string& asker_account) {
   auto self = own_cards_.DevicePeerId();
   if (!self || *self != to_device) {
     return; // the device named answers (its siblings hold the same list)
+  }
+  if (!MaySendCardTo(asker_account)) {
+    return;
   }
   if (auto sent = delivery_.Lane().Send(asker_account, DeviceListNotice(), false, true); !sent) {
     log().info << "card not sent to " << pp::logging::LogId(asker_account) << ": " << sent.error().message;

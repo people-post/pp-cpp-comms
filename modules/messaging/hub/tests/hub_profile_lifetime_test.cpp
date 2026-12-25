@@ -23,6 +23,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "messaging/testing/TestAccount.h"
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -170,6 +171,20 @@ TEST_F(HubProfileLifetimeTest, ARosterChangeAfterShutdownNoLongerReachesTheHub) 
   ASSERT_TRUE(profile_->rosters->UpsertMetadata(metadata));
   EXPECT_EQ(session.roster_changes, 1);
   hub_->SetLifecycleListener(nullptr);
+}
+
+TEST_F(HubProfileLifetimeTest, TheMessagingKnowsWhomWeHaveATieWith) {
+  ASSERT_TRUE(Open());
+  const test::TestAccount bo = test::TestAccount::Make();
+  const test::TestAccount cy = test::TestAccount::Make();
+  Contact contact;
+  contact.id = "c1";
+  contact.display_name = "Bo";
+  contact.ids.push_back({.kind = core::ContactIdKind::Account, .value = bo.account_id});
+  ASSERT_TRUE(profile_->contacts->Upsert(contact));
+  EXPECT_TRUE(hub_->MeshMessaging().Tied(bo.account_id));
+  EXPECT_FALSE(hub_->MeshMessaging().Tied(cy.account_id));
+  Close();
 }
 
 // A worker's step with the groups (a call's catch-up, a guest's invite) against a sign-out: it runs only while the groups
