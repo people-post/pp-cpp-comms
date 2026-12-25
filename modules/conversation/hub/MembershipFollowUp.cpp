@@ -26,7 +26,7 @@ void FollowUpMembershipAfterIngest(GroupMembershipWorkflow* groups, const Member
     groups->ScheduleFold(*outcome.fold_group_id); // debounced, a burst of changes folds once
   }
   if (outcome.catch_up_group_id) {
-    (void)groups->StartCatchUp(*outcome.catch_up_group_id, outcome.catch_up_ask);
+    (void)groups->StartCatchUp(*outcome.catch_up_group_id, outcome.catch_up_ask, {}, outcome.catch_up_theirs);
   }
   if (outcome.refuse_invite_group_id) {
     (void)groups->RefuseInvite(*outcome.refuse_invite_group_id, outcome.refuse_invite_nonce,

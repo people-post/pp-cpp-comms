@@ -4,6 +4,7 @@
 // an owner's setting whose roster drops us (or leaves the owner changes to fold) telling the caller so, and a bare
 // statement that leaves us out telling us we were removed (once; our own leave is no removal).
 // The membership controls themselves run through messaging's receive pipeline (group_invite_ingest and the rest).
+#include "conversation/GroupChangePlaces.h"
 #include "conversation/InboundMembership.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/testing/InMemoryGroupStores.h"
@@ -14,6 +15,8 @@
 #include "delivery/types/RelayStreamKey.h"
 
 #include <gtest/gtest.h>
+
+#include <set>
 
 #include <memory>
 #include <string>
@@ -341,6 +344,339 @@ TEST_F(GroupSettingTest, AChangeOverANewerStatementAsksForACatchUp) {
   ASSERT_TRUE(ReceiveChange(carol.Signed(ahead), carol, newer));
   EXPECT_EQ(newer.catch_up_group_id, std::optional<std::string>(test::kGroupId));
   EXPECT_EQ(newer.catch_up_ask, carol.Id());
+}
+
+/** The group's roster on a clock the test steps: a recompute takes `cost` ms. What waits is taken in by TimeComes. */
+class GroupBurstTest : public GroupSettingTest {
+protected:
+  void Start() {
+    Join(bob.Id());
+    membership_ = std::make_unique<InboundMembership>(threads_, *roster_, sender_, local_keys_, nullptr, [this] {
+      return now += cost; // read before and after a recompute
+    });
+    membership_->SetTakeInLater([this](const std::string& group_id, const int64_t delay_ms) {
+      EXPECT_EQ(group_id, test::kGroupId);
+      waits.push_back(delay_ms);
+    });
+    sender_.SetOnSenderCard([this](const AccountCard& card) { kept.insert(card.keys.account_id); });
+    sender_.SetOnUnknownSenderDevice(
+        [this](const std::string& account, const std::string&, int64_t) { asked.insert(account); });
+    membership_->SetOnRosterMember(
+        [this](const GroupMembershipCodec::MemberJoinedEntry& entry) { newcomers.insert(entry.member_identity); });
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveStatement(5, {bob.Id(), carol.Id()}, outcome));
+  }
+  /** A recompute that took 100 ms, so that what comes next queues. */
+  void SlowOne() {
+    cost = 100;
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(alice.LinkAdd("slow-" + std::to_string(slow++)), alice, outcome));
+    cost = 0;
+  }
+  Roe<bool> TimeComes(MembershipOutcome& outcome) {
+    now += RecomputeSpacer::kMostMs;
+    return membership_->TakeInQueued(test::kGroupId, &outcome);
+  }
+  /** `signer`'s change with the newcomer's card beside it, without the signer's own. */
+  Roe<void> ReceiveAdd(const GroupChange& add, const test::Person& signer) {
+    ThreadMessage message =
+        GroupMembershipCodec::BuildSystemMessage(
+            "direct", GroupMembershipControlType::GroupChange, "Group change",
+            group_roster_sync_codec::EncodeChange(
+                add, group_roster_sync_codec::ChangeNewcomer{.member_identity = add.member, .card = Object{}}),
+            signer.Id())
+            .value();
+    MembershipOutcome outcome;
+    auto applied = membership_->Apply(message, signer.Id(), &outcome);
+    EXPECT_EQ(message.payload_json.find("newcomer"), std::string::npos) << "what is stored keeps no card";
+    return applied;
+  }
+  /** `change` without its signer's card, from `sender`: its signer, or a member handing it on. */
+  Roe<void> ReceiveWithoutCard(const GroupChange& change, const test::Person& sender, MembershipOutcome& outcome) {
+    ThreadMessage message =
+        GroupMembershipCodec::BuildSystemMessage("direct", GroupMembershipControlType::GroupChange, "Group change",
+                                                 group_roster_sync_codec::EncodeChange(change), sender.Id())
+            .value();
+    return membership_->Apply(message, sender.Id(), &outcome);
+  }
+  std::string Title() { return threads_.GetThread(group_thread_id_).value()->title; }
+  size_t Held() { return roster_->ListGroupChanges(test::kGroupId).value().size(); }
+  bool In(const std::string& account) { return *roster_->IsMember(test::kGroupId, account); }
+
+  const test::Person& frank = test::Named("frank");
+  int64_t now = 1'000;
+  int64_t cost = 0;
+  int slow = 0;
+  std::vector<int64_t> waits;
+  std::set<std::string> kept, asked, newcomers;
+};
+
+TEST_F(GroupBurstTest, QuickRecomputesAreNeverPutOff) {
+  Start();
+  cost = RecomputeSpacer::kNoticeableMs - 1;
+  for (uint64_t n = 1; n <= 20; ++n) {
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("T" + std::to_string(n), n), carol, outcome));
+    EXPECT_EQ(Title(), "T" + std::to_string(n));
+  }
+  EXPECT_TRUE(waits.empty());
+}
+
+TEST_F(GroupBurstTest, WithNobodyToTakeThemInLaterNoChangeWaits) {
+  Start();
+  membership_->SetTakeInLater({});
+  SlowOne();
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, outcome));
+  EXPECT_EQ(Title(), "T1");
+}
+
+TEST_F(GroupBurstTest, TheChangesOfABurstQueueAndGoIntoOneRecompute) {
+  Start();
+  for (int burst = 0; burst < 3; ++burst) {
+    waits.clear();
+    SlowOne();
+    const size_t held = Held();
+    const std::string before = Title();
+    for (uint64_t n = 1; n <= 20; ++n) {
+      MembershipOutcome outcome;
+      ASSERT_TRUE(ReceiveChange(
+          carol.Rename("B" + std::to_string(burst) + "/" + std::to_string(n), static_cast<uint64_t>(burst) * 20 + n),
+          carol, outcome));
+    }
+    EXPECT_EQ(waits, std::vector<int64_t>{100 * RecomputeSpacer::kRest}) << "one timer for all of them";
+    EXPECT_EQ(Title(), before);
+    EXPECT_EQ(Held(), held) << "nothing is held that has not been through a recompute";
+    MembershipOutcome outcome;
+    EXPECT_TRUE(TimeComes(outcome).value()) << "it wrote what the user sees";
+    EXPECT_EQ(Title(), "B" + std::to_string(burst) + "/20");
+    EXPECT_FALSE(TimeComes(outcome).value()) << "a second timer finds nothing";
+  }
+}
+
+TEST_F(GroupBurstTest, WhateverElseComesABurstEndsWithItsTimerInTheSameFinish) {
+  // Nothing more, or once the wait is over but the timer still on its way: a member's change, a stranger's, a forged one.
+  for (int by = 0; by < 4; ++by) {
+    Start();
+    SlowOne();
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("New name", 1), carol, outcome));
+    // Our removal, handed on without its signer's card: not proved when it comes, so it queues as others do.
+    ASSERT_TRUE(ReceiveWithoutCard(alice.Remove(bob.Id()), carol, outcome));
+    now += RecomputeSpacer::kMostMs;
+    GroupChange forged = carol.Rename("Forged", 9);
+    forged.signature_b64 = frank.Signed(forged).signature_b64;
+    if (by > 0) {
+      EXPECT_TRUE(by == 1   ? ReceiveChange(alice.LinkAdd("L"), alice, outcome)
+                  : by == 2 ? ReceiveChange(frank.Rename("Frank's", 9), frank, outcome)
+                            : ReceiveChange(forged, carol, outcome))
+          << "it joins the queue";
+    }
+    EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::None) << by;
+    EXPECT_EQ(waits.size(), 1u);
+    waits.clear();
+    EXPECT_TRUE(TimeComes(outcome).value()) << by;
+    EXPECT_EQ(Title(), "New name") << by;
+    EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::Removed) << by;
+    EXPECT_EQ(outcome.about_us_group_thread_id, group_thread_id_) << by;
+    EXPECT_EQ(roster_->LoadMetadata(test::kGroupId).value()->sync_state, GroupSyncState::Removed) << by;
+  }
+}
+
+TEST_F(GroupBurstTest, ALostTimerIsSetAgainByWhatComesLater) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, outcome));
+  ASSERT_EQ(waits.size(), 1u);
+  now += waits.front() + RecomputeSpacer::kMostMs; // due, and a while more: a busy runtime is not a lost one
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T2", 2), carol, outcome));
+  EXPECT_EQ(waits.size(), 1u);
+  now += 1;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T3", 3), carol, outcome));
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T4", 4), carol, outcome));
+  EXPECT_EQ(waits, (std::vector<int64_t>{100 * RecomputeSpacer::kRest, 0})) << "one more";
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_EQ(Title(), "T4");
+}
+
+TEST_F(GroupBurstTest, AFullQueuesLostTimerIsSetAgainToo) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  for (size_t n = 0; n < kPlacesForAny; ++n) {
+    ASSERT_TRUE(ReceiveChange(carol.Rename("T" + std::to_string(n), 1 + n), carol, outcome)) << n;
+  }
+  EXPECT_FALSE(ReceiveChange(carol.Rename("One more", 999), carol, outcome));
+  ASSERT_EQ(waits.size(), 1u);
+  now += waits.front() + RecomputeSpacer::kMostMs + 1;
+  EXPECT_FALSE(ReceiveChange(carol.Rename("One more", 999), carol, outcome)) << "the queue is as full as before";
+  EXPECT_EQ(waits.size(), 2u);
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_FALSE(Title().empty());
+  EXPECT_EQ(Held(), kPlacesForAny);
+}
+
+TEST_F(GroupBurstTest, AStatementThatComesInABurstLeavesItsChangesTheirLines) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  const GroupChange rename = carol.Rename("New name", 1);
+  ASSERT_TRUE(ReceiveChange(rename, carol, outcome));
+  ASSERT_TRUE(ReceiveStatement(6, {bob.Id(), carol.Id()}, outcome));
+  const size_t lines = threads_.GetMessages(group_thread_id_).value().size();
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_EQ(Title(), "New name");
+  EXPECT_EQ(threads_.GetMessages(group_thread_id_).value().size(), lines + 1);
+}
+
+TEST_F(GroupBurstTest, WhatAChangeBringsIsKeptInABurstAsOutsideOne) {
+  for (const bool burst : {false, true}) {
+    Start();
+    kept.clear();
+    asked.clear();
+    newcomers.clear();
+    if (burst) {
+      SlowOne();
+      kept.clear();
+    }
+    ASSERT_TRUE(ReceiveAdd(carol.AddByLink(frank.Id(), "slow-0"), carol)); // no card of hers here: hers is asked for
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(alice.Add(test::Named("gina").Id()), alice, outcome)); // with hers beside it
+    if (burst) {
+      EXPECT_TRUE(kept.empty() && asked.empty() && newcomers.empty());
+      ASSERT_TRUE(TimeComes(outcome));
+    }
+    EXPECT_TRUE(asked.contains(carol.Id())) << burst;
+    EXPECT_TRUE(kept.contains(alice.Id())) << burst;
+    EXPECT_FALSE(newcomers.contains(frank.Id())) << "his add does not count before her card is here";
+  }
+  Start();
+  SlowOne();
+  GroupChange add = carol.AddByLink(frank.Id(), "slow-0");
+  add.signer_card = carol.Card();
+  ASSERT_TRUE(ReceiveAdd(add, carol));
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveWithoutCard(frank.Rename("Frank's", 1), frank, outcome)); // his card is not here
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_TRUE(In(frank.Id()));
+  EXPECT_TRUE(newcomers.contains(frank.Id()));
+  EXPECT_TRUE(asked.contains(frank.Id())) << "brought in by the same burst";
+}
+
+TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
+  Start();
+  SlowOne();
+  constexpr size_t kMost = kPlacesOfOutsiders;
+  size_t taken = 0;
+  for (uint64_t n = 0; n < kMost + 40; ++n) {
+    MembershipOutcome outcome;
+    taken += ReceiveChange(frank.Rename("F" + std::to_string(n), n + 1), frank, outcome) ? 1 : 0;
+  }
+  EXPECT_EQ(taken, kMost) << "a few places are theirs";
+  MembershipOutcome queued;
+  EXPECT_TRUE(ReceiveChange(alice.Rename("Alice's", 2), alice, queued));
+  EXPECT_TRUE(ReceiveChange(carol.Leave(), carol, queued)) << "a leave and a removal are taken all the same";
+  EXPECT_TRUE(ReceiveChange(alice.Remove(test::Named("gina").Id()), alice, queued));
+  MembershipOutcome outcome;
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_EQ(Title(), "Alice's");
+  EXPECT_FALSE(In(carol.Id()));
+  EXPECT_EQ(Held(), 4u) << "none of Frank's are left";
+}
+
+TEST_F(GroupBurstTest, WhatTakesAMemberOutDoesNotWait) {
+  // The owner removes us; another device of ours leaves; a member leaves.
+  for (int who = 0; who < 3; ++who) {
+    Start();
+    SlowOne();
+    const std::string name = "New name " + std::to_string(who);
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(alice.Rename(name, 1), alice, outcome));
+    const std::string out = who < 2 ? bob.Id() : carol.Id();
+    if (who == 0) {
+      ASSERT_TRUE(ReceiveChange(alice.Remove(bob.Id()), alice, outcome));
+    } else {
+      const test::Person& leaver = who == 1 ? bob : carol;
+      ASSERT_TRUE(ReceiveChange(leaver.Leave(), leaver, outcome));
+    }
+    EXPECT_FALSE(In(out)) << who;
+    EXPECT_NE(Title(), name) << "what had queued waits for its timer";
+    const size_t held = Held();
+    EXPECT_EQ(TimeComes(outcome).value(), who >= 2) << who;
+    EXPECT_EQ(Title() == name, who >= 2) << "a group we are out of gets nothing more";
+    EXPECT_EQ(Held(), who >= 2 ? held + 1 : held);
+  }
+}
+
+TEST_F(GroupBurstTest, NobodyGetsARecomputeWithACloseThatTakesNobodyOut) {
+  Start();
+  MembershipOutcome outcome;
+  SlowOne();
+  ASSERT_TRUE(ReceiveChange(alice.Rename("New name", 1), alice, outcome));
+  waits.clear();
+  const size_t held = Held();
+  GroupChange forged = alice.Remove(bob.Id());
+  forged.signature_b64 = carol.Signed(forged).signature_b64;
+  ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome)) << "a leave that is not proved here, her own too";
+  ASSERT_TRUE(ReceiveChange(carol.Remove(bob.Id()), carol, outcome)) << "a member may remove no one";
+  ASSERT_TRUE(ReceiveChange(alice.Remove(frank.Id()), alice, outcome)) << "he is not in";
+  ASSERT_TRUE(ReceiveChange(forged, alice, outcome));
+  ASSERT_TRUE(ReceiveWithoutCard(alice.Remove(bob.Id()), carol, outcome)) << "handed on, and not proved here";
+  EXPECT_EQ(Held(), held);
+  EXPECT_NE(Title(), "New name");
+  EXPECT_TRUE(In(bob.Id()) && In(carol.Id()));
+}
+
+TEST_F(GroupBurstTest, AChangeLostWhileItQueuedShowsInTheNextGroupCopy) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  const GroupChange rename = carol.Rename("New name", 1);
+  ASSERT_TRUE(ReceiveChange(rename, carol, outcome));
+  membership_ = std::make_unique<InboundMembership>(threads_, *roster_, sender_, local_keys_); // the app ended
+  EXPECT_NE(Title(), "New name");
+
+  InMemoryConversationStore other_threads; // Carol's device, which holds what Bob's does, and the rename
+  InMemoryGroupRosterStore others(other_threads);
+  ASSERT_TRUE(others.UpsertMetadata(roster_->LoadMetadata(test::kGroupId).value().value()));
+  const auto rows = roster_->ListGroupChanges(test::kGroupId).value();
+  for (const StoredGroupChange& row : rows) {
+    ASSERT_TRUE(others.UpsertGroupChange(row));
+  }
+  ASSERT_EQ(group_roster_sync::CopyState(others, test::kGroupId),
+            group_roster_sync::CopyState(*roster_, test::kGroupId));
+  GroupChange held = rename;
+  held.signer_card = carol.Card();
+  ASSERT_TRUE(group_roster_sync::HoldChange(others, held, sender_.AccountCards(), test::kNowMs));
+  MembershipOutcome copy;
+  membership_->NoteCopyState(test::kGroupId, group_roster_sync::CopyState(others, test::kGroupId), carol.Id(), copy);
+  EXPECT_EQ(copy.catch_up_ask, carol.Id());
+}
+
+TEST_F(GroupBurstTest, SomeoneWhoJoinsInABurstJoinsAndWhatTheySignCounts) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveChange(frank.Rename("Frank's", 1), frank, outcome)) << "before the add that brings him in";
+  ASSERT_TRUE(ReceiveChange(carol.AddByLink(frank.Id(), "slow-0"), carol, outcome));
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_TRUE(In(frank.Id()));
+  EXPECT_EQ(Title(), "Frank's");
+}
+
+TEST_F(GroupBurstTest, ARecomputeTheProcessStoodStillInPutsTheNextOffForSecondsAtMost) {
+  Start();
+  cost = 20 * 60'000; // twenty minutes asleep in the middle of one
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, outcome));
+  cost = 0;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T2", 2), carol, outcome));
+  ASSERT_EQ(waits.size(), 1u);
+  EXPECT_LE(waits.front(), RecomputeSpacer::kMostMs);
+  ASSERT_TRUE(TimeComes(outcome));
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T3", 3), carol, outcome));
+  EXPECT_EQ(Title(), "T3") << "at once again";
 }
 
 } // namespace

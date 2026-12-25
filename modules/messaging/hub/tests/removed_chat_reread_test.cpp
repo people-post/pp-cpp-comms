@@ -36,6 +36,9 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <future>
+
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -666,6 +669,24 @@ TEST_F(RemovedChatSentCopyTest, OurOtherDevicesCopyForADeletedChatFilesNothing) 
     EXPECT_TRUE(rows->empty());
     EXPECT_FALSE(reopened->listed);
   }
+}
+
+TEST_F(RemovedChatRereadTest, AJobForLaterDoesNotRunOnceMessagingHasGone) {
+  const auto runs = [this](const bool goes) {
+    auto ran = std::make_shared<std::atomic<bool>>(false);
+    auto after = std::make_shared<std::promise<void>>();
+    mesh_->PostLater(20, [ran]() { *ran = true; });
+    if (goes) {
+      mesh_.reset(); // the runtime goes on: a profile switch
+    }
+    AppRuntime::ScheduleCoordinatorOneShot(
+        std::chrono::milliseconds(60), [after]() { AppRuntime::PostWorkerNormal([after]() { after->set_value(); }); });
+    after->get_future().wait();
+    (void)AppRuntime::DrainWorkersThenUI();
+    return ran->load();
+  };
+  EXPECT_TRUE(runs(false));
+  EXPECT_FALSE(runs(true));
 }
 
 } // namespace

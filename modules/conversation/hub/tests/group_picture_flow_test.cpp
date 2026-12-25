@@ -24,10 +24,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <thread>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -356,6 +358,135 @@ TEST_F(GroupPictureFlowTest, TheOwnersRenamePastTheReachOfTheStatementIsSaidByOn
   Carry();
   for (Party* p : {&alice, &bob, &carol}) {
     EXPECT_EQ(p->Metadata().title, "Walkers");
+  }
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnersRenameNeverPutsAnOlderStatementBack) {
+  std::atomic<bool> done = false;
+  std::thread signs([&] { // the fold's thread, while the owner renames on another
+    while (!done) {
+      EXPECT_TRUE(alice.groups.SignRoster(kGroup));
+    }
+  });
+  uint64_t newest = 0;
+  for (int n = 0; n < 300; ++n) {
+    ASSERT_TRUE(alice.groups.RenameGroupShared(kGroup, "Title " + std::to_string(n)));
+    const auto held = group_roster_sync::Held(alice.Metadata());
+    ASSERT_TRUE(held);
+    EXPECT_GE(held->roster_epoch, newest);
+    newest = std::max(newest, held->roster_epoch);
+  }
+  done = true;
+  signs.join();
+  EXPECT_EQ(alice.Metadata().title, "Title 299");
+  EXPECT_GE(group_roster_sync::Held(alice.Metadata())->roster_epoch, newest);
+}
+
+/** The owner's device with an older statement put back over the one everyone has (what v0.64.1 and before could do). */
+class OwnerBehindTest : public GroupPictureFlowTest {
+protected:
+  void SetUp() override {
+    GroupPictureFlowTest::SetUp();
+    const GroupMetadata older = alice.Metadata();
+    ASSERT_TRUE(bob.groups.RenameGroupShared(kGroup, "Walkers"));
+    Carry();
+    ASSERT_TRUE(alice.groups.SignAndSendRoster(kGroup));
+    Carry();
+    newest = group_roster_sync::Held(bob.Metadata())->roster_epoch;
+    ASSERT_GT(newest, older.roster_epoch);
+    ASSERT_TRUE(alice.roster.UpsertMetadata(older));
+  }
+  GroupCopyState State(Party& p) { return group_roster_sync::CopyState(p.roster, kGroup); }
+  /** The member check's request and reply, as the control lane carries them. */
+  void AsksForTheRoster(Party& who, Party& member) {
+    const auto request = group_roster_sync::BeginCatchUp(who.roster, kGroup, util::NowUnixMs()).value().value();
+    const auto reply = group_roster_sync::Answer(member.roster, request, who.id).value().value();
+    ASSERT_TRUE(group_roster_sync::ApplyReply(who.roster, reply, who.id, member.id, {}, util::NowUnixMs()));
+  }
+
+  uint64_t newest = 0;
+};
+
+TEST_F(OwnerBehindTest, TheNextCheckWithAMemberPutsItRight) {
+  EXPECT_TRUE(group_roster_sync::NeedsCatchUp(State(alice), State(bob))) << "so a member's next copy asks";
+  AsksForTheRoster(alice, bob);
+  EXPECT_EQ(State(alice), State(bob));
+  EXPECT_EQ(alice.Metadata().title, "Walkers");
+}
+
+TEST_F(OwnerBehindTest, WithoutACheckTheOwnersLaterStatementsPutItRight) {
+  const auto renamed = [this](const std::string& title) {
+    ASSERT_TRUE(carol.groups.RenameGroupShared(kGroup, title));
+    Carry();
+    ASSERT_TRUE(alice.groups.SignAndSendRoster(kGroup));
+    Carry();
+    for (Party* p : {&alice, &bob, &carol}) {
+      EXPECT_EQ(p->Metadata().title, title);
+    }
+  };
+  renamed("Climbers"); // at the epoch the others already have: one of the two stands on each device
+  renamed("Runners");
+  EXPECT_GT(State(alice).statement_epoch, newest);
+  EXPECT_EQ(State(alice), State(bob));
+  EXPECT_EQ(State(alice), State(carol));
+}
+
+/** The owner's folds as they are scheduled, and the statements they send. */
+class ScheduledFoldTest : public GroupPictureFlowTest {
+protected:
+  void SetUp() override {
+    GroupPictureFlowTest::SetUp();
+    ASSERT_TRUE(alice.roster.UpsertMember(kGroup, {.member_identity = zoe.Id(), .role = MemberRole::Member}));
+    ASSERT_TRUE(alice.groups.SignRoster(kGroup, {zoe.Id()}));
+    mail_.clear();
+    alice.groups.SetFoldLater([this](int64_t, std::function<void()> job) { folds.push_back(std::move(job)); });
+  }
+
+  void Holds(const size_t renames, const uint64_t base_epoch) {
+    for (size_t n = 0; n < renames; ++n) {
+      GroupChange change = zoe.Draft(GroupChangeKind::Rename);
+      change.group_id = kGroup;
+      change.base_epoch = base_epoch;
+      change.title = "T" + std::to_string(n);
+      change.title_version = 1;
+      change = zoe.Signed(std::move(change));
+      change.signer_card = zoe.Card();
+      ASSERT_TRUE(alice.roster.UpsertGroupChange({.group_id = kGroup,
+                                                  .change_id = group_change::Id(change),
+                                                  .change_json = DumpJson(group_change::ToJson(change))}));
+    }
+  }
+  uint64_t Epoch() { return group_roster_sync::Held(alice.Metadata())->roster_epoch; }
+
+  /** Every fold that comes, each run once its wait is over; how many statements went out. */
+  size_t RunsFolds() {
+    const uint64_t before = Epoch();
+    mail_.clear();
+    alice.groups.ScheduleFold(kGroup);
+    alice.groups.ScheduleFold(kGroup);
+    size_t rounds = 0;
+    for (; !folds.empty() && rounds < 10; ++rounds) {
+      EXPECT_EQ(folds.size(), 1u) << "one at a time";
+      auto job = std::move(folds.front());
+      folds.pop_front();
+      job();
+    }
+    const size_t statements = Epoch() - before;
+    EXPECT_LE(rounds, 2u) << "none is scheduled once there is nothing left";
+    EXPECT_EQ(mail_.size(), statements * 3) << "to Bob, Carol and Zoe, once each";
+    return statements;
+  }
+
+  test::Person& zoe = test::Named("zoe");
+  std::deque<std::function<void()>> folds;
+};
+
+TEST_F(ScheduledFoldTest, OneFoldSettlesAllThatIsHeldAndThenThereIsNone) {
+  for (const uint64_t made_at : {Epoch(), uint64_t{1'000'000}}) {
+    Holds(kMaxFolded, made_at);
+    EXPECT_EQ(RunsFolds(), 1u);
+    EXPECT_TRUE(alice.roster.ListGroupChanges(kGroup).value().empty());
+    EXPECT_EQ(RunsFolds(), 0u) << "asked again, it signs nothing";
   }
 }
 

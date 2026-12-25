@@ -1,11 +1,7 @@
 // Which title counts (R4, GroupTitle): one within reach of the latest statement's version, wherever it was said; and
 // the owner's statement starts the version over when it has no room left.
 #include "conversation/GroupTitle.h"
-#include "conversation/GroupMembershipApply.h"
-#include "conversation/GroupRosterSync.h"
-#include "conversation/testing/InMemoryConversationStore.h"
-#include "conversation/testing/InMemoryGroupStores.h"
-#include "conversation/tests/GroupChangeTestKit.h"
+#include "conversation/tests/GroupDeviceTestKit.h"
 
 #include <gtest/gtest.h>
 
@@ -22,111 +18,13 @@ using group_title::kLastVersion;
 using group_title::kLastWithRoom;
 using group_title::kMaxVersionStep;
 using group_title::StartOver;
+using test::Device;
+using test::Hikers;
 using test::kGroupId;
 using test::kNowMs;
-using test::Named;
 using test::Person;
-using test::Row;
 namespace grc = group_change;
 namespace grs = group_roster_sync;
-
-/** Alice owns; Bob is an admin; Carol, Dave and Erin are members. */
-struct Hikers {
-  Hikers() {
-    for (Person* p : {&alice, &bob, &carol, &dave, &erin}) {
-      book.Hold(p->Card());
-    }
-  }
-
-  GroupRosterStatement Statement(const uint64_t title_version, const std::string& title = "Hikers",
-                                 const uint64_t epoch = 5) {
-    GroupRosterStatement s;
-    s.roster_epoch = epoch;
-    s.title = title;
-    s.title_version = title_version;
-    s.members = {Row(alice.Id(), MemberRole::Owner), Row(bob.Id(), MemberRole::Admin), Row(carol.Id()), Row(dave.Id()),
-                 Row(erin.Id())};
-    return test::SignedStatement(alice, s);
-  }
-
-  Person& alice = Named("alice");
-  Person& bob = Named("bob");
-  Person& carol = Named("carol");
-  Person& dave = Named("dave");
-  Person& erin = Named("erin");
-  test::CardBook book;
-};
-
-/** One member's device: its roster, and what reaches it. */
-class Device {
-public:
-  explicit Device(Hikers& hikers) : hikers_(hikers) {
-    EXPECT_TRUE(threads_.ListThreads());
-    GroupMetadata metadata;
-    metadata.group_id = kGroupId;
-    metadata.owner_identity = hikers.alice.Id();
-    EXPECT_TRUE(roster.UpsertMetadata(metadata));
-  }
-
-  void Hears(const GroupRosterStatement& statement) {
-    EXPECT_TRUE(grs::KeepAndCatchUp(roster, statement, Cards(), kNowMs));
-  }
-  void Hears(const GroupChange& change) { EXPECT_TRUE(grs::ReceiveChange(roster, change, Cards(), kNowMs)); }
-  /** The owner's `group_renamed`; whether it was taken. */
-  bool Hears(const std::string& title, const uint64_t version) {
-    return ApplyGroupRenamedToRoster(roster, {.group_id = kGroupId, .title = title, .title_version = version},
-                                     hikers_.alice.Id())
-        .value();
-  }
-  /** What an app without the rule left here. */
-  void Kept(const std::string& title, const uint64_t version) {
-    GroupMetadata metadata = Metadata();
-    metadata.title = title;
-    metadata.title_version = version;
-    ASSERT_TRUE(roster.UpsertMetadata(metadata));
-  }
-  void Recompute() { ASSERT_TRUE(grs::ApplyView(roster, kGroupId, Cards(), kNowMs)); }
-
-  GroupMetadata Metadata() const { return roster.LoadMetadata(kGroupId).value().value(); }
-  std::string Title() const { return Metadata().title; }
-  uint64_t Version() const { return Metadata().title_version; }
-  GroupChangeReason Reason(const GroupChange& change) const {
-    const auto view = grs::CurrentView(roster, kGroupId, Cards(), kNowMs);
-    const GroupChangeVerdict* verdict = view ? view->Verdict(grc::Id(change)) : nullptr;
-    return verdict ? verdict->reason : GroupChangeReason::Folded;
-  }
-  bool HoldsFoldable() const { return grs::HoldsFoldable(roster, kGroupId, Cards(), kNowMs); }
-  Roe<GroupChange> Renames(const Person& who, const std::string& title) {
-    auto draft = grs::DraftRename(roster, kGroupId, who.Id(), who.Device().peer_id, title, Cards(), kNowMs);
-    if (!draft) {
-      return draft.error();
-    }
-    return who.Signed(std::move(*draft));
-  }
-
-  /** On the owner's device: its next statement, signed and kept. */
-  GroupRosterStatement Folds() {
-    std::vector<GroupRosterStatementMember> rows;
-    const auto members = roster.ListMembers(kGroupId).value();
-    for (const GroupRosterMember& m : members) {
-      rows.push_back({m.member_identity, m.role, m.joined_at, m.added_by});
-    }
-    const Person& alice = hikers_.alice;
-    GroupRosterStatement next = test::SignedStatement(
-        hikers_.alice, grs::OwnerDraft(roster, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs));
-    Hears(next);
-    return next;
-  }
-
-private:
-  GroupCardLookup Cards() const { return hikers_.book.Lookup(); }
-
-  Hikers& hikers_;
-  InMemoryConversationStore threads_;
-
-public:
-  mutable InMemoryGroupRosterStore roster{threads_};
-};
 
 class GroupTitleTest : public ::testing::Test {
 protected:

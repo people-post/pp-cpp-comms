@@ -233,6 +233,9 @@ public:
    */
   void ScheduleFold(const std::string& group_id);
   static constexpr int64_t kFoldDelayMs = 3'000;
+  /** Runs a scheduled fold that many ms later, on a worker (unset: the app's runtime does). Set before use. */
+  using Later = std::function<void(int64_t delay_ms, std::function<void()> job)>;
+  void SetFoldLater(Later later) { fold_later_ = std::move(later); }
   /** Fold now when we own the group and hold a change to fold; true when a statement went out. */
   Roe<bool> FoldNow(const std::string& group_id);
   /** Every group we own that holds changes folds them (when messaging comes up). */
@@ -240,9 +243,11 @@ public:
   /**
    * A member's copy says its roster is newer than ours: ask it (the control lane, the member check's request) for the
    * statement and the changes we lack, from `after` on when a reply had more. A fresh ask (no `after`) goes at most
-   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it.
+   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it; with `theirs`, the state the member said it
+   * holds, one that would ask for the same again waits longer (CatchUpLimiter).
    */
-  Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {});
+  Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {},
+                         const std::optional<GroupCopyState>& theirs = std::nullopt);
   /** The changes that count now (a member check reply's, a card that arrived): their lines in the group's chat. */
   void OnChangesApplied(const std::string& group_id, const std::vector<GroupChange>& changes);
   /** `account`'s card arrived: a change of theirs held without it may count now. */
@@ -267,6 +272,11 @@ public:
   Roe<void> RestoreGroup(const AccountStateGroup& group);
 
 private:
+  /**
+   * The roster after an act of ours, and what follows from it beside the act: it may have made another change give way, so
+   * that a third one counts now (its line, the title, the picture).
+   */
+  Roe<group_roster_sync::GroupViewApplied> Recompute(const std::string& group_id);
   /** Who an add brings in and why: an invite of ours (`invite_nonce`) or a join by our link (`link_id`). */
   struct Admission {
     std::string group_id;
@@ -400,6 +410,7 @@ private:
 
   group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
+  Later fold_later_;
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;
 
