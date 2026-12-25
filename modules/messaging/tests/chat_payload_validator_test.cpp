@@ -47,7 +47,7 @@ TEST(ChatPayloadValidatorTest, RejectsOversizeOutboundText) {
   using namespace pp::messaging;
 
   std::string oversized;
-  oversized.assign(kMaxComposeTextBytes + 1, 'x');
+  oversized.assign(kMaxSentTextBytes + 1, 'x');
   EXPECT_FALSE(static_cast<bool>(ChatPayloadValidator::ValidateOutboundText(oversized)));
 }
 
@@ -56,7 +56,7 @@ TEST(ChatPayloadValidatorTest, RejectsOversizeMultibyteOutboundText) {
 
   const std::string one_cjk = "\xE4\xBD\xA0";
   std::string oversized;
-  while (oversized.size() <= kMaxComposeTextBytes) {
+  while (oversized.size() <= kMaxSentTextBytes) {
     oversized += one_cjk;
   }
   EXPECT_FALSE(static_cast<bool>(ChatPayloadValidator::ValidateOutboundText(oversized)));

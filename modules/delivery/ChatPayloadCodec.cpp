@@ -4,6 +4,7 @@
 
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoUtil.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/types/ChatPayloadTypes.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/Serialize.hpp"
@@ -337,7 +338,9 @@ Roe<std::vector<uint8_t>> ChatPayloadCodec::EncodeText(const std::string& text, 
 }
 
 Roe<std::vector<uint8_t>> ChatPayloadCodec::EncodeAnnotation(const ChatAnnotationFields& fields) {
-  const std::string text = fields.text.empty() ? fields.value : fields.text;
+  // The text in front is for a reader that shows an annotation as words; an edit's words are its value, said once.
+  const bool said_by_value = fields.annotation_type == kAnnotationTypeEdit;
+  const std::string text = said_by_value ? std::string() : fields.text.empty() ? fields.value : fields.text;
   return EncodePayloadBytes(kContentTypeAnnotation, text, [&](OutputArchive& ar) {
     ar & kSubVersion;
     WriteLenUtf8(ar, fields.annotation_type);

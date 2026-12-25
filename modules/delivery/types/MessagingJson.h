@@ -38,6 +38,8 @@ pp::Roe<RelayEnvelope> ParseRelayEnvelope(const pp::common::Object& json);
 /** The send body without its `grant` (grant v2's JSON is lib/delivery's `RelayGrantToJson`; HttpRelayClient adds it). */
 pp::common::Object RelayWireSendRecordToJson(const RelayWireSendRecord& record);
 pp::Roe<RelayWireSendRecord> RelayWireSendRecordFromEnvelope(const RelayEnvelope& envelope);
+/** How large a relay record `envelope` makes (kMaxRelayRecordBytes). */
+size_t RelayRecordBytes(const RelayEnvelope& envelope);
 pp::Roe<RelayEnvelope> RelayEnvelopeFromInboundRecord(const RelayInboundRecord& record);
 pp::Roe<RelayInboundRecord> ParseRelayInboundRecord(const pp::common::Object& json);
 
