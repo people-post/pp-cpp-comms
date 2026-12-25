@@ -773,5 +773,153 @@ TEST_F(RelayInboxCoordinatorTest, NoInboxesPollsNothing) {
   EXPECT_TRUE(preferred_->polled_with.empty());
 }
 
+// A device stopped between a poll's answer and its batch being taken in (killed, or put down by the system): what it had
+// not taken in is still ahead of it when it starts again. The lanes hold their work until the test runs it.
+class InboxStoppedMidWayTest : public RelayInboxCoordinatorTest {
+protected:
+  RelayInboxCoordinator::Ports HeldPorts() {
+    RelayInboxCoordinator::Ports ports = Ports();
+    ports.ingest = [this](std::function<void()> fn) { batches_.push_back(std::move(fn)); };
+    ports.ack = [this](std::function<void()> fn) { acks_.push_back(std::move(fn)); };
+    return ports;
+  }
+  void Hold() { coordinator_ = Started(HeldPorts()); }
+  /** The `at`th batch waiting is taken in. */
+  void TakeIn(const size_t at) { batches_.at(at)(); }
+  void RunAcks() {
+    for (const auto& ack : std::exchange(acks_, {})) {
+      ack();
+    }
+  }
+  /** Where the next start polls the preferred relay from. */
+  std::string NextStartPollsFrom() {
+    coordinator_.reset(); // nothing it still held runs
+    batches_.clear();
+    acks_.clear();
+    auto started = Started();
+    started->Sync(false, kMe);
+    return preferred_->polled_with.back();
+  }
+
+  std::vector<std::function<void()>> batches_;
+  std::vector<std::function<void()>> acks_;
+};
+
+TEST_F(InboxStoppedMidWayTest, ABatchNotTakenInIsReadAgainAtTheNextStart) {
+  Hold();
+  preferred_->Queue({"m1"}, "a-1");
+  preferred_->Queue({"m2"}, "a-2");
+  coordinator_->Sync(false, kMe);
+  TakeIn(0);
+  RunAcks();
+  coordinator_->Sync(false, kMe);
+  EXPECT_EQ(preferred_->polled_with, (std::vector<std::string>{"", "a-1"})) << "it polls on meanwhile";
+  EXPECT_EQ(NextStartPollsFrom(), "a-1") << "m2 was not taken in";
+}
+
+TEST_F(InboxStoppedMidWayTest, ALaterBatchTakenInFirstCountsOnceTheOnesBeforeItAre) {
+  Hold();
+  for (const char* n : {"1", "2", "3"}) {
+    preferred_->Queue({std::string("m") + n}, std::string("a-") + n);
+    coordinator_->Sync(false, kMe);
+  }
+  TakeIn(0);
+  TakeIn(2);
+  RunAcks();
+  EXPECT_EQ(preferred_->acked, (std::vector<std::string>{"a-1"})) << "an ack names everything before it too";
+  EXPECT_EQ(LoadRelayInboxCursors(dir_.string(), kMe).others.at(RelayOriginKey(kPreferred)), "a-1");
+  TakeIn(1);
+  RunAcks();
+  EXPECT_EQ(preferred_->acked, (std::vector<std::string>{"a-1", "a-3"}));
+  EXPECT_EQ(NextStartPollsFrom(), "a-3");
+}
+
+TEST_F(InboxStoppedMidWayTest, TheFileIsWrittenBeforeTheAck) {
+  Hold();
+  preferred_->Queue({"m1"}, "a-1");
+  coordinator_->Sync(false, kMe);
+  EXPECT_FALSE(LoadRelayInboxCursors(dir_.string(), kMe).others.contains(RelayOriginKey(kPreferred)));
+  TakeIn(0);
+  EXPECT_TRUE(preferred_->acked.empty());
+  EXPECT_EQ(LoadRelayInboxCursors(dir_.string(), kMe).others.at(RelayOriginKey(kPreferred)), "a-1");
+}
+
+TEST_F(InboxStoppedMidWayTest, AnotherRelaysBatchWritesNothingOfThisOnes) {
+  Hold();
+  preferred_->Queue({"m1"}, "a-1");
+  other_->Queue({"m2"}, "b-1");
+  coordinator_->Sync(true, kMe);
+  TakeIn(1);
+  EXPECT_EQ(LoadRelayInboxCursors(dir_.string(), kMe).others,
+            (std::map<std::string, std::string>{{RelayOriginKey(kOther), "b-1"}}));
+  EXPECT_EQ(NextStartPollsFrom(), "");
+}
+
+// A fresh registration while the old mailbox's batch waits: the new one is read from its start, and its cursor is not
+// acked by the old one's.
+TEST_F(InboxStoppedMidWayTest, ABatchOfTheMailboxBeforeThisOneAcksNothingInIt) {
+  mailboxes_[kPreferred] = "reg-1";
+  Hold();
+  preferred_->Queue({"m1"}, "a-9");
+  coordinator_->Sync(false, kMe);
+  mailboxes_[kPreferred] = "reg-2";
+  preferred_->Queue({"n1"}, "a-1");
+  coordinator_->Sync(false, kMe);
+  EXPECT_EQ(preferred_->polled_with, (std::vector<std::string>{"", ""}));
+  TakeIn(0);
+  RunAcks();
+  EXPECT_TRUE(preferred_->acked.empty());
+  TakeIn(1);
+  RunAcks();
+  EXPECT_EQ(preferred_->acked, (std::vector<std::string>{"a-1"}));
+  EXPECT_EQ(NextStartPollsFrom(), "a-1");
+}
+
+TEST_F(InboxStoppedMidWayTest, StoppedWithANewMailboxAndBatchesOfBothWaitingTheNewOneIsReadFromItsStart) {
+  mailboxes_[kPreferred] = "reg-1";
+  Hold();
+  preferred_->Queue({"m1"}, "a-9");
+  coordinator_->Sync(false, kMe);
+  mailboxes_[kPreferred] = "reg-2";
+  preferred_->Queue({"n1"}, "a-1");
+  coordinator_->Sync(false, kMe);
+  TakeIn(0);
+  EXPECT_EQ(NextStartPollsFrom(), "");
+}
+
+// An older app's file is read on to the inbox's end, then once from its start, where what was stored before the file's
+// last write is skipped. Stopped with the last of the first part waiting, the next start is still in the first part.
+TEST_F(InboxStoppedMidWayTest, TheFirstPartOfAnOlderFilesReReadEndsOnceItsBatchesAreTakenIn) {
+  std::ofstream(dir_ / "relay_inbox_cursor.json") << R"({"schema_version":1,"account_id":")" << kMe
+                                                  << R"(","relays":{")" << RelayOriginKey(kPreferred) << R"(":"a-5"}})";
+  ASSERT_EQ(LoadRelayInboxCursors(dir_.string(), kMe).others.at(RelayOriginKey(kPreferred)), "a-5");
+  Hold();
+  preferred_->QueueStored({{"backlog", 1'000}}, "a-6");
+  coordinator_->Sync(false, kMe); // the backlog
+  coordinator_->Sync(false, kMe); // the end: the second part starts
+  EXPECT_EQ(preferred_->polled_with, (std::vector<std::string>{"a-5", "a-6"}));
+  const auto stopped = LoadRelayInboxCursors(dir_.string(), kMe);
+  EXPECT_FALSE(stopped.rereads.at(RelayOriginKey(kPreferred)).backfill);
+  EXPECT_EQ(stopped.others.at(RelayOriginKey(kPreferred)), "a-5");
+  TakeIn(0);
+  EXPECT_TRUE(LoadRelayInboxCursors(dir_.string(), kMe).rereads.at(RelayOriginKey(kPreferred)).backfill);
+  EXPECT_EQ(NextStartPollsFrom(), "");
+}
+
+TEST_F(InboxStoppedMidWayTest, ABatchOfARelayNoLongerOursWritesAndAcksNothing) {
+  Hold();
+  other_->Queue({"m1"}, "b-1");
+  coordinator_->Sync(true, kMe);
+  coordinator_->SetInboxes({{kPreferred, preferred_}}, dir_.string());
+  RunAcks(); // the list's change is written
+  for (const auto& batch : batches_) {
+    batch();
+  }
+  RunAcks();
+  EXPECT_TRUE(other_->acked.empty());
+  EXPECT_FALSE(LoadRelayInboxCursors(dir_.string(), kMe).others.contains(RelayOriginKey(kOther)));
+  EXPECT_EQ(taken_, (std::vector<std::string>{std::string(kOther) + " m1"})) << "it is taken in all the same";
+}
+
 } // namespace
 } // namespace pp::delivery
