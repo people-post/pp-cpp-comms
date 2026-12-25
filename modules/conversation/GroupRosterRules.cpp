@@ -660,6 +660,27 @@ private:
   void JudgeLinks() {
     JudgeLinkAdds();
     JudgeLinkRevokes();
+    JudgeLinkPlaces();
+  }
+
+  /**
+   * At most kMaxLiveLinks of a maker count: the statement's first, then by change id. A revoke that counts frees a place at
+   * once. An expired one holds its place until it is revoked or folded away: no clock decides what counts.
+   */
+  void JudgeLinkPlaces() {
+    std::map<std::string, size_t> live;
+    for (const GroupInviteLink& link : s_.links) {
+      live[link.maker] += revoked_.count(link.link_id) == 0 ? 1 : 0;
+    }
+    for (const CheckedGroupChange* c : link_adds_) { // in id order
+      const bool counts = verdicts_[c->id].status == Status::Applied && revoked_.count(c->change.link_id) == 0;
+      if (!counts || ++live[c->change.signer] <= kMaxLiveLinks) {
+        continue;
+      }
+      Mark(*c, Status::Void, Reason::TooManyLinks);
+      past_the_most_.emplace(c->change.link_id, LinkOf(c->change));
+      links_.erase(c->change.link_id);
+    }
   }
 
   // ---- The view ----
@@ -727,6 +748,9 @@ private:
     for (const auto& [id, link] : gone_makers_links_) {
       view.ended_links.push_back({.link = link, .end = GroupLinkEnd::MakerOut});
     }
+    for (const auto& [id, link] : past_the_most_) {
+      view.ended_links.push_back({.link = link, .end = GroupLinkEnd::TooMany});
+    }
     std::sort(view.ended_links.begin(), view.ended_links.end(),
               [](const GroupEndedLink& a, const GroupEndedLink& b) { return a.link.link_id < b.link.link_id; });
   }
@@ -789,6 +813,8 @@ private:
   std::map<std::string, GroupInviteLink> links_;
   /** Links whose link_add is void only because its maker is out (by id, the lowest change id's). */
   std::map<std::string, GroupInviteLink> gone_makers_links_;
+  /** Links whose link_add is void only because its maker has as many as count. */
+  std::map<std::string, GroupInviteLink> past_the_most_;
   std::set<std::string> revoked_;
 };
 
@@ -873,6 +899,8 @@ const char* GroupChangeReasonToString(const GroupChangeReason reason) {
       return "group_full";
     case GroupChangeReason::DuplicateLink:
       return "duplicate_link";
+    case GroupChangeReason::TooManyLinks:
+      return "too_many_links";
     case GroupChangeReason::NamedByLeave:
       return "named_by_leave";
     case GroupChangeReason::NamedByRemove:
@@ -913,6 +941,7 @@ bool FoldsIn(const GroupChangeVerdict& verdict) {
     case Reason::NotReadmitted:
     case Reason::GroupFull:
     case Reason::DuplicateLink:
+    case Reason::TooManyLinks:
     case Reason::TitleTooFar:
       return true;
     default:

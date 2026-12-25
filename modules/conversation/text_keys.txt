@@ -8,7 +8,9 @@ chat.group.err.invite_not_allowed
 chat.group.err.invite_removed
 chat.group.err.link_gone
 chat.group.err.link_not_allowed
+chat.group.err.link_place_soon
 chat.group.err.link_revoke_not_allowed
+chat.group.err.links_at_most
 chat.group.err.picture_no_relay
 chat.group.err.picture_not_set
 chat.group.err.picture_unreachable
