@@ -1,5 +1,7 @@
 #include "delivery/ControlLane.h"
 
+#include "delivery/CardAhead.h"
+
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/E2ePublicSessionKeys.h"
 #include "delivery/OutboundMessage.h"
@@ -158,6 +160,73 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
   return copies;
 }
 
+ThreadMessage DeviceListNotice() {
+  ThreadMessage notice;
+  notice.id = util::GenerateUuid();
+  notice.content_type = ChatContentType::System;
+  notice.text = "Device list";
+  notice.payload_json = R"({"control_type":"device_list"})";
+  notice.timestamp = util::NowUnixMs();
+  return notice;
+}
+
+Roe<std::shared_ptr<CardAhead>> ControlLane::CardAheadOf(const std::string& peer_identity) {
+  auto card = own_keys_.Card(util::NowUnixMs());
+  if (!card) {
+    return card.error();
+  }
+  const int64_t now_ms = util::MonotonicNowMs();
+  {
+    std::lock_guard lock(ahead_mutex_);
+    std::erase_if(ahead_, [&](const auto& entry) {
+      return now_ms - entry.second.made_ms >= kCardAheadMs || entry.second.card_at != card->issued_at;
+    });
+    if (const auto kept = ahead_.find(peer_identity); kept != ahead_.end()) {
+      return kept->second.card;
+    }
+  }
+  auto notice = CardNotice(peer_identity);
+  if (!notice) {
+    return notice.error();
+  }
+  log().info << "our card goes ahead of a message to " << pp::logging::LogId(peer_identity);
+  std::lock_guard lock(ahead_mutex_);
+  Ahead& ahead = ahead_[peer_identity]; // two at once: the later one's, each good for the messages it is ahead of
+  ahead = {.card = std::make_shared<CardAhead>(std::move(*notice)), .made_ms = now_ms, .card_at = card->issued_at};
+  return ahead.card;
+}
+
+Roe<RelayEnvelope> ControlLane::CardNotice(const std::string& peer_identity) {
+  auto identity = identity_.Get();
+  if (!identity) {
+    return identity.error();
+  }
+  auto copies = CopiesFor(peer_identity);
+  if (!copies) {
+    return copies.error();
+  }
+  auto device = own_keys_.DevicePeerId();
+  if (!device) {
+    return device.error();
+  }
+  auto card = own_keys_.Card(util::NowUnixMs());
+  if (!card) {
+    return card.error();
+  }
+  ControlLaneSendParams params;
+  params.sender_account_id = identity->account_id;
+  params.peer_account_id = peer_identity;
+  params.copies = std::move(*copies);
+  params.sender_device = *device;
+  params.sender_card = AccountCardToJson(*card);
+  params.sender_card_at = card->issued_at;
+  params.order_key = NextOrderKey();
+  // No hint of how long to keep it, and none to wake anyone.
+  return BuildControlLaneEnvelope(params, DeviceListNotice(), [this](const std::vector<uint8_t>& bytes) {
+    return identity_.SignDeviceBytes(bytes);
+  });
+}
+
 Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
                             const bool with_card, const bool keep) {
   auto identity = identity_.Get();
@@ -198,13 +267,18 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
     }
   }
   const std::vector<ControlLaneCopy> all = std::move(params.copies);
-  auto records = InRelayRecords(all.size(), [&](const CopyRange part) {
-    const auto first = all.begin() + static_cast<std::ptrdiff_t>(part.first);
-    params.copies.assign(first, first + static_cast<std::ptrdiff_t>(part.count));
-    params.order_key = NextOrderKey();
-    return BuildControlLaneEnvelope(
-        params, control, [this](const std::vector<uint8_t>& bytes) { return identity_.SignDeviceBytes(bytes); });
-  });
+  const std::optional<Object> our_card = params.sender_card;
+  auto records = InRecordsWithCardAhead(
+      all.size(),
+      [&](const CopyRange part, const bool card_shown) {
+        const auto first = all.begin() + static_cast<std::ptrdiff_t>(part.first);
+        params.copies.assign(first, first + static_cast<std::ptrdiff_t>(part.count));
+        params.order_key = NextOrderKey();
+        params.sender_card = card_shown ? std::nullopt : our_card;
+        return BuildControlLaneEnvelope(
+            params, control, [this](const std::vector<uint8_t>& bytes) { return identity_.SignDeviceBytes(bytes); });
+      },
+      [&] { return CardAheadOf(peer_identity); });
   if (!records) {
     return records.error();
   }

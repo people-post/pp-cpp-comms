@@ -1,5 +1,6 @@
 #include "delivery/OutboundMessage.h"
 #include "delivery/RelayClients.h"
+#include "delivery/CardAhead.h"
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/DeliveryRowMark.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
@@ -148,9 +149,11 @@ public:
       sent.push_back(envelope.message_id);
     }
     if (on_done) {
-      on_done(DirectSendRoe());
+      on_done(envelope.message_id == fails ? DirectSendRoe(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "gone"))
+                                           : DirectSendRoe());
     }
   }
+  std::string fails; // the message this link does not carry
   std::vector<std::string> Sent() {
     std::lock_guard lock(mu_);
     return sent;
@@ -220,6 +223,31 @@ protected:
   std::mutex mu_;
   std::vector<DeliveryOutcome> outcomes_;
 };
+
+TEST_F(DeliveryOutboxTest, OverALinkWhatGoesAheadGoesFirstAndWithoutItTheMessageDoesNotGo) {
+  RelayEnvelope notice;
+  notice.message_id = "notice";
+  notice.timestamp = util::NowUnixMs();
+  for (const char* fails : {"", "notice"}) {
+    FakeRelay relay(0);
+    auto direct = std::make_shared<FakeDirect>(true);
+    direct->fails = fails;
+    test::TestOwner<DeliveryOutbox> outbox([direct]() -> std::shared_ptr<IDirectMessageClient> { return direct; });
+    outbox->SetRelayClient(&relay);
+    DeliveryRequest request = ToRelay("t1", "m1");
+    request.amp_peer_key = "device";
+    request.envelope.ahead = std::make_shared<CardAhead>(notice);
+    outbox->Send(std::move(request));
+    Drain();
+    if (std::string(fails).empty()) {
+      EXPECT_EQ(direct->Sent(), (std::vector<std::string>{"notice", "m1"}));
+      EXPECT_EQ(relay.SentCount(), 0u);
+    } else {
+      EXPECT_EQ(direct->Sent(), std::vector<std::string>{"notice"});
+      EXPECT_EQ(relay.SentCount(), 1u) << "the relay next, with what goes ahead of it";
+    }
+  }
+}
 
 TEST_F(DeliveryOutboxTest, ARelaySendReportsDelivered) {
   FakeRelay relay(0);

@@ -93,7 +93,8 @@ public:
     }
     // And a relay keeps no copy larger than this beside our card (relay_records_test.cpp).
     const size_t ours = DumpJson(AccountCardToJson(own_.Card(util::NowUnixMs()).value())).size();
-    EXPECT_LE(encoded->size(), delivery::MaxCopyPlaintextBytes(ours));
+    EXPECT_LE(encoded->size(), delivery::MaxCopyPlaintextBytes(0));
+    card_ahead += encoded->size() > delivery::MaxCopyPlaintextBytes(ours) ? 1 : 0;
     mail_.push_back({.from = me,
                      .to = (*thread)->peer_identity_value,
                      .payload_json = options.payload_json.value_or(""),
@@ -110,6 +111,9 @@ public:
   std::string me;
   /** Whether a send to that account fails before it is queued. */
   std::function<bool(const std::string& to)> refuses;
+
+  /** How many went that leave our card no room beside them (delivery's CardAhead). */
+  int card_ahead = 0;
 
 private:
   std::deque<Sent>& mail_;

@@ -1,6 +1,7 @@
 // A message to a person with several devices, from the send to each device's own reading of it: the relay records it goes
 // in (each within what a relay keeps as one), one copy for each device, and what a record taken or refused says of the
 // message.
+#include "messaging/hub/HubGroupMembershipMessaging.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/PeerDisplaySources.h"
@@ -9,7 +10,14 @@
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/runtime/AppRuntime.h"
+#include "conversation/GroupInviteGate.h"
+#include "conversation/GroupRosterSync.h"
+#include "conversation/GroupRosterSyncCodec.h"
+#include "conversation/GroupRosterSyncFamily.h"
+#include "conversation/hub/GroupMembershipWorkflow.h"
+#include "conversation/GroupMembershipCodec.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/tests/GroupChangeTestKit.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "core/error/AppError.h"
 #include "core/net/AccountKeyResolver.h"
@@ -21,6 +29,7 @@
 #include "core/people/PeerKemKeyStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/testing/InMemoryPeerCards.h"
+#include "delivery/CardAhead.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/TextSpans.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
@@ -79,13 +88,16 @@ private:
 /** Takes what a relay takes (pp-specs contracts/relay/AMP.md): a record of at most 128 KiB; `refuses` may say no too. */
 class KeepingRelay final : public IRelayClient {
 public:
+  /** As RelaySendCoordinator hands one over: with what goes ahead of it. */
   Roe<void> Send(const RelayEnvelope& envelope) override {
-    Roe<void> answer = Answer(envelope);
-    if (answer && on_taken) {
-      on_taken(envelope, "https://r");
-    }
-    answers.Arrive();
-    return answer;
+    return SendWithAhead(envelope, "https://r", [this](const RelayEnvelope& record) {
+      Roe<void> answer = Answer(record);
+      if (answer && on_taken) {
+        on_taken(record, "https://r");
+      }
+      answers.Arrive();
+      return answer;
+    });
   }
   Roe<void> Answer(const RelayEnvelope& envelope) {
     // What the relay counts: the record as the client hands it over.
@@ -141,13 +153,15 @@ private:
 /** One of the recipient's devices, reading what its account's mailbox holds. */
 class Reader {
 public:
-  Reader(const test::TestAccount& account, const test::TestDevice& device, const AccountCard& sender)
-      : psk_(store_),
+  /** `sender`: its card as this device has it; none: it learns it from what it reads. */
+  Reader(const test::TestAccount& account, const test::TestDevice& device, std::optional<AccountCard> sender)
+      : kept_(std::move(sender)),
+        psk_(store_),
         roster_(store_),
         pipeline_(
             store_,
-            [sender](const std::string& id) {
-              return id == sender.keys.account_id ? std::optional<AccountCard>(sender) : std::nullopt;
+            [this](const std::string& id) {
+              return kept_ && kept_->keys.account_id == id ? kept_ : std::optional<AccountCard>();
             },
             psk_,
             LocalKeys{[id = account.account_id]() -> Roe<std::string> { return id; },
@@ -158,7 +172,11 @@ public:
         account_(account.account_id) {
     EXPECT_TRUE(psk_.SetDek(Dek(5)) && store_.SetDek(Dek(5)));
     EXPECT_TRUE(store_.ListThreads());
+    pipeline_.SetOnSenderCard([this](const AccountCard& card) { kept_ = card; });
+    pipeline_.SetOnUnknownSenderDevice(
+        [this](const std::string&, const std::string& device, int64_t) { cards_asked_of.push_back(device); });
   }
+  const std::optional<AccountCard>& SendersCard() const { return kept_; }
 
   /** Of `group_id`, with `owner`. */
   void BelongsTo(const std::string& group_id, const std::string& owner) {
@@ -182,7 +200,24 @@ public:
       taken += outcome.persisted ? 1 : 0;
       quiet += outcome.decision == IngestDecision::SilentDiscard ? 1 : 0;
       twice += outcome.decision == IngestDecision::BenignDuplicate ? 1 : 0;
+      if (outcome.catch_up_group_id) {
+        behind_in = outcome.catch_up_group_id;
+      }
     }
+  }
+  /** Asks for `group_id`'s members, as a device that saw it is behind does, and takes the answer in. */
+  group_roster_sync_codec::RosterRequest AsksForTheRosterOf(const std::string& group_id) {
+    if (!roster_answers_) {
+      roster_answers_.emplace();
+      roster_answers_->Bind(MakeGroupRosterSyncFamily(
+          roster_, [this]() { return std::optional<std::string>(account_); }, [](const auto&, const auto&) {}));
+      pipeline_.SetSystemControls(&*roster_answers_);
+    }
+    return group_roster_sync::BeginCatchUp(roster_, group_id, util::NowUnixMs(), "").value().value();
+  }
+  /** The epoch of the owner's statement it holds. */
+  uint64_t StatementOf(const std::string& group_id) {
+    return group_roster_sync::CopyState(roster_, group_id).statement_epoch;
   }
   std::vector<std::string> Texts() {
     std::vector<std::string> texts;
@@ -203,8 +238,14 @@ public:
   int taken = 0;
   int quiet = 0;
   int twice = 0;
+  /** The devices it asked for their account's card. */
+  std::vector<std::string> cards_asked_of;
+  /** The group a copy showed it is behind in. */
+  std::optional<std::string> behind_in;
 
 private:
+  std::optional<SystemControlRegistry> roster_answers_;
+  std::optional<AccountCard> kept_;
   InMemoryConversationStore store_;
   InMemoryPeerSessions psk_;
   InMemoryGroupRosterStore roster_;
@@ -1140,6 +1181,271 @@ TEST_F(RelayRecordsTest, AskingAgainForWhatAnEarlierRunSentLeavesTheDaysPart) {
   const std::vector<RelayEnvelope> copies = relay_->Take();
   ASSERT_EQ(copies.size(), 1u);
   EXPECT_EQ(copies.front().message_id, ids.back());
+}
+
+/** A message of about `bytes` that a device stores as it comes. */
+SendRelayOptions Large(const size_t bytes) {
+  SendRelayOptions options;
+  options.content_type = ChatContentType::CryptoTx;
+  options.payload_json =
+      R"({"chain_id":"1","asset":"ETH","amount":"0.5","direction":"out","tx_hash":"0xabc","status":")" +
+      std::string(bytes, 'x') + R"(","to_address":"0xdef"})";
+  return options;
+}
+
+// A message with no room for our card beside it: the card goes ahead of it, and each device reads it, one that had not
+// our card too.
+TEST_F(RelayRecordsTest, AMessageWithNoRoomForOurCardHasItAhead) {
+  WeHave(kMaxAccountCardDevices); // the largest card
+  for (const size_t theirs : {size_t{1}, size_t{2}, size_t{kMaxAccountCardDevices}}) {
+    const Peer peer = Someone(theirs);
+    const auto sent = mesh_->SendUserMessage(ChatWith(peer), "line", Large(82'136));
+    ASSERT_TRUE(sent) << sent.error().message;
+    Settle(1 + theirs); // the notice once, then a record for each device
+    const std::vector<RelayEnvelope> records = relay_->Take();
+    ASSERT_EQ(records.size(), 1 + theirs);
+    EXPECT_EQ(DeliveryOf(ChatWith(peer), sent->id), MessageDelivery::Relayed);
+    EXPECT_TRUE(records.front().body.e2e.sender_card);
+    EXPECT_EQ(records.front().route.kind, kRelayRouteControl);
+    EXPECT_EQ(records.front().relay_ttl_s, 0) << "kept as long as a message";
+    EXPECT_FALSE(records.front().relay_wake_urgent);
+    EXPECT_TRUE(records.front().relay_wake_hint.empty());
+    for (size_t n = 1; n < records.size(); ++n) {
+      EXPECT_FALSE(records[n].body.e2e.sender_card);
+      EXPECT_LE(RelayRecordBytes(records[n]), kMaxRelayRecordBytes);
+    }
+    for (const test::TestDevice* device : peer.devices) {
+      Reader reader(peer.account, *device, std::nullopt);
+      reader.Reads(records);
+      EXPECT_EQ(reader.taken, 1);
+      EXPECT_EQ(reader.Texts(), (std::vector<std::string>{"line"})) << "and nothing of the notice";
+      ASSERT_TRUE(reader.SendersCard());
+      EXPECT_EQ(reader.SendersCard()->devices.size(), size_t{kMaxAccountCardDevices});
+    }
+  }
+}
+
+TEST_F(RelayRecordsTest, MessagesThatFollowEachOtherHaveOneCardAhead) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  const Peer other = Someone(1);
+  for (int n = 0; n < 3; ++n) {
+    ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Large(82'136)));
+  }
+  Settle(1 + 3);
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(other), "line", Large(82'136)));
+  Settle(1 + 3 + 2);
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  ASSERT_EQ(records.size(), 6u);
+  Reader reader(peer.account, *peer.devices[0], std::nullopt);
+  reader.Reads({records.begin(), records.begin() + 4});
+  EXPECT_EQ(reader.taken, 3);
+}
+
+// Our card changed: the messages after that have the new one ahead of them.
+TEST_F(RelayRecordsTest, ANewerCardOfOursGoesAheadAnew) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Large(82'136)));
+  Settle(2);
+  (void)relay_->Take();
+  AccountCard card = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+  const int64_t now = card.issued_at += 1;
+  ASSERT_TRUE(mesh_->OwnAccountCards().Learn(
+      SignAccountCard(card, [this](const auto& bytes) { return identity_.SignAccountBytes(bytes); }).value(),
+      util::NowUnixMs()));
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Large(82'136)));
+  Settle(2);
+  Reader reader(peer.account, *peer.devices[0], std::nullopt);
+  reader.Reads(relay_->Take());
+  EXPECT_EQ(reader.taken, 1);
+  ASSERT_TRUE(reader.SendersCard());
+  EXPECT_EQ(reader.SendersCard()->issued_at, now);
+}
+
+TEST_F(RelayRecordsTest, OneThatHasRoomForOurCardGoesAsBefore) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Large(55'000)));
+  Settle(1);
+  EXPECT_TRUE(relay_->Take().front().body.e2e.sender_card);
+}
+
+// Stopped before it was out: the next run makes the two anew.
+TEST_F(RelayRecordsTest, AfterAStartAMessageStillQueuedHasOurCardAheadAgain) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  size_t asked = 0;
+  relay_->refuses = [&asked](const RelayEnvelope& record) {
+    return ++asked > 0 && record.route.kind != kRelayRouteControl;
+  };
+  const auto sent = mesh_->SendUserMessage(chat, "line", Large(82'136));
+  ASSERT_TRUE(sent);
+  Settle(2); // the notice is there, the message is not
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Pending);
+  mesh_->SyncInboxFromWake(true); // a try in the same run: the message alone
+  Settle(3);
+  (void)relay_->Take();
+  mesh_.reset();
+  relay_->refuses = nullptr;
+  StartMessaging();
+  ASSERT_TRUE(mesh_->ResendStoredMessage(chat, sent->id));
+  Settle(2);
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  Reader reader(peer.account, *peer.devices[0], std::nullopt);
+  reader.Reads(records);
+  EXPECT_EQ(reader.taken, 1);
+}
+
+// A mailbox with room for the card and not for the message: the card is left there once, the message has its tries.
+TEST_F(RelayRecordsTest, AMessageAMailboxHasNoRoomForLeavesTheCardOnce) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  relay_->refuses = [](const RelayEnvelope& record) { return record.route.kind != kRelayRouteControl; };
+  const auto sent = mesh_->SendUserMessage(chat, "line", Large(82'136));
+  ASSERT_TRUE(sent);
+  size_t asked = 2;
+  Settle(asked);
+  for (int again = 0; again < kMaxOutboxRetryAttempts; ++again) {
+    EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Pending);
+    mesh_->SyncInboxFromWake(true);
+    Settle(++asked);
+  }
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Failed);
+  EXPECT_EQ(relay_->Take().size(), 1u) << "the card";
+  mesh_->SyncInboxFromWake(true);
+  Settle(0);
+}
+
+// A full group's statement, signed, in the answer to a member's device that has none of our cards.
+TEST_F(RelayRecordsTest, ARosterAnswerWithALargeStatementReachesADeviceWithoutOurCard) {
+  WeHave(kMaxAccountCardDevices);
+  test::Person& owner = test::Named("owner");
+  GroupRosterStatement draft{.roster_epoch = 12};
+  draft.members.push_back(test::Row(owner.Id(), MemberRole::Owner));
+  const auto account = [](const size_t n) { return "account:" + std::string(39, 'k') + std::to_string(1000 + n); };
+  for (size_t n = 1; n < 50; ++n) {
+    draft.members.push_back(test::Row(account(n), MemberRole::Member, owner.Id()));
+  }
+  for (size_t n = 0; n < 100; ++n) {
+    draft.links.push_back({.link_id = std::string(28, 'b') + std::to_string(1000 + n),
+                           .secret_hash = std::string(64, 'c'),
+                           .maker = account(1 + (n % 49)),
+                           .expires_at = test::kNowMs,
+                           .max_uses = 50});
+  }
+  const std::string one = group_roster_sync_codec::EncodeStatement(test::SignedStatement(owner, draft));
+  for (size_t n = 0; one.size() + (n * 205) < 82'000; ++n) {
+    draft.removed.push_back({.identity = account(2000 + n),
+                             .removal = std::string(60, 'd') + std::to_string(1000 + n),
+                             .removed_by = owner.Id()});
+  }
+  group_roster_sync_codec::RosterReply reply{.group_id = test::kGroupId, .request_id = "r1"};
+  reply.statement = test::SignedStatement(owner, draft);
+  const std::string detail = group_roster_sync_codec::EncodeReply(reply);
+  EXPECT_GT(detail.size(), 80'000u);
+  const auto control =
+      GroupMembershipCodec::BuildSystemMessage(std::string(), GroupMembershipControlType::GroupRosterReply,
+                                               "Group members", detail, identity_.Get()->account_id);
+  ASSERT_TRUE(control);
+  const Peer peer = Someone(2);
+  ASSERT_TRUE(mesh_->SendControl(peer.account.account_id, *control, false, true));
+  Settle(3);
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  for (const RelayEnvelope& record : records) {
+    EXPECT_LE(RelayRecordBytes(record), kMaxRelayRecordBytes);
+  }
+  for (const test::TestDevice* device : peer.devices) {
+    std::string came;
+    SystemControlRegistry controls;
+    SystemControlFamily family;
+    family.name = "roster";
+    family.owns = [](const ThreadMessage& message) {
+      return message.payload_json.find("group_roster_reply") != std::string::npos;
+    };
+    family.on_lane = family.owns;
+    family.apply = [&came](ThreadMessage& message, const SystemControlContext&) -> Roe<void> {
+      came = ParseObject(message.payload_json).value().getString("detail").value_or("");
+      return {};
+    };
+    controls.Bind(std::move(family));
+    Reader reader(peer.account, *device, std::nullopt);
+    reader.SetSystemControls(controls);
+    reader.Reads(records);
+    const auto read = group_roster_sync_codec::DecodeReply(came);
+    ASSERT_TRUE(read) << came.size();
+    ASSERT_TRUE(read->statement);
+    EXPECT_TRUE(group_roster_statement::Verify(*read->statement, owner.Id()));
+    EXPECT_EQ(read->statement->removed.size(), draft.removed.size());
+  }
+}
+
+// The relay lost the card that went ahead of a statement and kept the statement: the device asks for the card, the
+// group's next message shows it is behind, and it gets the statement by asking for the members.
+TEST_F(RelayRecordsTest, AStatementWhoseCardAheadIsLostComesByTheNextGroupMessage) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(1);
+  const std::string group = "group:g";
+  (void)GroupOf({&peer});
+  GroupInviteGate gate([](const std::string&) { return GroupInviteGate::InviterStanding::Contact; }, roster_);
+  HubGroupMembershipMessaging messaging(*mesh_);
+  GroupMembershipWorkflow groups(store_, contacts_, identity_, roster_, gate, messaging, keys_);
+  const LocalIdentity me = identity_.Get().value();
+  GroupRosterStatement draft{.group_id = group, .roster_epoch = 12, .title = "g"};
+  draft.members.push_back({.identity = me.account_id, .role = MemberRole::Owner});
+  draft.members.push_back({.identity = peer.account.account_id, .role = MemberRole::Member});
+  for (size_t n = 0; n < 380; ++n) {
+    draft.removed.push_back({.identity = "account:" + std::string(39, 'r') + std::to_string(1000 + n),
+                             .removal = std::string(60, 'd') + std::to_string(1000 + n),
+                             .removed_by = me.account_id});
+  }
+  const auto statement =
+      group_roster_statement::SignStatement(identity_, me.account_signing_public_key_b64, std::move(draft));
+  ASSERT_TRUE(statement) << statement.error().message;
+  ASSERT_TRUE(group_roster_sync::KeepAndCatchUp(roster_, *statement, {}, util::NowUnixMs()));
+  const std::string detail = group_roster_sync_codec::EncodeStatement(*statement);
+  ASSERT_GT(detail.size(), 70'000u);
+
+  SendRelayOptions stated;
+  stated.content_type = ChatContentType::System;
+  stated.payload_json =
+      GroupMembershipCodec::BuildSystemMessage(std::string(), GroupMembershipControlType::GroupRosterStatement,
+                                               "Group members updated", detail, me.account_id)
+          ->payload_json;
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "Group members updated", stated));
+  Settle(2);
+  std::vector<RelayEnvelope> records = relay_->Take();
+  ASSERT_EQ(records.size(), 2u);
+  records.erase(records.begin()); // the card
+  Reader reader(peer.account, *peer.devices[0], std::nullopt);
+  reader.BelongsTo(group, me.account_id);
+  reader.Reads(records);
+  EXPECT_EQ(reader.taken, 0);
+  ASSERT_EQ(reader.cards_asked_of, std::vector<std::string>{me.peer_id});
+
+  mesh_->AnswerCardAsk(reader.cards_asked_of.front(), peer.account.account_id);
+  Settle(1);
+  reader.Reads(relay_->Take());
+  ASSERT_TRUE(reader.SendersCard());
+  EXPECT_EQ(reader.StatementOf(group), 0u) << "the card brings nothing of the statement";
+
+  ASSERT_TRUE(mesh_->SendGroupMessage((*store_.FindGroupThread(group))->id, "hello"));
+  Settle(1);
+  reader.Reads(relay_->Take());
+  EXPECT_EQ(reader.taken, 1);
+  ASSERT_EQ(reader.behind_in, group);
+
+  ASSERT_TRUE(groups.AnswerRosterRequest(reader.AsksForTheRosterOf(group), peer.account.account_id));
+  Settle(1); // the relay took our card an hour ago at most: it is not left there again
+  records = relay_->Take();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_FALSE(records.front().body.e2e.sender_card);
+  EXPECT_LE(RelayRecordBytes(records.front()), kMaxRelayRecordBytes);
+  reader.Reads(records);
+  EXPECT_GE(reader.StatementOf(group), 12u);
+  EXPECT_EQ(DeliveryOf(ChatWith(peer), store_.GetMessages(ChatWith(peer))->back().id), MessageDelivery::Relayed);
 }
 
 } // namespace

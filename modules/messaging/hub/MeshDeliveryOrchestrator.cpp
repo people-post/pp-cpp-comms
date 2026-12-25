@@ -44,6 +44,7 @@
 #include "delivery/types/ReactionTypes.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/OutboundMessage.h"
+#include "delivery/CardAhead.h"
 #include "delivery/RelayRecords.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "delivery/types/MessagingLimits.h"
@@ -311,21 +312,6 @@ std::optional<Object> MeshDeliveryOrchestrator::OwnCardJson() {
   }
   return AccountCardToJson(*card);
 }
-
-namespace {
-
-/** A system message the receiver takes nothing from but the card its envelope carries. */
-ThreadMessage DeviceListNotice() {
-  ThreadMessage notice;
-  notice.id = util::GenerateUuid();
-  notice.content_type = ChatContentType::System;
-  notice.text = "Device list";
-  notice.payload_json = R"({"control_type":"device_list"})";
-  notice.timestamp = util::NowUnixMs();
-  return notice;
-}
-
-} // namespace
 
 void MeshDeliveryOrchestrator::NotifyContactsOfDevices(const std::vector<std::string>& accounts) {
   std::vector<ControlSend> sends;
@@ -1868,6 +1854,22 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
   const std::vector<AccountCardDevice> devices = thread.channel == ThreadChannel::E2ePublic && !rotating
                                                      ? PeerDevices(amp_peer_key)
                                                      : std::vector<AccountCardDevice>{};
+  /** `message`'s records with `copies`: our card beside them, or ahead of them when they leave it no room. */
+  const auto records_of = [&](const ThreadMessage& message, const std::vector<RelayCopy>& copies) {
+    return InRecordsWithCardAhead(
+        copies.size(),
+        [&](const CopyRange part, const bool card_shown) -> Roe<RelayEnvelope> {
+          EnvelopeSender from = *sender;
+          from.card_shown = card_shown;
+          RelayEnvelope envelope = BuildDirectEnvelope(message, options, from, thread.channel, route_party,
+                                                       PartOf(copies, part), NextRelayOrderKey());
+          if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
+            return signed_ok.error();
+          }
+          return envelope;
+        },
+        [&] { return delivery_.Lane().CardAheadOf(amp_peer_key); });
+  };
   if (!devices.empty()) {
     // A device we have a live link to gets its copy over it (the relay if that fails — a record of its own); every
     // other device's copy shares one relay record to the account.
@@ -1898,13 +1900,12 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
         continue;
       }
       NoteMessageActivity(thread.id, device.peer_id);
-      RelayEnvelope envelope = BuildDirectEnvelope(wire, options, *sender, thread.channel, route_party,
-                                                   {std::move(sealed_copy)}, NextRelayOrderKey());
-      if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
-        failure = signed_ok.error();
+      auto record = records_of(wire, {std::move(sealed_copy)}); // the relay may carry it after the link
+      if (!record) {
+        failure = record.error();
         continue;
       }
-      delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
+      delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(record->front()),
                                               .thread_id = thread.id,
                                               .message_id = appended.id,
                                               .amp_peer_key = device.peer_id,
@@ -1915,14 +1916,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
     }
     if (!relay_copies.empty()) {
       // The relay (it reaches every device); a peer not on our relay, over a link to one of its devices.
-      auto records = InRelayRecords(relay_copies.size(), [&](const CopyRange part) -> Roe<RelayEnvelope> {
-        RelayEnvelope envelope = BuildDirectEnvelope(wire, options, *sender, thread.channel, route_party,
-                                                     PartOf(relay_copies, part), NextRelayOrderKey());
-        if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
-          return signed_ok.error();
-        }
-        return envelope;
-      });
+      auto records = records_of(wire, relay_copies);
       if (!records) {
         failure = records.error();
       } else {
@@ -1948,13 +1942,12 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
     if (!sealed) {
       return sealed.error();
     }
-    RelayEnvelope envelope = BuildDirectEnvelope(appended, options, *sender, thread.channel, route_party,
-                                                 {AccountCopy(appended, std::move(*sealed))}, NextRelayOrderKey());
-    if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
-      return signed_ok.error();
+    auto record = records_of(appended, {AccountCopy(appended, std::move(*sealed))});
+    if (!record) {
+      return record.error();
     }
     // Amp dials the Account ID (invite listen multiaddrs / contact endpoints); the relay delivers to it.
-    delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
+    delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(record->front()),
                                             .thread_id = thread.id,
                                             .message_id = appended.id,
                                             .amp_peer_key = amp_peer_key,

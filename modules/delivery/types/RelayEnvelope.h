@@ -6,6 +6,7 @@
 #include "delivery/types/ThreadChannel.h"
 
 #include <cstdint>
+#include <memory>
 #include <map>
 #include <optional>
 #include <string>
@@ -80,6 +81,8 @@ struct RelayMessageBody {
   RelayE2eBody e2e;
 };
 
+class CardAhead;
+
 struct RelayEnvelope {
   int envelope_version = kRelayEnvelopeVersion;
   std::string message_id;
@@ -141,6 +144,11 @@ struct RelayEnvelope {
    * from its request; empty: no row — the control lane). The relay a copy is accepted by is noted on that row.
    */
   std::string row_thread_id;
+  /**
+   * Not on the wire: our card in a record of its own that has to go before this one, into the same mailbox (CardAhead,
+   * SendWithAhead); none: the card rides with it, or the recipient has it.
+   */
+  std::shared_ptr<CardAhead> ahead;
   /**
    * Not on the wire: the relay inbox this envelope was read from (set by the inbox poll, as its RelayOriginKey; a node
    * relay's is its NodeRelayKey), noted on the message's row. Empty: not read from a relay inbox.

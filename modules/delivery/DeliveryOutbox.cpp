@@ -1,5 +1,7 @@
 #include "delivery/DeliveryOutbox.h"
 
+#include "delivery/CardAhead.h"
+
 #include "delivery/types/RelayStreamKey.h"
 #include "common/runtime/AppRuntime.h"
 #include "delivery/types/Names.h"
@@ -35,6 +37,27 @@ DeliveryOutbox::~DeliveryOutbox() {
   }
   lifetime_.InvalidateAndWait();
 }
+
+namespace {
+
+/** Over a link: the notice ahead of `envelope`, when it has one, and `envelope` once that is answered. */
+void SendPairAsync(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
+                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) {
+  if (!envelope.ahead) {
+    chat->SendEnvelopeAsync(peer_key, envelope, std::move(on_done));
+    return;
+  }
+  chat->SendEnvelopeAsync(peer_key, envelope.ahead->Notice(),
+                          [chat, peer_key, envelope, on_done = std::move(on_done)](DirectSendRoe notice) mutable {
+                            if (!notice) {
+                              on_done(std::move(notice));
+                              return;
+                            }
+                            chat->SendEnvelopeAsync(peer_key, envelope, std::move(on_done));
+                          });
+}
+
+} // namespace
 
 DeliveryOutcome DeliveryOutbox::RelayFailureOutcome(DeliveryOutcome outcome, const std::string& recipient,
                                                     const Error& failure) {
@@ -322,15 +345,14 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     if (ControlAlsoGoesDirect(connected, request.relay_recipient.has_value(), request.critical_lane)) {
       // A live link carries it in milliseconds where the inbox can take tens of seconds; the relay copy still goes (the
       // outcome is its), and the receiver applies whichever lands first.
-      chat->SendEnvelopeAsync(
-          request.amp_peer_key, request.envelope,
-          [this, message_id = request.message_id, peer = request.amp_peer_key](DirectSendRoe direct) {
-            if (!direct) {
-              log().info << "control direct copy failed message_id=" << message_id
-                         << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
-                         << " (the relay copy stands)";
-            }
-          });
+      SendPairAsync(chat, request.amp_peer_key, request.envelope,
+                    [this, message_id = request.message_id, peer = request.amp_peer_key](DirectSendRoe direct) {
+                      if (!direct) {
+                        log().info << "control direct copy failed message_id=" << message_id
+                                   << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
+                                   << " (the relay copy stands)";
+                      }
+                    });
       finish_relay(std::nullopt);
       return;
     }
@@ -389,7 +411,7 @@ void DeliveryOutbox::SendDirect(const std::shared_ptr<IDirectMessageClient>& cha
         auto finish = std::move(once->on_done);
         finish(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered"));
       }));
-  chat->SendEnvelopeAsync(peer_key, envelope, [once, timer](DirectSendRoe direct) {
+  SendPairAsync(chat, peer_key, envelope, [once, timer](DirectSendRoe direct) {
     if (once->done.exchange(true)) {
       return;
     }

@@ -141,6 +141,8 @@ API: `crypto_aead_xchacha20poly1305_ietf_encrypt` / `_decrypt` with `npub` = non
 
 `sender_card` appears only with `key_init_b64`, must be the account card of `sender_contact_id`, and is checked on its own (it is signed by the account it names), so it is not part of the envelope signing bytes. It speaks for the sender only when newer than the card the receiver keeps: an older card cannot bring back a device taken off the list.
 
+A copy that has no room for the card in one relay record goes without it, and the card goes first in a record of its own: the control lane's `device_list` notice, left at the same relay (or sent over the same link) and kept there as long as a message, with no wake. The receiver keeps the card once the notice's signature is checked, then reads the message with it. A relay that does not take the notice is not given the message.
+
 Reject envelopes with `thread_id`, `public_relay`, `body.content_b64`, or an older (or missing) `envelope_version`. A higher one is a newer app's and is not verified — its signed bytes are a layout this app does not know: its routing and numbering are read loosely, its seq is closed as empty (never filled with a row, so a verified message at that seq is still taken as a late fill) and the chat shows "update to view" (the app's WIRE_SCHEMAS § Envelope). Nothing it carries is decrypted, kept or acted on: crypto stays strict. The same holds for an envelope of this version that names an algorithm id this build does not know (its `signature`, a `key_init_b64` or a `payload_b64`), and for one whose signature verified but whose extension area holds a critical entry this build does not understand.
 
 ## Canonical relay-envelope signing bytes (E014)

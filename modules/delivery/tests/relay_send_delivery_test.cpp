@@ -2,6 +2,7 @@
 // `all` — every relay, only the first copy accepted carrying the push hints; a stranger's send always one copy; the Amp
 // copies never failing the send.
 
+#include "delivery/CardAhead.h"
 #include "delivery/RelaySendCoordinator.h"
 
 #include "delivery/OurNodeRelays.h"
@@ -47,7 +48,8 @@ public:
       : name_(std::move(name)), log_(std::move(log)) {}
   Roe<void> Send(const RelayEnvelope& envelope) override {
     std::lock_guard lock(mu_);
-    log_->push_back({name_, envelope.relay_wake_urgent, envelope.relay_wake_hint});
+    const bool notice = envelope.message_id == "notice";
+    log_->push_back({name_ + (notice ? " notice" : ""), envelope.relay_wake_urgent, envelope.relay_wake_hint});
     if (fail) {
       return AppError::Network(Err::Network::ConnectFailed, "down");
     }
@@ -206,6 +208,26 @@ TEST_F(RelaySendDeliveryTest, TheAmpCopiesRunWhereTheyArePosted) {
   ASSERT_EQ(posted.size(), 1u);
   posted[0]();
   EXPECT_EQ(Got(), (std::vector<std::string>{kBobsA, Amp(0x51)}));
+}
+
+TEST_F(RelaySendDeliveryTest, WhatGoesAheadGoesBeforeEveryCopyOverAmpToo) {
+  mode_ = DeliveryMode::All;
+  RelayEnvelope notice = EnvelopeTo(kBob);
+  notice.message_id = "notice";
+  notice.relay_wake_urgent = false;
+  notice.relay_wake_hint.clear();
+  RelayEnvelope envelope = EnvelopeTo(kBob);
+  envelope.ahead = std::make_shared<CardAhead>(std::move(notice));
+  ASSERT_TRUE(coordinator_.Send(envelope));
+  std::vector<std::string> expected;
+  for (const std::string& relay : {std::string(kBobsA), std::string(kBobsB), Amp(0x51), Amp(0x52)}) {
+    expected.push_back(relay + " notice");
+    expected.push_back(relay);
+  }
+  EXPECT_EQ(Got(), expected);
+  for (size_t n = 0; n < log_->size(); n += 2) {
+    EXPECT_FALSE(log_->at(n).urgent) << "it wakes nobody";
+  }
 }
 
 } // namespace
