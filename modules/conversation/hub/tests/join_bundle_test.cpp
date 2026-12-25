@@ -113,11 +113,18 @@ protected:
     return all;
   }
 
+  size_t CardsDaveKeeps() {
+    return static_cast<size_t>(std::count_if(others_.begin(), others_.end(),
+                                             [this](const std::string& other) { return dave.KeepsCardOf(other); }));
+  }
+
   void ExpectDaveIsIn() {
+    EXPECT_EQ(CardsDaveKeeps(), others_.size());
+    ExpectDaveListsEveryone();
+  }
+
+  void ExpectDaveListsEveryone() {
     EXPECT_EQ(ListedBy(dave), Everyone());
-    for (const std::string& other : others_) {
-      EXPECT_TRUE(dave.KeepsCardOf(other)) << other;
-    }
     EXPECT_EQ(dave.Lines(), std::vector<GroupMembershipControlType>{GroupMembershipControlType::MemberJoined})
         << "one line, however many messages";
   }
@@ -142,13 +149,15 @@ TEST_P(JoinBundleSizeTest, TheNewcomerListsEveryoneAndHasTheirCardsWithTheOwnerO
   const std::vector<std::string> bundles = Bundles();
   size_t bytes = 0;
   for (const std::string& detail : bundles) {
-    EXPECT_LE(detail.size(), codec::kMaxDetailBytes);
     bytes += detail.size();
   }
+  EXPECT_LE(bundles.size(), 8u);
   RecordProperty("messages", static_cast<int>(bundles.size()));
   RecordProperty("kilobytes", static_cast<int>(bytes / 1024));
   Carry({&dave});
-  ExpectDaveIsIn();
+  ExpectDaveListsEveryone();
+  RecordProperty("cards", static_cast<int>(CardsDaveKeeps()));
+  EXPECT_GE(CardsDaveKeeps(), std::min<size_t>(others_.size(), 8)) << "at the least one with each message";
 }
 
 INSTANTIATE_TEST_SUITE_P(Groups, JoinBundleSizeTest,
@@ -255,6 +264,43 @@ TEST_F(JoinBundleTest, ASendThatFailsIsSaidAndGoesAgain) {
   EXPECT_EQ(later.size(), 2u);
   Carry({&dave});
   ExpectDaveIsIn();
+}
+
+// The statement leaves no room for the add that brings them in: a bundle without it proves nothing, so none goes, and the
+// one who invited is told.
+TEST_F(JoinBundleTest, AnAddWithNoRoomBesideTheStatementIsSaid) {
+  std::vector<std::function<void()>> later;
+  bob.groups.SetFoldLater([&later](int64_t, std::function<void()> job) { later.push_back(std::move(job)); });
+  Grow(3, 1);
+  const GroupRosterStatement large = alice.Removed(320);
+  for (Party* p : {&alice, &bob}) {
+    p->Hears(large);
+  }
+  Accepts(bob);
+  EXPECT_TRUE(ListedBy(bob).contains(dave.id)) << "the add stands";
+  EXPECT_TRUE(Bundles().empty());
+  EXPECT_TRUE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
+  EXPECT_EQ(bob.groups.ListUnreachable(kGroup), std::vector<std::string>{dave.id});
+  EXPECT_EQ(later.size(), 1u) << "tried again: the owner's next statement may list them";
+}
+
+// A group message that did not reach them is another matter: the bundle on its way does not clear that.
+TEST_F(JoinBundleTest, ABundleQueuedClearsOnlyItsOwnMark) {
+  std::vector<std::function<void()>> later;
+  bob.groups.SetFoldLater([&later](int64_t, std::function<void()> job) { later.push_back(std::move(job)); });
+  Grow(3, 1);
+  int tries = 0;
+  bob.post.refuses = [this, &tries](const std::string& to) { return to == dave.id && tries++ > 0; };
+  Accepts(bob);
+  ASSERT_TRUE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
+  bob.groups.MarkMemberUnreachable(kGroup, dave.id); // a group message's failed delivery says so too
+  bob.post.refuses = nullptr;
+  ASSERT_EQ(later.size(), 1u);
+  later.front()();
+  EXPECT_FALSE(Bundles().empty());
+  EXPECT_TRUE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
+  bob.groups.ClearMemberUnreachable(kGroup, dave.id); // one that is delivered
+  EXPECT_FALSE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
 }
 
 TEST_F(JoinBundleTest, WhoWasRemovedMeanwhileIsNotBroughtInAgain) {

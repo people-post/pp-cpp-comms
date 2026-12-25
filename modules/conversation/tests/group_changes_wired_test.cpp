@@ -497,7 +497,8 @@ TEST_F(GroupChangesWiredTest, AReplyCarriesABoundedPartAndTheAskerAsksForMore) {
   EXPECT_EQ(Members(&asker), Members());
 }
 
-// The changes take only what the statement beside them leaves of a message, and the asker still gets them all.
+// The changes take only what the statement beside them leaves of a message, and the asker still gets them all: beside one
+// that leaves nothing they come one by one, as it has that statement already.
 TEST_F(GroupChangesWiredTest, AReplyFitsAMessageHoweverLargeItsStatement) {
   const auto large = [](const size_t removed) {
     return [removed](GroupRosterStatement& d) {
@@ -527,8 +528,13 @@ TEST_F(GroupChangesWiredTest, AReplyFitsAMessageHoweverLargeItsStatement) {
       auto request = grs::BeginCatchUp(asker, kGroupId, kNowMs, after);
       auto reply = grs::Answer(replier, **request, dave.Id());
       ASSERT_TRUE(reply && *reply);
-      EXPECT_LE(group_roster_sync_codec::EncodeReply(**reply).size(), group_roster_sync_codec::kMaxDetailBytes);
-      ASSERT_FALSE((*reply)->changes.empty());
+      ASSERT_FALSE((*reply)->changes.empty()) << "the asking goes on";
+      const size_t bytes = group_roster_sync_codec::EncodeReply(**reply).size();
+      if (removed < 250) {
+        EXPECT_LE(bytes, group_roster_sync_codec::kMaxDetailBytes);
+      } else {
+        EXPECT_EQ((*reply)->changes.size(), 1u) << "no room beside the statement: one goes all the same";
+      }
       ASSERT_TRUE(grs::ApplyReply(asker, **reply, dave.Id(), carol.Id(), Cards(), kNowMs));
       more = (*reply)->more;
       after = grc::Id((*reply)->changes.back());

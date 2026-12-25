@@ -349,14 +349,16 @@ private:
   /**
    * The join bundle, as messages (each `member_joined`'s detail). The first: `statement`, then the held changes (`first`
    * leading), then the cards of the members there is still room for. Those after it: `statement`, the add that brings the
-   * newcomer in, and the cards that are left. Cards go the owner's first, the others' in the order of their account ids,
-   * one that finds no room in the next message. Who is listed never depends on a card.
+   * newcomer in, and the cards that are left, with only the members they are of. Cards go the owner's first, the others' in
+   * the order of their account ids, one that finds no room in the next message. Who is listed never depends on a card. An
+   * error when not even the add has room beside the statement.
    */
   Roe<std::vector<std::string>> JoinBundles(GroupMembershipCodec::MemberJoinedPayload joined,
                                             const GroupRosterStatement& statement, const std::string& first);
   /**
-   * Sends them to the newcomer `joined` names. When one cannot be queued: the newcomer is marked not reached
-   * (MarkMemberUnreachable) and all go again after a while, a few times while the app runs; a device takes one twice.
+   * Sends them to the newcomer `joined` names. When there is none to send or one cannot be queued: the newcomer counts as
+   * not reached (IsMemberUnreachable) and all go again after a while, a few times while the app runs; a device may take one
+   * twice.
    */
   Roe<void> SendBundles(const GroupMembershipCodec::MemberJoinedPayload& joined, const GroupRosterStatement& statement,
                         const std::string& first, size_t attempt);
@@ -415,11 +417,15 @@ private:
 
   mutable std::mutex unreachable_mutex_;
   std::set<std::pair<std::string, std::string>> unreachable_;
+  /** Newcomers whose join bundle could not be queued (SendBundles): not reached either, until it is or a message is. */
+  std::set<std::pair<std::string, std::string>> not_brought_in_;
 
   group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
   Later later_;
   void RunLater(int64_t delay_ms, std::function<void()> job);
+  /** The most a detail of ours may have, beside our own card as it is now. */
+  size_t MaxDetailBytes();
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;
 

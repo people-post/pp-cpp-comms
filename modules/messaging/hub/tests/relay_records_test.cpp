@@ -365,6 +365,20 @@ TEST_F(RelayRecordsTest, ACopyAtItsMostFitsARecordForAnyNumberOfDevices) {
   }
 }
 
+// The bound beside the card we have now, not the largest there can be.
+TEST_F(RelayRecordsTest, ACopyAtItsMostBesideOurOwnCardFitsARecord) {
+  for (const size_t ours : {size_t{1}, size_t{3}, kMaxAccountCardDevices}) {
+    WeHave(ours);
+    const size_t card = DumpJson(AccountCardToJson(mesh_->OwnAccountCards().Card(util::NowUnixMs()).value())).size();
+    const size_t most = MaxCopyPlaintextBytes(card);
+    EXPECT_GE(most, kMaxCopyPlaintextBytes);
+    const Peer peer = Someone(2);
+    ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Detail(most)));
+    Settle(2);
+    EXPECT_EQ(relay_->Take().size(), 2u) << ours << " devices, " << most << " bytes";
+  }
+}
+
 TEST_F(RelayRecordsTest, CopiesThatFitTogetherShareARecord) {
   const Peer peer = Someone(5);
   ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), std::string(30 * 1024, 'a')));

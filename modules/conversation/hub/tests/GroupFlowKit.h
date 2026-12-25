@@ -64,6 +64,8 @@ struct Sent {
   std::string from;
   std::string to;
   std::string payload_json;
+  /** The sender's: a message is acted on only with its sender's card kept (InboundSender::Check), so it is by then. */
+  AccountCard card;
 };
 
 /** What the workflow sends, for the test to carry. */
@@ -85,11 +87,17 @@ public:
     ThreadMessage message;
     message.content_type = ChatContentType::System;
     message.payload_json = options.payload_json.value_or("");
-    if (auto encoded = delivery::ChatPayloadCodec::EncodeToRow(message); !encoded) {
+    const auto encoded = delivery::ChatPayloadCodec::EncodeToRow(message);
+    if (!encoded) {
       return encoded.error();
     }
-    mail_.push_back(
-        {.from = me, .to = (*thread)->peer_identity_value, .payload_json = options.payload_json.value_or("")});
+    // And a relay keeps no copy larger than this beside our card (relay_records_test.cpp).
+    const size_t ours = DumpJson(AccountCardToJson(own_.Card(util::NowUnixMs()).value())).size();
+    EXPECT_LE(encoded->size(), delivery::MaxCopyPlaintextBytes(ours));
+    mail_.push_back({.from = me,
+                     .to = (*thread)->peer_identity_value,
+                     .payload_json = options.payload_json.value_or(""),
+                     .card = own_.Card(util::NowUnixMs()).value()});
     return ThreadMessage{};
   }
   Roe<void> SendControl(const std::string&, const ThreadMessage&, bool, bool) override { return {}; }
@@ -169,6 +177,9 @@ public:
   }
 
   Roe<void> Take(const Sent& sent) {
+    if (!sent.card.devices.empty()) {
+      Keep(sent.card);
+    }
     ThreadMessage message;
     message.id = util::GenerateUuid();
     message.content_type = ChatContentType::System;
@@ -216,6 +227,19 @@ public:
     const std::string key = identity_.Get().value().account_signing_public_key_b64;
     return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
   }
+  /** The same with `count` accounts removed long ago. */
+  GroupRosterStatement Removed(const size_t count) {
+    GroupRosterStatement next = group_roster_sync::Held(Metadata()).value();
+    next.roster_epoch += 1;
+    for (size_t n = 0; n < count; ++n) {
+      const std::string number = std::to_string(1000 + n);
+      next.removed.push_back({.identity = "account:" + std::string(39, 'r') + number,
+                              .removal = std::string(60, 'a') + number,
+                              .removed_by = id});
+    }
+    const std::string key = identity_.Get().value().account_signing_public_key_b64;
+    return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
+  }
   void Hears(const GroupRosterStatement& statement) {
     ASSERT_TRUE(group_roster_sync::KeepAndCatchUp(roster, statement, {}, util::NowUnixMs()));
   }
@@ -258,7 +282,10 @@ private:
   OwnCards own_{identity_, keys_};
   std::deque<std::function<void()>> jobs_;
   LocalKeys keys_local_;
-  InboundSender sender_{[](const std::string&) { return std::optional<AccountCard>(); }};
+  InboundSender sender_{[this](const std::string& account) {
+    const auto kept = keys_.Kept(account);
+    return kept && *kept ? (*kept)->newest_card : std::optional<AccountCard>();
+  }};
 
 public:
   std::string id;

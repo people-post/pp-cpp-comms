@@ -45,11 +45,13 @@ struct RosterReply {
   bool more = false;
 };
 
-/** A detail of at most this many bytes fits a message, its control type and the line older apps show beside it. */
-inline constexpr size_t kMaxDetailBytes = delivery::kMaxE2ePlaintextBytes - 1024;
-/** What a detail of `bytes` leaves of that. */
-constexpr size_t RoomBeside(const size_t bytes) {
-  return bytes < kMaxDetailBytes ? kMaxDetailBytes - bytes : 0;
+/** Beside a detail, a message has its control type and the line older apps show. */
+inline constexpr size_t kBesideDetailBytes = 1024;
+/** A detail of at most this many bytes reaches every device of its recipient, whatever account card rides with it. */
+inline constexpr size_t kMaxDetailBytes = delivery::kMaxCopyPlaintextBytes - kBesideDetailBytes;
+/** What a detail of `bytes` leaves of `most`. */
+constexpr size_t RoomBeside(const size_t bytes, const size_t most = kMaxDetailBytes) {
+  return bytes < most ? most - bytes : 0;
 }
 
 /** At most this many changes ride one member check reply. */

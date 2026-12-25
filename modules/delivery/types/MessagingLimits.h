@@ -26,6 +26,14 @@ inline constexpr size_t kMaxRelayRecordBytes = 128 * 1024;
  * its most is well within it, with the ranges it marks and what a group's copy adds.
  */
 inline constexpr size_t kMaxCopyPlaintextBytes = 56 * 1024;
+/** The same beside an account card of `card_bytes` (as JSON), when that is known: ours, as it rides. */
+constexpr size_t MaxCopyPlaintextBytes(const size_t card_bytes) {
+  constexpr size_t kAround = 8 * 1024; // the envelope's own fields and signature, the session's opener
+  const size_t taken = card_bytes + kAround;
+  // Sealed bytes travel as base64: four characters for three.
+  const size_t left = taken < kMaxRelayRecordBytes ? (kMaxRelayRecordBytes - taken) / 4 * 3 : 0;
+  return left > kMaxCopyPlaintextBytes ? left : kMaxCopyPlaintextBytes;
+}
 inline constexpr size_t kMaxPollBatchMessages = 100;
 /** A group holds at most this many members (the owner's device checks it; a hard stop may come). */
 inline constexpr int kGroupMemberLimit = 50;
