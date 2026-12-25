@@ -381,6 +381,9 @@ void ConversationsHub::DiscardMessagingBringUp() {
     peer_cards_->SetOnDevicesAdded(nullptr);
     peer_cards_->SetOnDevicesRemoved(nullptr);
   }
+  if (watched_cards_) {
+    watched_cards_->Watch(nullptr, nullptr); // it calls into the messaging that goes below
+  }
   own_account_.CloseLocker();
   DropGroupAssets();
   group_links_.reset();
@@ -562,6 +565,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   relay_grants_ = profile.relay_grants.get();
   group_roster_ = profile.rosters.get();
   invite_links_ = profile.invite_links.get();
+  group_missed_ = profile.group_missed.get();
   group_asset_store_ = profile.group_assets.get();
   thread_prefs_ = profile.thread_prefs.get();
   thread_mentions_ = profile.thread_mentions.get();
@@ -574,6 +578,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   initiation_billing_ = profile.initiation_billing.get();
   payment_promises_ = profile.payment_promises.get();
   peer_cards_ = profile.peer_cards.get();
+  watched_cards_ = profile.watched_cards.get();
   backend_data_dir_ = profile.backend_data_dir;
   // The session published the mesh config and who may learn our address before this (it opened the profile).
   contacts_->SetOnChanged([this]() {
@@ -611,6 +616,9 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
     SweepRelayGrantsSoon(); // a member who joined gets a grant
     if (mesh_messaging_) {
       mesh_messaging_->DecideHeldMentions(change.group_id); // a check that settled decides its held mentions
+      if (LateCopies* late = mesh_messaging_->Late(); late && (change.ended || !change.member_gone.empty())) {
+        late->Gone(change.group_id, change.ended ? std::string() : change.member_gone);
+      }
     }
     if (const std::shared_ptr<GroupAssets> pictures = GroupPictures()) {
       pictures->Follow(change.group_id); // a new statement, a member gone: another picture may count
@@ -920,6 +928,12 @@ void ConversationsHub::BuildMessagingObjects() {
   WireOurRelays(); // the inboxes keep their cursors in the profile
   mesh_messaging_->SetContent(content_);
   mesh_messaging_->SetControlLaneSeen(control_lane_seen_);
+  mesh_messaging_->KeepMissedCopies(group_missed_);
+  if (watched_cards_) {
+    LateCopies* late = mesh_messaging_->Late();
+    watched_cards_->Watch([late](const std::string& account) { return late->WaitsFor(account); },
+                          [late](const std::string& account) { late->CardChanged(account); });
+  }
   mesh_messaging_->SetInitiationBillingStore(initiation_billing_);
   WireAttachmentDownloads();
   CleanStaleAttachmentFiles(); // once per start: staged sends older than a day, half-finished downloads
@@ -3306,6 +3320,9 @@ void ConversationsHub::Shutdown() {
     peer_cards_->SetOnDevicesAdded(nullptr);
     peer_cards_->SetOnDevicesRemoved(nullptr);
   }
+  if (watched_cards_) {
+    watched_cards_->Watch(nullptr, nullptr); // it calls into the messaging that goes below
+  }
   // Destroy P2P before groups — P2P held a non-owning Groups pointer.
   UnbindLinkStatus();
   mesh_messaging_.reset();
@@ -3332,6 +3349,7 @@ void ConversationsHub::Shutdown() {
   }
   group_roster_ = nullptr;
   invite_links_ = nullptr;
+  group_missed_ = nullptr;
   group_asset_store_ = nullptr;
   thread_prefs_ = nullptr;
   if (inbox_) {
@@ -3349,6 +3367,7 @@ void ConversationsHub::Shutdown() {
     peer_cards_->SetOnNewerCard(nullptr); // the kept cards outlive the hub's Shutdown now
   }
   peer_cards_ = nullptr;
+  watched_cards_ = nullptr;
   if (attachment_downloads_) {
     attachment_downloads_->SetContent(nullptr); // a worker still running keeps its own reference
   }

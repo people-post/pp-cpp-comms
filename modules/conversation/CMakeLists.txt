@@ -33,6 +33,7 @@ if(NOT PP_HEADLESS)
       GroupMembershipApply.cpp
       GroupChangePlaces.cpp
       GroupMembershipCodec.cpp
+      GroupMissedMemory.cpp
       GroupPermissions.cpp
       GroupEntries.cpp
       GroupPicture.cpp

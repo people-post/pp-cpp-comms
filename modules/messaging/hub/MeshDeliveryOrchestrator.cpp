@@ -749,6 +749,24 @@ MeshDeliveryOrchestrator::~MeshDeliveryOrchestrator() {
   // declared after network_ (destroyed before it). Idempotent after the hub's own DetachAmpTransports.
   DetachAmpTransports();
   copies_lifetime_.InvalidateAndWait();
+  if (late_) {
+    late_->Stop();
+  }
+}
+
+bool MeshDeliveryOrchestrator::CardKept(const std::string& account_id) {
+  auto kept = account_keys_.Kept(account_id);
+  return kept && kept->has_value();
+}
+
+void MeshDeliveryOrchestrator::KeepMissedCopies(IGroupMissedStore* kept) {
+  late_ = std::make_unique<LateCopies>(
+      kept, group_roster_, store_,
+      LateCopies::Ports{.known = [this](const std::string& account_id) { return CardKept(account_id); },
+                        .send = [this](const LateCopies::Late& late) { return SendLateCopy(late); },
+                        .takes = [this](const LateCopies::Late& late) { return LateCopyTakes(late); },
+                        .post = [](std::function<void()> job) { AppRuntime::PostWorkerNormal(std::move(job)); },
+                        .now_ms = [] { return util::NowUnixMs(); }});
 }
 
 std::function<void(const RelayEnvelope& envelope, const std::string& relay_key)>
@@ -760,6 +778,9 @@ MeshDeliveryOrchestrator::CopyAcceptedHook() {
 void MeshDeliveryOrchestrator::NoteCopyAccepted(const RelayEnvelope& envelope, const std::string& relay_key) {
   if (envelope.row_thread_id.empty() || envelope.message_id.empty() || relay_key.empty()) {
     return; // the control lane: no row
+  }
+  if (late_ && envelope.recipient_account_id) {
+    late_->Accepted(*envelope.recipient_account_id, envelope.message_id, relay_key);
   }
   auto added = store_.AddMessageRelay(envelope.row_thread_id, envelope.message_id, relay_key);
   if (!added) {
@@ -1344,6 +1365,9 @@ void MeshDeliveryOrchestrator::SetSupportAccountId(std::string account_id) {
 
 void MeshDeliveryOrchestrator::PurgeRetryQueueForThread(const std::string& thread_id) {
   delivery_.Outbox().PurgeThread(thread_id);
+  if (late_) {
+    late_->ThreadDropped(thread_id);
+  }
 }
 
 Roe<uint32_t> MeshDeliveryOrchestrator::StartNewSecureChat(const std::string& thread_id) {
@@ -2004,6 +2028,46 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
                                                   const std::string& text, const SendRelayOptions& options,
                                                   const std::vector<GroupRosterMember>& members,
                                                   const LocalIdentity& identity) {
+  if (auto sent = SendGroupCopies(thread, message, text, options, members, identity); !sent) {
+    return sent.error();
+  }
+  return {};
+}
+
+LateTakes MeshDeliveryOrchestrator::LateCopyTakes(const LateCopies::Late& late) {
+  // relay_records_test.cpp holds this to what is sent.
+  constexpr size_t kRecordFields = 5 * 1024; // the envelope's own and its signature
+  constexpr size_t kCopyFields = 2 * 1024;   // a copy's own and the session's opener
+  size_t record = kRecordFields;
+  if (late.with_card) {
+    if (auto card = own_cards_.Card(util::NowUnixMs())) {
+      record += DumpJson(AccountCardToJson(*card)).size();
+    }
+  }
+  const size_t devices = std::max<size_t>(PeerDevices(late.member.member_identity).size(), 1);
+  const size_t plain = late.message.text.size() + late.message.payload_json.size();
+  const size_t copy = kCopyFields + plain / 3 * 4; // sealed, as base64
+  const size_t room = record + copy < kMaxRelayRecordBytes ? (kMaxRelayRecordBytes - record) / copy : 1;
+  const size_t records = (devices + room - 1) / room;
+  return {.bytes = records * record + devices * copy, .records = records};
+}
+
+Roe<size_t> MeshDeliveryOrchestrator::SendLateCopy(const LateCopies::Late& late) {
+  auto identity = identity_.Get();
+  if (!identity || identity->account_id.empty()) {
+    return Error("Local account identity unavailable");
+  }
+  SendRelayOptions options = copy_ask::ResendOptions(late.message);
+  options.update_preview = false;
+  return SendGroupCopies(late.thread, late.message, late.message.text, options, {late.member}, *identity,
+                         /*card_shown=*/!late.with_card);
+}
+
+Roe<size_t> MeshDeliveryOrchestrator::SendGroupCopies(const Thread& thread, const ThreadMessage& message,
+                                                      const std::string& text, const SendRelayOptions& options,
+                                                      const std::vector<GroupRosterMember>& members,
+                                                      const LocalIdentity& identity, const bool card_shown) {
+  size_t sends = 0;
   // One copy per member device on the member's card, each numbered in its device pair; a member we know no device of
   // yet gets one account copy.
   std::vector<GroupMemberTarget> targets;
@@ -2078,7 +2142,18 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
   if (!sender) {
     return sender.error();
   }
+  sender->card_shown = card_shown;
   bool any_missed = !encrypted->failed_member_identities.empty();
+  if (late_ && StoredResendAllowed(thread, message)) {
+    // A member with no card here got nothing: kept before anyone is told, and sent once their card is known.
+    const std::set<std::string> failed(encrypted->failed_member_identities.begin(),
+                                       encrypted->failed_member_identities.end());
+    for (const std::string& member : failed) {
+      if (!CardKept(member)) {
+        late_->Missed(group_id, member, message);
+      }
+    }
+  }
   // Per member: copies for devices we have a live link to go over it, the rest in one relay record.
   std::map<std::string, std::vector<RelayCopy>> relay_copies;
   std::vector<std::string> members_in_order;
@@ -2109,6 +2184,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
       any_missed = true;
       continue;
     }
+    ++sends;
     delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
                                             .thread_id = thread.id,
                                             .message_id = message.id,
@@ -2138,6 +2214,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
       continue;
     }
     for (RelayEnvelope& envelope : *records) {
+      ++sends;
       delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
                                               .thread_id = thread.id,
                                               .message_id = message.id,
@@ -2150,7 +2227,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
   if (any_missed) {
     NotifyGroupMembersMissed(thread.id, message.id);
   }
-  return {};
+  return sends;
 }
 
 void MeshDeliveryOrchestrator::MarkGroupMemberMissed(const std::string& group_id, const std::string& member) {
@@ -2171,15 +2248,33 @@ void MeshDeliveryOrchestrator::NotifyGroupMembersMissed(const std::string& threa
   });
 }
 
+namespace {
+
+LateCopies::End LateEndOf(const DeliveryOutcome& outcome) {
+  if (outcome.ok) {
+    return outcome.transport == MessageTransport::Direct ? LateCopies::End::OutDirect : LateCopies::End::Out;
+  }
+  if (outcome.retrying) {
+    return LateCopies::End::Trying;
+  }
+  return outcome.refused ? LateCopies::End::Refused : LateCopies::End::NotNow;
+}
+
+} // namespace
+
 void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& outcome) {
   auto thread = store_.GetThread(outcome.thread_id);
   const std::optional<std::string> group_id =
       thread && *thread && (*thread)->group_id ? (*thread)->group_id : std::nullopt;
+  const bool late =
+      late_ && group_id && late_->Ended(*group_id, outcome.group_member, outcome.message_id, LateEndOf(outcome));
   if (!outcome.ok) {
-    if (group_id) {
-      MarkGroupMemberMissed(*group_id, outcome.group_member);
+    if (!late) { // a late copy's member was marked, and its sender told, when the message was sent
+      if (group_id) {
+        MarkGroupMemberMissed(*group_id, outcome.group_member);
+      }
+      NotifyGroupMembersMissed(outcome.thread_id, outcome.message_id);
     }
-    NotifyGroupMembersMissed(outcome.thread_id, outcome.message_id);
     // The last member's copy to end, with none out: the message failed (a group's reason is not told per row).
     if (MarkRow(outcome, delivery_.Outbox().SendStartedMs(outcome.message_id).has_value()).changed &&
         on_messages_changed_) {
@@ -2189,6 +2284,9 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
   }
   if (groups_ && group_id) {
     groups_->ClearMemberUnreachable(*group_id, outcome.group_member);
+  }
+  if (late_ && !late) {
+    late_->GoTo(outcome.group_member); // their mailbox takes mail: what waits for them goes too
   }
   // The first copy out marks the row; one member's failure does not unmark it.
   const RowMarkResult row = MarkRow(outcome, false);
@@ -2281,6 +2379,9 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendEdit(const std::string& thread_
 
 void MeshDeliveryOrchestrator::CancelPendingSend(const std::string& message_id) {
   delivery_.Outbox().Cancel(message_id);
+  if (late_) {
+    late_->Cancelled(message_id);
+  }
 }
 
 Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& thread_id, const std::string& message_id) {
@@ -2486,6 +2587,9 @@ void MeshDeliveryOrchestrator::SyncInboxFromWake(const bool force) {
   // The first sync with a relay after the start: what was queued when the app last stopped goes again.
   if (delivery_.PreferredRelay() && !queued_sends_resumed_.exchange(true)) {
     AppRuntime::PostWorkerNormal([this]() { ResumeQueuedSends(); });
+    if (late_) {
+      late_->Start();
+    }
   }
   delivery_.SyncInbox(force); // what the outbox holds goes again, then the inboxes are polled
 }

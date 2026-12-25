@@ -288,7 +288,7 @@ RelayEnvelope EnvelopeFrom(const ThreadMessage& message, const EnvelopeSender& s
   const bool introduces = std::any_of(copies.begin(), copies.end(), [](const RelayCopy& copy) {
     return (copy.key_init_b64 && !copy.key_init_b64->empty()) || copy.recipient_device.empty();
   });
-  if (introduces) {
+  if (introduces && !sender.card_shown) {
     envelope.body.e2e.sender_card = sender.card;
   }
   if (sender.card) {
@@ -408,6 +408,10 @@ bool RelayRefused(const Error& failure) {
 }
 
 } // namespace
+
+bool RelayRefusedForGood(const Error& failure) {
+  return IsNetworkCode(failure, Err::Network::HttpRejected);
+}
 
 bool RelayRecipientNotRegistered(const Error& failure) {
   return IsNetworkCode(failure, Err::Network::RecipientNotRegistered);

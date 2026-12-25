@@ -32,6 +32,7 @@
 #include "conversation/EpochBumpCoordinator.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/InboundThreadIndex.h"
+#include "messaging/hub/LateCopies.h"
 #include "delivery/types/IDirectMessageClient.h"
 #include "conversation/PskSessionCoordinator.h"
 #include "conversation/PublicPskLockCoordinator.h"
@@ -192,6 +193,15 @@ public:
   void SetContent(std::shared_ptr<CasStore> content);
   /** The control lane's applied ids (the hub's store; null: none kept, every copy applies). */
   void SetControlLaneSeen(IControlLaneSeenStore* seen);
+  /**
+   * What our groups' members missed goes to them once a card of theirs is known (LateCopies). `kept`: where it is
+   * written, which must outlive this; null: in memory. Once, before messaging runs; without it nothing goes late.
+   */
+  void KeepMissedCopies(IGroupMissedStore* kept);
+  /** The late copies; null without KeepMissedCopies. */
+  LateCopies* Late() { return late_.get(); }
+  /** About what `late`'s copies take on a relay; not less. */
+  LateTakes LateCopyTakes(const LateCopies::Late& late);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
   /** Where a live message that mentions us is marked; null: not marked. */
   void SetThreadMentions(IThreadMentionsStore* mentions) { mentions_ = mentions; }
@@ -465,6 +475,12 @@ private:
   Roe<void> DispatchGroup(const Thread& thread, const ThreadMessage& message, const std::string& text,
                           const SendRelayOptions& options, const std::vector<GroupRosterMember>& members,
                           const LocalIdentity& identity);
+  /** DispatchGroup, saying how many sends it handed to the outbox. `card_shown`: EnvelopeSender's. */
+  Roe<size_t> SendGroupCopies(const Thread& thread, const ThreadMessage& message, const std::string& text,
+                              const SendRelayOptions& options, const std::vector<GroupRosterMember>& members,
+                              const LocalIdentity& identity, bool card_shown = false);
+  /** LateCopies' send: the message as it is now, waking nobody. */
+  Roe<size_t> SendLateCopy(const LateCopies::Late& late);
   /**
    * What a direct chat's send does before its copies are sealed, a first send's and one sent again as itself
    * (ResendStoredMessage) alike: the initiation billing gate (skipped for `system_control`) and a 1:1 pair restored
@@ -485,6 +501,8 @@ private:
    * once the last copy ends with none out.
    */
   void ApplyGroupMemberOutcome(const DeliveryOutcome& outcome);
+  /** A card of the account is kept (no lookup). */
+  bool CardKept(const std::string& account_id);
   void MarkGroupMemberMissed(const std::string& group_id, const std::string& member);
   void NotifyGroupMembersMissed(const std::string& thread_id, const std::string& message_id);
   void MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope);
@@ -692,6 +710,8 @@ private:
   /** One relay batch through the pipeline at a time (two relays may carry the same message). */
   std::mutex relay_ingest_mu_;
   std::atomic<bool> sync_pending_{false};
+  /** Hands its sends to delivery_ and hears how they ended: outlives it, and is stopped before it goes. */
+  std::unique_ptr<LateCopies> late_;
   /** What CopyAcceptedHook bound: a node relay's copy may be accepted on the background after this is gone. */
   pp::Lifetime copies_lifetime_;
   /**

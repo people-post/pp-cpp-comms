@@ -1086,6 +1086,7 @@ private:
   std::unique_ptr<GroupMembershipWorkflow> group_membership_;
   /** The invite links this device made; may be null (a test's stores). */
   IGroupInviteLinkStore* invite_links_ = nullptr;
+  IGroupMissedStore* group_missed_ = nullptr;
   std::unique_ptr<GroupInviteLinkWorkflow> group_links_;
   /** The groups' pictures (an app without them gives no store). */
   IGroupAssetStore* group_asset_store_ = nullptr;
@@ -1098,6 +1099,7 @@ private:
   std::function<void(const std::string&)> on_group_picture_changed_;
   /** Account cards this device has checked and kept (people's PeerCards over profile.db's rows). */
   PeerCards* peer_cards_ = nullptr;
+  WatchedPeerCards* watched_cards_ = nullptr;
   /**
    * A share of the profile's content store (the session's), lent to attachments and the blob transport (they may
    * outlive a teardown); dropped at Shutdown.

@@ -37,6 +37,7 @@ Roe<std::unique_ptr<ProfileData>> ProfileData::Open(const ProfileStorage& storag
   profile->rosters = std::move(opened_stores->rosters);
   profile->invite_links = std::move(opened_stores->invite_links);
   profile->group_assets = std::move(opened_stores->group_assets);
+  profile->group_missed = std::move(opened_stores->group_missed);
   profile->thread_prefs = std::move(opened_stores->thread_prefs);
   profile->thread_mentions = std::move(opened_stores->thread_mentions);
   profile->peer_card_rows = std::move(opened_stores->peer_cards);
@@ -56,7 +57,8 @@ Roe<std::unique_ptr<ProfileData>> ProfileData::Open(const ProfileStorage& storag
   (void)profile->initiation_billing->Load();
   profile->payment_promises = std::make_unique<PaymentPromiseStore>(profile->data_dir);
   (void)profile->payment_promises->Load();
-  profile->peer_cards = std::make_unique<PeerCards>(*profile->peer_card_rows);
+  profile->watched_cards = std::make_unique<WatchedPeerCards>(*profile->peer_card_rows);
+  profile->peer_cards = std::make_unique<PeerCards>(*profile->watched_cards);
   return profile;
 }
 
@@ -67,9 +69,11 @@ void ProfileData::Close() {
   rosters.reset();
   invite_links.reset();
   group_assets.reset();
+  group_missed.reset();
   thread_prefs.reset();
   thread_mentions.reset();
   peer_cards.reset(); // reads its rows: before them
+  watched_cards.reset();
   peer_card_rows.reset();
   content.reset(); // a worker still running keeps its own reference
   peer_sessions.reset();
