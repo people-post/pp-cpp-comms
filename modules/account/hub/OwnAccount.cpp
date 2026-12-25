@@ -572,7 +572,7 @@ AccountStateRelays OwnAccount::LockerRelays() const {
 
 Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
                                                 const std::vector<std::string>& saved_copies) {
-  if (!Initialized() || Secrets() == nullptr || Secrets()->Vault() == nullptr || !locker_) {
+  if (!Initialized() || Secrets() == nullptr || !Secrets()->IsInitialized() || !locker_) {
     return Error("Messaging is not ready");
   }
   auto seed = DecodeRecoveryPhrase(phrase);
@@ -589,8 +589,8 @@ Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const 
   }
   AccountLockerState& state = (*fetched)->state;
   // The account from its seed, as a link brings it, on a fresh list of this device's.
-  if (auto imported = LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets()->Vault(), Secrets(), *seed,
-                                                           kCardIntentFresh, state.nickname, pin);
+  if (auto imported =
+          LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets(), *seed, kCardIntentFresh, state.nickname, pin);
       !imported) {
     return Error("Account restore failed: " + imported.error().message);
   }
@@ -945,7 +945,7 @@ std::optional<RelayAddress> OwnAccount::LinkRelayHint() const {
 }
 
 Roe<void> OwnAccount::ImportLinkReply(const std::string& scanned_or_pasted, const SecretText& pin) {
-  if (!Initialized() || Secrets() == nullptr || Secrets()->Vault() == nullptr) {
+  if (!Initialized() || Secrets() == nullptr || !Secrets()->IsInitialized()) {
     return Error("Messaging is not ready");
   }
   std::optional<ByteVector> reply = FindLinkPayload(kLinkReplyTextPrefix, scanned_or_pasted);
@@ -956,8 +956,7 @@ Roe<void> OwnAccount::ImportLinkReply(const std::string& scanned_or_pasted, cons
   if (!bundle) {
     return bundle.error();
   }
-  auto imported = LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets()->Vault(), Secrets(), bundle->seed,
-                                                       kCardIntentJoin, "", pin);
+  auto imported = LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets(), bundle->seed, kCardIntentJoin, "", pin);
   if (!imported) {
     return imported.error();
   }

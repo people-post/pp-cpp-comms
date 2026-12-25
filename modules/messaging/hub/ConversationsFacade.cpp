@@ -1,6 +1,5 @@
 #include "messaging/hub/ConversationsFacade.h"
 
-#include "core/crypto/DataKeyVault.h"
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "messaging/GroupMentions.h"
 #include "content/AttachmentMetrics.h"
@@ -96,16 +95,11 @@ void ConversationsFacade::SetBackendSwitchPending(const bool pending) {
 }
 
 Roe<std::optional<SecretText>> ConversationsFacade::RecoveryPhrase(const SecretText& pin) {
-  if (!hub_.IsInitialized() || hub_.Secrets() == nullptr || hub_.Secrets()->Vault() == nullptr) {
+  if (!hub_.IsInitialized() || hub_.Secrets() == nullptr || !hub_.Secrets()->IsInitialized()) {
     return Error("Messaging is not ready");
   }
   // Holding the unlocked app is not enough: the phrase is the whole account. The PIN must open the vault again.
-  DataKeyVault& vault = *hub_.Secrets()->Vault();
-  auto vault_bytes = vault.ReadVaultFile();
-  if (!vault_bytes) {
-    return vault_bytes.error();
-  }
-  if (auto opened = DataKeyVault::UnwrapDekFromVaultBytes(*vault_bytes, vault.ProfileId(), pin.Reveal()); !opened) {
+  if (auto opened = hub_.Secrets()->VerifyPin(pin.Reveal()); !opened) {
     return opened.error();
   }
   auto seed = hub_.Identity().RecoverySeed();
