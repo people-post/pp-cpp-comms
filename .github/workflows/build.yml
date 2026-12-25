@@ -7,6 +7,9 @@ name: build
 # - draft: a draft PR builds the Linux Release job alone, the same job (and cache) as the full run's Linux leg;
 # - full: everything (every platform, the phones, the sanitizers, the consumer) for a PR marked ready, a draft PR
 #   labelled `ci-full` (from its next push), a push to main, a tag and a manual run.
+# A PR whose code is all in modules/ leaves out the tests of the modules that build on none it changes
+# (scripts/check/tests_left_out.py); every job still builds everything. A PR labelled `ci-full`, a push to main, a tag and
+# a manual run leave out none.
 # The last job checks the plan ran as planned. It is named by the run's state: `draft` for a draft plan (or a draft's
 # docs-only run), `required` for every other, so `required`, the one check branch protection names, only ever comes
 # from a full run (or a ready PR's docs-only run). Marking a draft ready runs again.
@@ -40,6 +43,8 @@ jobs:
           pipx install clang-format==23.1.5
       - name: Module edges (each module includes only what it builds on; Amp and the mesh on shrinking lists)
         run: python3 scripts/check/check_module_edges.py
+      - name: Tests a pull request leaves out (none that what it changes can reach)
+        run: python3 scripts/check/tests_left_out.py --self-test
       - name: Module floors (each module configures alone, linking only what is below it)
         run: ./scripts/check/check_module_floors.sh "$RUNNER_TEMP/floors"
       - name: Text keys (each module declares the catalog keys it names)
@@ -72,6 +77,8 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       # The build job's matrix (JSON), empty when nothing is built.
       desktop: ${{ steps.plan.outputs.desktop }}
+      # The CTest labels whose tests a PR leaves out, a regular expression; empty for none.
+      left_out: ${{ steps.plan.outputs.left_out }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -96,6 +103,8 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           CODE: ${{ steps.code.outputs.code }}
+          GH_TOKEN: ${{ github.token }}
+          PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
         run: |
           linux='{"os":"ubuntu-24.04","name":"linux"}'
           others='{"os":"ubuntu-24.04","name":"linux-headless","headless":true},{"os":"macos","name":"macos"},{"os":"windows-2022","name":"windows"}'
@@ -113,9 +122,16 @@ jobs:
             draft) desktop="[$linux]" ;;
             full) desktop="[$linux,$others]" ;;
           esac
+          left_out=
+          if [ "$EVENT" = pull_request ] && [ "$plan" != none ] && [ "$CI_FULL" != true ]; then
+            # No list (or one the API cuts off) leaves out nothing.
+            files=$(gh api --paginate "$PR_FILES" -q '.[] | {filename, previous_filename, patch} | tojson') || files=
+            left_out=$(python3 scripts/check/tests_left_out.py <<< "$files")
+          fi
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
-          echo "Plan: $plan (desktop $desktop)"
+          echo "left_out=$left_out" >> "$GITHUB_OUTPUT"
+          echo "Plan: $plan (desktop $desktop); tests left out: ${left_out:-none}"
 
   build:
     needs: changes
@@ -238,6 +254,7 @@ jobs:
         shell: bash
         env:
           TRACE_DEBUG: "1"
+          LEFT_OUT: ${{ needs.changes.outputs.left_out }}
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             # A home of its own: on the self-hosted Mac the runner is the Mac's user, whose ~/Library a test must not
@@ -248,7 +265,9 @@ jobs:
           # The audio matrix's full product (label matrix-full), the membership bed's larger seeded set (label
           # membership-full) and the long run of audio sequences (label ar4-random, the lab's nightly) are run by hand:
           # `ctest -L matrix-full`, `ctest -L membership-full`, `ctest -L ar4-random`.
-          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 -LE "matrix-full|membership-full|ar4-random"
+          echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
+          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 \
+            -LE "matrix-full|membership-full|ar4-random${LEFT_OUT:+|$LEFT_OUT}"
 
       - name: ccache stats
         if: always()
@@ -405,8 +424,12 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/cmake/lsan-suppressions.txt
           UBSAN_OPTIONS: print_stacktrace=1
+          LEFT_OUT: ${{ needs.changes.outputs.left_out }}
         # As the build job's: the full matrix, the bed's larger seeded set and the long sequences are run by hand.
-        run: ctest --test-dir build -j --output-on-failure --timeout 900 -LE "matrix-full|membership-full|ar4-random"
+        run: |
+          echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
+          ctest --test-dir build -j --output-on-failure --timeout 900 \
+            -LE "matrix-full|membership-full|ar4-random${LEFT_OUT:+|$LEFT_OUT}"
 
       - name: ccache stats
         if: always()

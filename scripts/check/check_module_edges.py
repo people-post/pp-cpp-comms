@@ -14,6 +14,11 @@ one header: the host's mesh settings (HOST_SETTINGS). SDL
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
 
+The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, but for
+messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own. Calls' includes of
+the records are scripts/check/calls_records_includes.txt, which only shrinks until calls reaches them through its own
+ports; tests are left out of that list.
+
 Usage: scripts/check/check_module_edges.py
 """
 
@@ -46,6 +51,26 @@ SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
 # The one header of core/product/ a module may include, by name: the host's mesh settings as values, which the app hands
 # to the modules that run on its mesh (pp-specs programs/dependency-graph DG008, 2.4). The rest of product/ is the apps'.
 HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
+
+
+REALTIME = {"media", "live", "calls"}
+# The records' one door to the realtime half: messaging's voice, its tests and their kit, and the module's list of names.
+VOICE = {("messaging", "media")}
+VOICE_FILES = re.compile(r"^modules/messaging/(voice/|testing/voice_|types/Names\.h$)")
+CALLS_RECORDS = "scripts/check/calls_records_includes.txt"
+
+
+def calls_records() -> set[tuple[str, str]]:
+    """(file under modules/, include) of the list calls' includes of the records are held to."""
+    entries: set[tuple[str, str]] = set()
+    for n, raw in enumerate((ROOT / CALLS_RECORDS).read_text(encoding="utf-8").splitlines(), 1):
+        parts = raw.split("#", 1)[0].split()
+        if not parts:
+            continue
+        if len(parts) != 2 or (parts[0], parts[1]) in entries:
+            sys.exit(f"{CALLS_RECORDS}:{n}: an entry is '<file under modules/> <include>', once")
+        entries.add((parts[0], parts[1]))
+    return entries
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -89,6 +114,9 @@ def main() -> int:
     modules = set(table)
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
+    from_calls = calls_records()
+    seen_from_calls: set[tuple[str, str]] = set()
+    records = modules - REALTIME
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
     for rel in files:
@@ -126,6 +154,13 @@ def main() -> int:
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
+                elif own in records and top in REALTIME and not ((own, top) in VOICE and VOICE_FILES.match(rel)):
+                    wrong.append(f"{rel}: {own} includes {header} (the records build on nothing of the realtime half; voice alone, on media)")
+                elif own == "calls" and top in records and not re.search(r"/(tests|testing)/", rel):
+                    key = (rel[len("modules/"):], header)
+                    if key not in from_calls:
+                        wrong.append(f"{rel}: calls includes {header}, not on {CALLS_RECORDS}, which only shrinks (a port of calls' own)")
+                    seen_from_calls.add(key)
                 continue
             if top == "core":
                 folder = rest.split("/", 1)[0]
@@ -138,6 +173,8 @@ def main() -> int:
     for (file, header), section in sorted(listed.items()):
         if (file, header) not in seen:
             wrong.append(f"scripts/check/network_includes.txt [{section}]: modules/{file} no longer includes {header}: take it off the list")
+    for file, header in sorted(from_calls - seen_from_calls):
+        wrong.append(f"{CALLS_RECORDS}: modules/{file} no longer includes {header}: take it off the list")
     for line in wrong:
         print(f"FAIL: {line}")
     if wrong:
