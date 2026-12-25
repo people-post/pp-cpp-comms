@@ -34,10 +34,13 @@ namespace pp::conversation {
 namespace {
 
 /**
- * Cards a member_joined may carry for the rest of the roster: about 9-13 KB each, so a large group
- * sends the first ones and its other members are keyed as before (a first message, the directory).
+ * A newcomer gets at most this many messages at once: a relay takes ten an hour from someone it has no grant for, and what
+ * comes after in that chat waits behind them. Whose card is not among them is keyed as before.
  */
-constexpr size_t kRosterCardsBudgetBytes = 128 * 1024;
+constexpr size_t kMaxJoinMessages = 8;
+
+/** After how long a send that could not be queued is tried again, while the app runs. */
+constexpr int64_t kRetryDelaysMs[] = {30'000, 120'000, 600'000};
 
 /** How often the owner's rename signs a statement to bring the next title version within reach. */
 constexpr int kRenameTries = 3;
@@ -1139,7 +1142,6 @@ Roe<void> GroupMembershipWorkflow::DissolveGroup(const std::string& group_id) {
 }
 
 void GroupMembershipWorkflow::ResumePendingGroupSends(const size_t attempt) {
-  constexpr int64_t kRetryDelaysMs[] = {30'000, 120'000, 600'000};
   if (AppRuntime::IsShuttingDown()) {
     return;
   }
@@ -1205,6 +1207,7 @@ void GroupMembershipWorkflow::ClearMemberUnreachable(const std::string& group_id
   {
     std::lock_guard lock(unreachable_mutex_);
     unreachable_.erase({group_id, member_identity});
+    not_brought_in_.erase({group_id, member_identity});
   }
   auto metadata = roster_.LoadMetadata(group_id);
   if (metadata && *metadata && (**metadata).owner_identity == member_identity) {
@@ -1218,13 +1221,15 @@ void GroupMembershipWorkflow::ClearMemberUnreachable(const std::string& group_id
 bool GroupMembershipWorkflow::IsMemberUnreachable(const std::string& group_id,
                                                   const std::string& member_identity) const {
   std::lock_guard lock(unreachable_mutex_);
-  return unreachable_.find({group_id, member_identity}) != unreachable_.end();
+  return unreachable_.contains({group_id, member_identity}) || not_brought_in_.contains({group_id, member_identity});
 }
 
 std::vector<std::string> GroupMembershipWorkflow::ListUnreachable(const std::string& group_id) const {
   std::vector<std::string> out;
   std::lock_guard lock(unreachable_mutex_);
-  for (const auto& entry : unreachable_) {
+  std::set<std::pair<std::string, std::string>> all = unreachable_;
+  all.insert(not_brought_in_.begin(), not_brought_in_.end());
+  for (const auto& entry : all) {
     if (entry.first == group_id) {
       out.push_back(entry.second);
     }
@@ -1840,44 +1845,139 @@ std::optional<Object> GroupMembershipWorkflow::KeptCard(const std::string& accou
   return CarriedCardJson(**kept);
 }
 
-Roe<std::string> GroupMembershipWorkflow::JoinBundleDetail(GroupMembershipCodec::MemberJoinedPayload joined,
-                                                           const GroupRosterStatement& statement,
-                                                           const std::string& first) {
+Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembershipCodec::MemberJoinedPayload joined,
+                                                                   const GroupRosterStatement& statement,
+                                                                   const std::string& first) {
+  namespace codec = group_roster_sync_codec;
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
   }
+  const auto encode = [&statement](const GroupMembershipCodec::MemberJoinedPayload& payload,
+                                   const codec::CarriedChanges& changes) -> Roe<std::string> {
+    auto encoded = GroupMembershipCodec::EncodeMemberJoined(payload);
+    auto stated = encoded ? codec::WithStatement(*encoded, statement) : std::move(encoded);
+    return stated ? codec::WithChanges(*stated, changes) : std::move(stated);
+  };
+  const size_t most = MaxDetailBytes();
+  auto bare = encode(joined, {});
+  if (!bare) {
+    return bare.error();
+  }
+  // What proves the join: the statement lists them, or an add does. It leads. In the first message it has our card, for
+  // whoever the newcomer hands it on to; in those after it not, as a device that reads our message has our card.
+  codec::CarriedChanges proof =
+      group_roster_sync::AddsOf(roster_, joined.group_id, joined.member_identity, codec::kReplyChangesBudgetBytes);
+  const std::string lead = !first.empty() || proof.changes.empty() ? first : group_change::Id(proof.changes.front());
+  codec::CarriedChanges changes =
+      group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, lead, codec::RoomBeside(bare->size(), most));
+  for (GroupChange& change : proof.changes) {
+    if (change.signer == *local) {
+      change.signer_card.reset();
+    }
+  }
+  const bool proven = statement.Lists(joined.member_identity) ||
+                      std::any_of(changes.changes.begin(), changes.changes.end(), [&joined](const GroupChange& change) {
+                        return change.kind == GroupChangeKind::Add && change.member == joined.member_identity;
+                      });
+  if (!proven) {
+    return Error("the add that brings them in has no room beside the owner's statement");
+  }
+
   // The newcomer keys every member pairwise; it takes a card only for someone the roster it proves lists.
-  size_t card_bytes = 0;
-  for (GroupMembershipCodec::MemberJoinedEntry& entry : joined.members) {
+  struct Card {
+    GroupMembershipCodec::MemberJoinedEntry entry;
+    size_t bytes = 0;
+  };
+  std::vector<Card> waiting;
+  for (const GroupMembershipCodec::MemberJoinedEntry& entry : joined.members) {
     if (entry.member_identity == *local || entry.member_identity == joined.member_identity) {
       continue; // the newcomer has our keys from the invite's chat
     }
-    auto card = KeptCard(entry.member_identity);
-    if (!card) {
-      continue;
-    }
-    card_bytes += DumpJson(*card).size();
-    if (card_bytes <= kRosterCardsBudgetBytes) {
-      entry.card = std::move(card);
+    if (auto card = KeptCard(entry.member_identity)) {
+      constexpr size_t kAround = 128; // its row in a message that lists only those whose card it has
+      const size_t bytes = DumpJson(*card).size() + entry.member_identity.size() + kAround;
+      waiting.push_back({.entry = entry, .bytes = bytes});
+      waiting.back().entry.card = std::move(card);
     }
   }
-  auto encoded = GroupMembershipCodec::EncodeMemberJoined(joined);
-  if (!encoded) {
-    return encoded.error();
+  std::sort(waiting.begin(), waiting.end(), [](const Card& a, const Card& b) {
+    return std::make_tuple(a.entry.role != MemberRole::Owner, std::cref(a.entry.member_identity)) <
+           std::make_tuple(b.entry.role != MemberRole::Owner, std::cref(b.entry.member_identity));
+  });
+  /** Moves the cards of `waiting` that fit `room` into `payload`, in order. */
+  const auto fill = [&waiting](GroupMembershipCodec::MemberJoinedPayload& payload, size_t room) {
+    size_t moved = 0;
+    std::erase_if(waiting, [&](Card& card) {
+      if (card.bytes > room) {
+        return false;
+      }
+      room -= card.bytes;
+      const auto row = std::find_if(payload.members.begin(), payload.members.end(), [&card](const auto& entry) {
+        return entry.member_identity == card.entry.member_identity;
+      });
+      if (row != payload.members.end()) {
+        row->card = std::move(card.entry.card);
+      } else {
+        payload.members.push_back(std::move(card.entry));
+      }
+      ++moved;
+      return true;
+    });
+    return moved;
+  };
+
+  /** `payload` as it is sent. What does not fit is refused here: a relay would end it, and no one would be told. */
+  const auto finished = [&](const GroupMembershipCodec::MemberJoinedPayload& payload,
+                            const codec::CarriedChanges& carried) -> Roe<std::string> {
+    auto detail = encode(payload, carried);
+    if (detail && detail->size() > most) {
+      return Error("a message of the join is larger than one may be: " + std::to_string(detail->size()) + " bytes");
+    }
+    return detail;
+  };
+
+  std::vector<std::string> bundles;
+  // The first has everyone and every change it holds, all signed — the newcomer checks each and trusts no one, us included.
+  auto detail = finished(joined, changes);
+  if (detail && fill(joined, codec::RoomBeside(detail->size(), most)) > 0) {
+    detail = finished(joined, changes);
   }
-  auto with_statement = group_roster_sync_codec::WithStatement(*encoded, statement);
-  if (!with_statement) {
-    return with_statement.error();
+  if (!detail) {
+    return detail.error();
   }
-  // Every change it holds, all signed — the newcomer checks each and trusts no one, us included.
-  return group_roster_sync_codec::WithChanges(*with_statement,
-                                              group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, first));
+  bundles.push_back(std::move(*detail));
+  // Those after it have what proves the join again, and the cards that are left.
+  while (!waiting.empty() && bundles.size() < kMaxJoinMessages) {
+    GroupMembershipCodec::MemberJoinedPayload more = joined;
+    more.members.clear();
+    detail = encode(more, proof);
+    if (!detail || fill(more, codec::RoomBeside(detail->size(), most)) == 0) {
+      break; // none of them has room beside the statement
+    }
+    detail = finished(more, proof);
+    if (!detail) {
+      return detail.error();
+    }
+    bundles.push_back(std::move(*detail));
+  }
+  if (bundles.size() > 1 || !waiting.empty()) {
+    log().info << "join bundle in " << bundles.size() << " messages, " << waiting.size()
+               << " card(s) not carried group=" << joined.group_id;
+  }
+  return bundles;
+}
+
+size_t GroupMembershipWorkflow::MaxDetailBytes() {
+  auto ours = messaging_.OwnAccountCards().Card(util::NowUnixMs());
+  return ours ? delivery::MaxCopyPlaintextBytes(DumpJson(AccountCardToJson(*ours)).size()) -
+                    group_roster_sync_codec::kBesideDetailBytes
+              : group_roster_sync_codec::kMaxDetailBytes;
 }
 
 Roe<void> GroupMembershipWorkflow::SendJoinBundle(const std::string& group_id, const std::string& newcomer,
                                                   const std::string& invite_nonce, const std::string& added_by,
-                                                  const std::string& first) {
+                                                  const std::string& first, const size_t attempt) {
   auto metadata = LoadMetadataOrError(group_id);
   if (!metadata) {
     return metadata.error();
@@ -1899,16 +1999,45 @@ Roe<void> GroupMembershipWorkflow::SendJoinBundle(const std::string& group_id, c
   for (const GroupRosterMember& row : *roster) {
     joined.members.push_back({.member_identity = row.member_identity, .role = row.role});
   }
-  auto detail = JoinBundleDetail(joined, *statement, first);
-  if (!detail) {
-    return detail.error();
+  return SendBundles(joined, *statement, first, attempt);
+}
+
+Roe<void> GroupMembershipWorkflow::SendBundles(const GroupMembershipCodec::MemberJoinedPayload& joined,
+                                               const GroupRosterStatement& statement, const std::string& first,
+                                               const size_t attempt) {
+  const std::string& newcomer = joined.member_identity;
+  GroupMembershipCodec::MemberJoinedPayload line = joined; // our copy keeps the line, not the bundle
+  line.members.clear();
+  line.invite_nonce.clear();
+  auto plain = GroupMembershipCodec::EncodeMemberJoined(line);
+  auto bundles = plain ? JoinBundles(joined, statement, first) : Roe<std::vector<std::string>>(plain.error());
+  Roe<void> sent = bundles ? Roe<void>() : Roe<void>(bundles.error());
+  for (size_t n = 0; sent && n < bundles->size(); ++n) {
+    sent = SendMembershipDirectMessage(newcomer, GroupMembershipControlType::MemberJoined, (*bundles)[n],
+                                       "Member joined the group", *plain);
   }
-  joined.members.clear();
-  joined.invite_nonce.clear();
-  auto plain = GroupMembershipCodec::EncodeMemberJoined(joined); // our copy keeps the line, not the bundle
-  return SendMembershipDirectMessage(newcomer, GroupMembershipControlType::MemberJoined, *detail,
-                                     "Member joined the group",
-                                     plain ? std::optional<std::string>(*plain) : std::nullopt);
+  if (sent) {
+    std::lock_guard lock(unreachable_mutex_);
+    not_brought_in_.erase({joined.group_id, newcomer});
+    return {};
+  }
+  log().warning << "join bundle not sent group=" << joined.group_id << " to=" << pp::logging::LogId(newcomer) << ": "
+                << sent.error().message;
+  {
+    std::lock_guard lock(unreachable_mutex_);
+    not_brought_in_.insert({joined.group_id, newcomer});
+  }
+  if (attempt < std::size(kRetryDelaysMs)) {
+    RunLater(kRetryDelaysMs[attempt], [this, group_id = joined.group_id, newcomer, nonce = joined.invite_nonce,
+                                       added_by = joined.added_by, first, attempt]() {
+      auto metadata = roster_.LoadMetadata(group_id);
+      auto in = roster_.IsMember(group_id, newcomer);
+      if (metadata && *metadata && group_roster_sync::MaySend(**metadata) && in && *in) {
+        (void)SendJoinBundle(group_id, newcomer, nonce, added_by, first, attempt + 1); // it says so when it fails again
+      }
+    });
+  }
+  return sent;
 }
 
 Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_id, const std::string& member_identity,
@@ -1958,11 +2087,10 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
   auto members_encoded = GroupMembershipCodec::EncodeMemberJoined(for_members);
   auto members_detail =
       members_encoded ? group_roster_sync_codec::WithStatement(*members_encoded, *statement) : members_encoded;
-  // The newcomer gets the join bundle, the same a member's invite sends.
-  GroupMembershipCodec::MemberJoinedPayload for_newcomer = payload;
-  for_newcomer.invite_nonce = invite_nonce;
-  auto newcomer_detail = JoinBundleDetail(for_newcomer, *statement, {});
-  if (!members_detail || !newcomer_detail) {
+  if (members_detail && members_detail->size() > MaxDetailBytes()) {
+    members_detail = group_roster_sync_codec::WithStatement(*plain, *statement); // the statement goes first
+  }
+  if (!members_detail) {
     return Error("member_joined: could not encode");
   }
   // Best-effort, like every membership event.
@@ -1978,10 +2106,10 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
                          return SendMembershipDirectMessage(identity, GroupMembershipControlType::MemberJoined,
                                                             *members_detail, "Member joined the group", *plain);
                        });
-  // Our copies keep the roster, not the cards (they are kept as cards on the other side).
-  (void)SendMembershipDirectMessage(member_identity, GroupMembershipControlType::MemberJoined, *newcomer_detail,
-                                    "Member joined the group", *plain);
-  return {};
+  // The newcomer gets the join bundle, the same a member's invite sends.
+  GroupMembershipCodec::MemberJoinedPayload for_newcomer = payload;
+  for_newcomer.invite_nonce = invite_nonce;
+  return SendBundles(for_newcomer, *statement, {}, 0);
 }
 
 void GroupMembershipWorkflow::RefuseAdmit(const std::string& group_id, const std::string& invite_nonce,
@@ -2291,9 +2419,9 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
     reply.request_id = request.request_id;
     reply.removed = !statement->Lists(asker);
     reply.statement = std::move(*statement);
-    group_roster_sync::AddChangesTo(roster_, request, reply); // what it could not fold yet
+    group_roster_sync::AddChangesTo(roster_, request, reply, MaxDetailBytes()); // what it could not fold yet
   } else {
-    auto answer = group_roster_sync::Answer(roster_, request, asker);
+    auto answer = group_roster_sync::Answer(roster_, request, asker, MaxDetailBytes());
     if (!answer) {
       return answer.error();
     }
@@ -2325,10 +2453,7 @@ void GroupMembershipWorkflow::ScheduleFold(const std::string& group_id) {
       return; // one is on its way: it folds what arrives meanwhile too
     }
   }
-  auto fold = [this, group_id, alive = alive_]() {
-    if (!alive->load() || AppRuntime::IsShuttingDown()) {
-      return;
-    }
+  auto fold = [this, group_id]() {
     {
       std::lock_guard lock(fold_mutex_);
       folds_pending_.erase(group_id);
@@ -2337,12 +2462,21 @@ void GroupMembershipWorkflow::ScheduleFold(const std::string& group_id) {
       log().warning << "fold failed group=" << group_id << ": " << folded.error().message;
     }
   };
-  if (fold_later_) {
-    fold_later_(kFoldDelayMs, std::move(fold));
+  RunLater(kFoldDelayMs, std::move(fold));
+}
+
+void GroupMembershipWorkflow::RunLater(const int64_t delay_ms, std::function<void()> job) {
+  auto run = [job = std::move(job), alive = alive_]() {
+    if (alive->load() && !AppRuntime::IsShuttingDown()) {
+      job();
+    }
+  };
+  if (later_) {
+    later_(delay_ms, std::move(run));
     return;
   }
-  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kFoldDelayMs),
-                                         [fold = std::move(fold)]() { AppRuntime::PostWorkerNormal(fold); });
+  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(delay_ms),
+                                         [run = std::move(run)]() { AppRuntime::PostWorkerNormal(run); });
 }
 
 Roe<bool> GroupMembershipWorkflow::FoldNow(const std::string& group_id) {

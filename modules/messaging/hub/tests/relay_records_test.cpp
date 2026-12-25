@@ -31,6 +31,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -50,10 +53,37 @@ ByteVector Dek(const uint8_t seed) {
   return ByteVector(kDataEncryptionKeySize, seed);
 }
 
+/** Holds each that arrives until another has come too, or for a moment (nothing depends on the moment's length). */
+class Meeting {
+public:
+  void Arrive() {
+    if (!on) {
+      return;
+    }
+    std::unique_lock lock(mu_);
+    const int turn = ++came_;
+    all_.notify_all();
+    if (turn % 2 != 0) {
+      (void)all_.wait_for(lock, std::chrono::milliseconds(20), [&] { return came_ > turn; });
+    }
+  }
+  std::atomic<bool> on{false};
+
+private:
+  std::mutex mu_;
+  std::condition_variable all_;
+  int came_ = 0;
+};
+
 /** Takes what a relay takes (pp-specs contracts/relay/AMP.md): a record of at most 128 KiB; `refuses` may say no too. */
 class KeepingRelay final : public IRelayClient {
 public:
   Roe<void> Send(const RelayEnvelope& envelope) override {
+    Roe<void> answer = Answer(envelope);
+    answers.Arrive();
+    return answer;
+  }
+  Roe<void> Answer(const RelayEnvelope& envelope) {
     // What the relay counts: the record as the client hands it over.
     const size_t bytes = Base64Decode(RelayWireSendRecordFromEnvelope(envelope).value().blob_b64).value().size();
     EXPECT_EQ(RelayRecordBytes(envelope), bytes);
@@ -93,6 +123,7 @@ public:
   }
   std::function<bool(const RelayEnvelope&)> refuses;
   std::function<bool(const RelayEnvelope&)> refuses_for_good;
+  Meeting answers;
 
 private:
   std::mutex mu_;
@@ -158,6 +189,18 @@ private:
   InMemoryGroupRosterStore roster_;
   RelayReceivePipeline pipeline_;
   std::string account_;
+};
+
+/** Its rows' reads meet, when asked to: two outcomes that may both read a row before either marks it do. */
+class MeetingStore final : public InMemoryConversationStore {
+public:
+  Roe<std::optional<ThreadMessage>> GetMessage(const std::string& thread_id,
+                                               const std::string& message_id) const override {
+    auto row = InMemoryConversationStore::GetMessage(thread_id, message_id);
+    reads.Arrive();
+    return row;
+  }
+  mutable Meeting reads;
 };
 
 class RelayRecordsTest : public ::testing::Test {
@@ -313,7 +356,7 @@ protected:
   }
 
   std::filesystem::path dir_;
-  InMemoryConversationStore store_;
+  MeetingStore store_;
   IdentityStore identity_;
   InMemoryPeerSessions psk_;
   InMemoryGroupRosterStore roster_;
@@ -362,6 +405,25 @@ TEST_F(RelayRecordsTest, ACopyAtItsMostFitsARecordForAnyNumberOfDevices) {
       Settle(theirs);
       EXPECT_EQ(relay_->Take().size(), theirs) << "each record was one the relay takes";
     }
+  }
+}
+
+// The bound beside the card we have: from the smallest there is, one device and no more, to the largest (WeHave).
+TEST_F(RelayRecordsTest, ACopyAtItsMostBesideOurOwnCardFitsARecord) {
+  for (const size_t ours : {size_t{1}, size_t{3}, kMaxAccountCardDevices}) {
+    WeHave(ours);
+    const size_t card = DumpJson(AccountCardToJson(mesh_->OwnAccountCards().Card(util::NowUnixMs()).value())).size();
+    const size_t most = MaxCopyPlaintextBytes(card);
+    EXPECT_GE(most, kMaxCopyPlaintextBytes);
+    if (ours == 1) {
+      EXPECT_LT(card, 18u * 1024);
+    } else if (ours == kMaxAccountCardDevices) {
+      EXPECT_GT(card, 40u * 1024);
+    }
+    const Peer peer = Someone(2);
+    ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Detail(most)));
+    Settle(2);
+    EXPECT_EQ(relay_->Take().size(), 2u) << ours << " devices, " << most << " bytes";
   }
 }
 
@@ -423,6 +485,31 @@ TEST_F(RelayRecordsTest, ACopyLargerThanARecordFailsAndIsNotSentAgain) {
   const std::vector<RelayEnvelope> records = relay_->Take();
   ASSERT_EQ(records.size(), 1u);
   ExpectEachDeviceReadsItOnce(peer, records, "next");
+}
+
+// Its records taken at the same moment: the two outcomes read the row together, and one of them is the first.
+TEST_F(RelayRecordsTest, AMessageWhoseRecordsAreTakenTogetherIsDeliveredOnce) {
+  WeHave(2);
+  const Peer peer = Someone(2);
+  const std::string chat = ChatWith(peer);
+  std::mutex mu;
+  std::map<std::string, int> mirrored;
+  mesh_->SetOnMirrorForTest([&](const ThreadMessage& message, const SentCopyTarget&) {
+    std::lock_guard lock(mu);
+    ++mirrored[message.id];
+  });
+  relay_->answers.on = true;
+  store_.reads.on = true;
+  const auto sent = mesh_->SendUserMessage(chat, std::string(kMaxSentTextBytes, 'a'));
+  ASSERT_TRUE(sent) << sent.error().message;
+  for (int n = 0; n < 10'000 && relay_->Asked() < 2; ++n) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed);
+  std::lock_guard lock(mu);
+  EXPECT_EQ(mirrored[sent->id], 1) << "our other device gets its copy once";
 }
 
 // The same in a group: that member is missed and the sender is told; the others have it.

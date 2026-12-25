@@ -17,6 +17,7 @@
 #include "messaging/types/IThreadMentionsStore.h"
 #include "messaging/SentCopy.h"
 #include "delivery/DeliveryNotice.h"
+#include "delivery/DeliveryRowMark.h"
 #include "conversation/types/IGroupRosterStore.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "delivery/types/IPeerSessionStore.h"
@@ -449,6 +450,8 @@ private:
    * nothing of it is still being tried), and the reason told when it failed now.
    */
   void ApplySendOutcome(const DeliveryOutcome& outcome);
+  /** ApplyOutcomeToRow, one outcome at a time. */
+  RowMarkResult MarkRow(const DeliveryOutcome& outcome, bool still_under_way);
   /** A send of ours in a 1:1 chat refused for the stranger quota and queued: the chat is held, one line says so. */
   void NoteStrangerHeld(const std::string& thread_id, const std::string& message_id);
   /**
@@ -682,6 +685,8 @@ private:
   std::vector<QueuedRow> awaiting_resume_;
   /** One "held" line per chat (NoteStrangerHeld): outcomes on several workers never both add one. */
   std::mutex stranger_hold_mu_;
+  /** One row mark at a time (MarkRow): a message's copies that end together never both find it not yet failed. */
+  std::mutex row_mark_mu_;
   /** One ResendStoredMessage at a time: a tap and the start's resume never both send a message. */
   std::mutex stored_resend_mu_;
   /** One relay batch through the pipeline at a time (two relays may carry the same message). */

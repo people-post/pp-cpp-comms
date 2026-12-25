@@ -364,19 +364,23 @@ Roe<std::optional<group_roster_sync_codec::RosterRequest>> BeginCatchUp(IGroupRo
 
 /**
  * The changes `request`'s asker lacks, into `reply`: when its changes hash is not ours, the ones we hold after its
- * `after`, in id order, bounded (kMaxReplyChanges, kReplyChangesBudgetBytes; `more` when cut), each signer's card
- * carried once.
+ * `after`, in id order, bounded (kMaxReplyChanges, kReplyChangesBudgetBytes, what `reply` leaves of `most` bytes; `more`
+ * when cut), each signer's card carried once. At least one when the asker has `reply`'s statement already.
  */
 void AddChangesTo(IGroupRosterStore& roster, const group_roster_sync_codec::RosterRequest& request,
-                  group_roster_sync_codec::RosterReply& reply);
+                  group_roster_sync_codec::RosterReply& reply, size_t most = group_roster_sync_codec::kMaxDetailBytes);
 
 /**
  * The changes a newcomer's join bundle carries — every change the group holds, `first` (the add that brings them in)
- * leading and the rest in id order, bounded as a member check reply is (kMaxReplyChanges, kReplyChangesBudgetBytes;
- * `more` when cut: the newcomer asks the inviter for the rest), each signer's card once.
+ * leading and the rest in id order, bounded as a member check reply is (kMaxReplyChanges, kReplyChangesBudgetBytes, and
+ * `room` bytes; `more` when cut: the newcomer asks the inviter for the rest), each signer's card once.
  */
-group_roster_sync_codec::CarriedChanges ChangesForNewcomer(IGroupRosterStore& roster, const std::string& group_id,
-                                                           const std::string& first);
+group_roster_sync_codec::CarriedChanges ChangesForNewcomer(
+    IGroupRosterStore& roster, const std::string& group_id, const std::string& first,
+    size_t room = group_roster_sync_codec::kReplyChangesBudgetBytes);
+/** Of the changes held, the adds of `member`: what proves its join, with the statement. */
+group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const std::string& group_id,
+                                               const std::string& member, size_t room);
 
 /**
  * Keep `statement` as the group's latest when it is valid for the owner we know and wins over the one
@@ -408,7 +412,8 @@ Roe<Check> BeginCheck(IGroupRosterStore& roster, const std::string& group_id, co
  */
 Roe<std::optional<group_roster_sync_codec::RosterReply>> Answer(IGroupRosterStore& roster,
                                                                 const group_roster_sync_codec::RosterRequest& request,
-                                                                const std::string& asker);
+                                                                const std::string& asker,
+                                                                size_t most = group_roster_sync_codec::kMaxDetailBytes);
 
 enum class ReplyOutcome {
   /** Not for our open check, unverifiable, or it tells us nothing yet. */
