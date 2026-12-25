@@ -1077,7 +1077,9 @@ TEST_F(RelayRecordsTest, ADeviceThatAsksForItsCopyGetsItOnce) {
   ask(peer, 1, group->id, "group:g");
   ask(peer, 1, direct->id, ""); // not asked for before
   Settle(1);
-  EXPECT_EQ(relay_->Take().front().message_id, direct->id);
+  const std::vector<RelayEnvelope> later = relay_->Take();
+  ASSERT_EQ(later.size(), 1u);
+  EXPECT_EQ(later.front().message_id, direct->id);
 }
 
 // Long messages, in a chat of two and in a group: a day's part is counted in what the copies take on the relay.
@@ -1112,6 +1114,32 @@ TEST_F(RelayRecordsTest, CopiesAskedForEndWithADaysPartOfBytes) {
   EXPECT_LT(copies.size(), asks.size());
   EXPECT_GE(bytes, kCopyAnswerBytesPerDay);
   EXPECT_LT(bytes, kCopyAnswerBytesPerDay + kMaxRelayRecordBytes);
+}
+
+// After a restart a device asks again for all it was sent: that uses up nothing of what it may still be sent.
+TEST_F(RelayRecordsTest, AskingAgainForWhatAnEarlierRunSentLeavesTheDaysPart) {
+  WeHave(1);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  std::vector<std::string> ids;
+  for (size_t n = 0; n < kCopyAnswersPerDay + 1; ++n) {
+    ids.push_back(mesh_->SendUserMessage(chat, "text")->id);
+  }
+  Settle(ids.size());
+  (void)relay_->Take();
+  // What the earlier run left: a mark for each but the last.
+  const std::string device = peer.devices[0]->peer_id;
+  for (size_t n = 0; n + 1 < ids.size(); ++n) {
+    ASSERT_TRUE(*lane_seen_.FirstSight(peer.account.account_id, CopySentMark(ids[n], device), util::NowUnixMs()));
+  }
+  for (const std::string& id : ids) {
+    mesh_->AnswerCopyAsk({.message_id = id, .to_device = self, .from_device = device}, peer.account.account_id);
+  }
+  Settle(1);
+  const std::vector<RelayEnvelope> copies = relay_->Take();
+  ASSERT_EQ(copies.size(), 1u);
+  EXPECT_EQ(copies.front().message_id, ids.back());
 }
 
 } // namespace

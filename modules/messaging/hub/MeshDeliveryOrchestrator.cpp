@@ -602,7 +602,11 @@ bool MeshDeliveryOrchestrator::MaySendCopyTo(const std::string& account, const s
   if (control_lane_seen_) {
     // An earlier run may have sent it. Not readable: this run's count alone.
     const auto first = control_lane_seen_->FirstSight(account, CopySentMark(message_id, device), util::NowUnixMs());
-    return !first || *first;
+    if (first && !*first) {
+      std::lock_guard lock(asked_copies_mutex_);
+      copy_answer_gate_.SentBefore(account);
+      return false;
+    }
   }
   return true;
 }
@@ -617,7 +621,7 @@ void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::stri
     return; // not one this device sent (a sibling's copy is not ours to seal again)
   }
   if (!MaySendCopyTo(asker_account, asked->device.peer_id, ask.message_id)) {
-    log().info << "copy asked for again too soon, or too many in a day message_id=" << ask.message_id;
+    log().debug << "copy asked for again too soon, or too many in a day message_id=" << ask.message_id;
     return;
   }
   auto sent = ask.group_id.empty() ? ResendDirectCopy(asked->thread, asked->message, asker_account, asked->device)

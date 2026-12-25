@@ -55,6 +55,20 @@ TEST(CopyAnswerGateTest, LargeCopiesEndTheDaysPartSooner) {
   EXPECT_TRUE(gate.Allow("cy", "phone", "m1", kStart)) << "nothing is counted for one that was sent nothing";
 }
 
+TEST(CopyAnswerGateTest, OneAnEarlierRunSentIsNotOfTheDaysPartAndIsAskedForInVain) {
+  CopyAnswerGate gate;
+  for (size_t n = 0; n < 2 * kCopyAnswersPerDay; ++n) {
+    ASSERT_TRUE(gate.Allow("bob", "phone", Message(n), kStart));
+    gate.SentBefore("bob");
+  }
+  EXPECT_FALSE(gate.Allow("bob", "phone", Message(0), kStart + 1));
+  for (size_t n = 0; n < kCopyAnswersPerDay; ++n) {
+    ASSERT_TRUE(gate.Allow("bob", "phone", "new-" + std::to_string(n), kStart + 1));
+  }
+  EXPECT_FALSE(gate.Allow("bob", "phone", "more", kStart + 1));
+  gate.SentBefore("cy"); // nothing of it here
+}
+
 TEST(CopyAnswerGateTest, NothingIsKeptOfAnAccountOnceItsDayIsOver) {
   CopyAnswerGate gate;
   for (size_t n = 0; n < 100; ++n) {

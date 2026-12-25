@@ -31,6 +31,12 @@ bool CopyAnswerGate::Allow(const std::string& account, const std::string& device
   return true;
 }
 
+void CopyAnswerGate::SentBefore(const std::string& account) {
+  if (const auto day = days_.find(account); day != days_.end() && day->second.copies > 0) {
+    --day->second.copies;
+  }
+}
+
 void CopyAnswerGate::Took(const std::string& account, const size_t bytes) {
   if (const auto day = days_.find(account); day != days_.end()) {
     day->second.bytes += bytes;

@@ -28,6 +28,8 @@ class CopyAnswerGate {
 public:
   /** True when `device` of `account` is to be sent its copy of `message_id` now (and it is counted). */
   bool Allow(const std::string& account, const std::string& device, const std::string& message_id, int64_t mono_ms);
+  /** An earlier run had sent that copy: it goes out of the day's part, and is asked for in vain until its time is over. */
+  void SentBefore(const std::string& account);
   /** That copy took `bytes` on a relay. */
   void Took(const std::string& account, size_t bytes);
   size_t Accounts() const { return days_.size(); }
