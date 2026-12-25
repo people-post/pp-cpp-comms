@@ -4,6 +4,7 @@
 #include "core/net/IDirectoryBackend.h"
 #include "core/people/DirectoryAnswers.h"
 #include "common/Module.h"
+#include "mesh/types/IDirectoryClient.h"
 
 #include <cstdint>
 #include <functional>
