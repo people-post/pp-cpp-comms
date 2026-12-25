@@ -235,13 +235,19 @@ TEST_F(LiveFrameChannelTest, NoKeyNoFrameIsTaken) {
 
 // --- V067: which frames say a publisher is alive ------------------------------------------------------
 
+/** The channel on a manual clock: when it notes a frame and which key it seals with is that clock's alone. */
 class RelayFrameLivenessTest : public LiveFrameChannelTest {
 protected:
   void SetUp() override {
-    LiveFrameChannelTest::SetUp();
+    channel_ = MakeChannel("call:hop", clock_);
     keys_->Install(1, key_, 1000);
     sink_ = channel_->MakeFrameSink(keys_, std::make_shared<std::atomic<bool>>(true));
     channel_->AddRemoteStream(11);
+  }
+  void TearDown() override {
+    sink_ = nullptr; // the channel and what it built go before the clock they read
+    channel_.reset();
+    LiveFrameChannelTest::TearDown();
   }
   /** A frame of stream 11 as its publisher sealed it under `key`. */
   mesh::MediaDataFrame Sealed(const uint32_t seq, const ByteVector& key, const uint32_t stream = 11,
@@ -255,11 +261,13 @@ protected:
     EXPECT_TRUE(mesh::SealMediaFrame(key, RelayContext("call:hop"), epoch, frame, std::vector<uint8_t>{1, 2, 3}));
     return frame;
   }
+  /** 3 ms after the frame before. */
   void Arrives(const mesh::MediaDataFrame& frame) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(3)); // a later wall ms than the frame before
+    clock_.Advance(3);
     sink_(frame);
   }
 
+  live_testing::LiveManualClock clock_{50'000};
   ByteVector key_ = ByteVector(32, 0x11);
   std::shared_ptr<LiveKeyRing> keys_ = std::make_shared<LiveKeyRing>();
   std::function<void(mesh::MediaDataFrame)> sink_;
@@ -301,12 +309,12 @@ TEST_F(RelayFrameLivenessTest, AFrameOfAStreamLetGoThatDoesNotOpenIsStillNoted) 
 
 TEST_F(RelayFrameLivenessTest, AFrameUnderOurNewEpochTellsTheHeldRotationItsSenderHoldsIt) {
   const ByteVector rotated(32, 0x22);
-  keys_->Install(2, rotated, util::MonotonicNowMs(), {11});
-  EXPECT_EQ(keys_->Current(util::MonotonicNowMs()).epoch, 1u) << "stream 11 has not shown it holds epoch 2";
+  keys_->Install(2, rotated, clock_.NowMs(), {11});
+  EXPECT_EQ(keys_->Current(clock_.NowMs()).epoch, 1u) << "stream 11 has not shown it holds epoch 2";
   Arrives(Sealed(5, key_)); // still the old epoch: it says nothing
-  EXPECT_EQ(keys_->Current(util::MonotonicNowMs()).epoch, 1u);
+  EXPECT_EQ(keys_->Current(clock_.NowMs()).epoch, 1u);
   Arrives(Sealed(6, rotated, 11, 2));
-  EXPECT_EQ(keys_->Current(util::MonotonicNowMs()).epoch, 2u);
+  EXPECT_EQ(keys_->Current(clock_.NowMs()).epoch, 2u);
   EXPECT_EQ(channel_->UnopenedFrames(), 0u) << "both epochs opened";
 }
 
@@ -325,25 +333,7 @@ TEST_F(RelayFrameLivenessTest, AStreamNotWantedSaysNothing) {
 
 // --- live-sessions S2: the channel counts on its path's clock -------------------------------------------------
 
-/** The channel on a manual clock: when it notes a frame and which key it seals with is that clock's alone. */
-class RelayChannelOnAManualClockTest : public RelayFrameLivenessTest {
-protected:
-  void SetUp() override {
-    RelayFrameLivenessTest::SetUp();
-    channel_ = MakeChannel("call:hop", clock_);
-    sink_ = channel_->MakeFrameSink(keys_, std::make_shared<std::atomic<bool>>(true));
-    channel_->AddRemoteStream(11);
-  }
-  void TearDown() override {
-    sink_ = nullptr; // the channel and what it built go before the clock they read
-    channel_.reset();
-    RelayFrameLivenessTest::TearDown();
-  }
-
-  live_testing::LiveManualClock clock_{50'000};
-};
-
-TEST_F(RelayChannelOnAManualClockTest, AFrameIsNotedAtTheChannelsTime) {
+TEST_F(RelayFrameLivenessTest, AFrameIsNotedAtTheChannelsTime) {
   sink_(Sealed(5, key_));
   EXPECT_EQ(channel_->LastFreshFrameMs(11), 50'000);
   clock_.Advance(40); // one audio frame later (V067 1), and no real time passed
@@ -355,7 +345,7 @@ TEST_F(RelayChannelOnAManualClockTest, AFrameIsNotedAtTheChannelsTime) {
   EXPECT_EQ(channel_->LastFreshFrameMs(11), 50'040);
 }
 
-TEST_F(RelayChannelOnAManualClockTest, ARotationWeMintedSealsAtItsHoldBound) {
+TEST_F(RelayFrameLivenessTest, ARotationWeMintedSealsAtItsHoldBound) {
   SentFramesRelay relay;
   UseRelay(relay);
   channel_->SetLocalStreamId(7);
