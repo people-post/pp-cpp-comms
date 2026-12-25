@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "conversation/types/Names.h"
 
@@ -77,6 +78,20 @@ namespace group_change {
 inline constexpr size_t kMaxNamedChanges = 256;
 /** A rename's title, in bytes. */
 inline constexpr size_t kMaxTitleBytes = 256;
+/**
+ * A PeerId's text, an invite's nonce, a link's id, a hash, a change id, or a group's id after its `group:`, in bytes: a
+ * hash in hex is the longest. Each is letters, digits, `-` and `_`.
+ */
+inline constexpr size_t kMaxIdBytes = 64;
+/** What a device signs of a change, in bytes: two full lists of ids and a full extension area, and room to spare. */
+inline constexpr size_t kMaxSignedBytes = 40 * 1024;
+/**
+ * The card a change carries, in bytes: its texts, its extension area, and 64 more for each device and relay it lists. Five
+ * devices, four relays and a full area fit.
+ */
+inline constexpr size_t kMaxCarriedCardBytes = 48 * 1024;
+/** A change's signature as base64 of a typed one: ML-DSA-65's takes 4,416. */
+inline constexpr size_t kMaxSignatureChars = 8 * 1024;
 
 std::string KindToString(GroupChangeKind kind);
 std::optional<GroupChangeKind> KindFromString(const std::string& value);
@@ -94,7 +109,19 @@ ByteVector SignBytes(const GroupChange& change);
 /** The change id: lowercase hex of BLAKE2b-256(SignBytes). Two copies of one change share it. */
 std::string Id(const GroupChange& change);
 
-/** Well formed for its kind: required fields set, foreign fields empty, no repeated ids, bounded lists. */
+/**
+ * `id` may name an account in a group: `account:`, then 1 to 43 characters of base64url, as many as an account id has.
+ * Not that such an account exists, nor that it is a whole id (32 bytes).
+ */
+bool NamesAnAccount(std::string_view id);
+/** `id` has the form of a link's id, a hash or a change's id (kMaxIdBytes). */
+bool IsAnId(std::string_view id);
+
+/**
+ * Well formed for its kind: required fields set, foreign fields empty, no repeated ids; each id of its form, accounts named
+ * as accounts (NamesAnAccount), and the title, the signature, the card carried and the whole change within the bounds above. A change that
+ * is not is refused as a forged one is, and one held from before is dropped.
+ */
 Roe<void> CheckShape(const GroupChange& change);
 
 /** Fill `signature_b64` with `sign` over SignBytes (the signer and device already set); checks the shape first. */
