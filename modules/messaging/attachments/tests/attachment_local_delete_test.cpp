@@ -832,7 +832,10 @@ TEST_F(AttachmentLocalDeleteTest, LockedDuringAGridThumbnailTheUnlockMakesIt) {
   release.set_value();
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   AppRuntime::RunUITasks();
-  EXPECT_TRUE(workflow_->GridThumbnailPath("A", photo.fields.content_hash).empty()) << "made while locked: not kept";
+  // The file is written, then taken back: gone soon, not at one moment. One still kept at the unlock is not made again,
+  // so `calls` below tells it too.
+  EXPECT_TRUE(WaitFor([&] { return workflow_->GridThumbnailPath("A", photo.fields.content_hash).empty(); }))
+      << "made while locked: not kept";
   EXPECT_TRUE(ready.empty());
   EXPECT_EQ(calls.load(), 1) << "nothing is made while locked";
 

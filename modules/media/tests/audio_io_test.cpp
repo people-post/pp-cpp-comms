@@ -80,23 +80,26 @@ TEST(AudioIoTest, WithoutAMicTheCallGetsPacedSilenceAndTheSpeakerStillPlays) {
   AudioIoRig rig(script);
   rig.Start();
   ASSERT_TRUE(WaitUntil([&] { return rig.SpeakerPlays(); }));
-  const uint64_t from = rig.Client().Packets(CapturedAudio::Kind::NoDevice);
-  std::this_thread::sleep_for(1s);
-  const uint64_t sent = rig.Client().Packets(CapturedAudio::Kind::NoDevice) - from;
-  EXPECT_GE(sent, 20u) << "one silence packet per 40 ms";
-  EXPECT_LE(sent, 27u) << "paced, not as fast as the thread runs";
+  // The pace is read from the shortest time between two packets, not from a count in a second: a sleep on a loaded
+  // machine ends late, never early.
+  const auto more_packets = [&rig](const uint64_t more) {
+    const uint64_t from = rig.Client().Packets(CapturedAudio::Kind::NoDevice);
+    return WaitUntil([&] { return rig.Client().Packets(CapturedAudio::Kind::NoDevice) >= from + more; }, 10s);
+  };
+  rig.Client().ResetGap();
+  EXPECT_TRUE(more_packets(20)) << "silence keeps coming";
+  EXPECT_GE(rig.Client().MinGapMs(), 35) << "one silence packet per 40 ms, not as fast as the thread runs";
   EXPECT_EQ(rig.Client().Packets(CapturedAudio::Kind::Mic), 0u);
   EXPECT_FALSE(rig.Io().CaptureAvailable());
   EXPECT_FALSE(rig.Io().ReadHealth().capture_device_open);
 
-  // Not sent (the call has no send path yet): a frame's time, not a packet's. Compared with the sent rate on the same
-  // machine: sleeps round up to the timer's tick (15.6 ms on Windows: 20 ms sleeps make ~32 a second, not 50).
+  // Not sent (the call has no send path yet): a frame's time (20 ms; Windows' timer rounds it up to 31), not a packet's.
   rig.Client().SetSends(false);
-  std::this_thread::sleep_for(100ms);
-  const uint64_t unsent_from = rig.Client().Packets(CapturedAudio::Kind::NoDevice);
-  std::this_thread::sleep_for(1s);
-  const uint64_t unsent = rig.Client().Packets(CapturedAudio::Kind::NoDevice) - unsent_from;
-  EXPECT_GT(unsent, sent + sent / 4) << "a frame's pace: " << unsent << " a second, sent ones " << sent;
+  ASSERT_TRUE(more_packets(2)) << "the last one sent is past";
+  rig.Client().ResetGap();
+  EXPECT_TRUE(more_packets(20));
+  EXPECT_GE(rig.Client().MinGapMs(), 15);
+  EXPECT_TRUE(WaitUntil([&] { return rig.Client().MinGapMs() < 35; }, 10s)) << "a frame's pace";
 }
 
 TEST(AudioIoTest, AStarvedMicIsReopenedAndComesBack) {

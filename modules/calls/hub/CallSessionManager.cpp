@@ -15,7 +15,6 @@
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
-#include "core/people/MeshHopPolicy.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
 

@@ -5,7 +5,6 @@
 #include "amp/L3/ChannelPolicy.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
-#include "core/people/MeshHopPolicy.h"
 #include "core/types/MultiaddrPeerId.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
