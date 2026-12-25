@@ -1123,8 +1123,9 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   GroupRosterStatement draft;
   draft.group_id = metadata.group_id;
   draft.roster_epoch = std::max(metadata.roster_epoch, base.roster_epoch);
+  // What is past the bounds on a change (kept from before them) goes: no change can name it again.
   for (const GroupRosterViewMember& m : view.members) {
-    if (!is_edited(m.identity)) {
+    if (!is_edited(m.identity) && group_change::NamesAnAccount(m.identity)) {
       draft.members.push_back(
           {.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
     }
@@ -1163,12 +1164,12 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   };
   set_title_version();
   for (const GroupRemovedMember& r : view.removed) {
-    if (!draft.Lists(r.identity)) {
+    if (!draft.Lists(r.identity) && group_change::NamesAnAccount(r.identity)) {
       draft.removed.push_back(r); // one the owner brought back is a member, not removed
     }
   }
   for (const GroupInviteLink& l : view.links) {
-    if (draft.Lists(l.maker)) {
+    if (draft.Lists(l.maker) && group_change::IsAnId(l.link_id) && group_change::IsAnId(l.secret_hash)) {
       draft.links.push_back(l);
     }
   }
