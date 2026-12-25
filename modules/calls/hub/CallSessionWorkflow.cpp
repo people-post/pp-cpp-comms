@@ -149,6 +149,11 @@ void CallSessionWorkflow::AnswerARosterThatLacksSomeone(const CallRosterDetail& 
   if (sender.empty() || sender == local) {
     return;
   }
+  // Of one who is not in, the sender takes its own row alone (ApplyCallRosterToStore): that may say Declined of a device
+  // that has asked to join since.
+  if (!call_queries::SenderIsJoined(sessions_, roster.call_id, local)) {
+    return;
+  }
   std::string gap;
   for (const std::string& who : call_queries::JoinedRemoteIdentities(sessions_, roster.call_id, local)) {
     const bool listed = std::any_of(

@@ -268,6 +268,49 @@ TEST_F(CallSessionQueriesTest, TheCoordinatorsLeftLeavesOurOwnRingAlone) {
   EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Removed) << "taken out stays out";
 }
 
+// Erin declined, then asked to join and was rung by us: a roster from before, hers or another's, still says Declined.
+TEST_F(CallSessionQueriesTest, ADeclinedFromBeforeOurRingOrTheirJoinIsNotTaken) {
+  for (const CallParticipantState outcome : {CallParticipantState::Declined, CallParticipantState::Missed}) {
+    for (const char* sender : {"account:erin", "account:bob"}) {
+      SCOPED_TRACE(sender);
+      Participant("account:me", CallParticipantState::Joined, 10);
+      Participant("account:bob", CallParticipantState::Joined, 20);
+      Participant("account:erin", CallParticipantState::Ringing);
+      CallRosterDetail roster;
+      roster.call_id = kCall;
+      roster.media_epoch = 1;
+      CallRosterEntry bob;
+      bob.identity = "account:bob";
+      bob.state = CallParticipantState::Joined;
+      CallRosterEntry erin;
+      erin.identity = "account:erin";
+      erin.state = outcome;
+      roster.participants = {bob, erin};
+
+      PendingCallInvite invite;
+      invite.call_id = kCall;
+      invite.inviter_identity = "account:me";
+      invite.invitee_identity = "account:erin";
+      invite.expires_at = util::NowUnixMs() + 60'000;
+      ASSERT_TRUE(calls_->UpsertPendingInvite(invite));
+      auto applied = ApplyCallRosterToStore(*calls_, roster, "account:me", sender);
+      ASSERT_TRUE(applied);
+      EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Ringing) << "our ring waits for its own answer";
+      EXPECT_EQ(applied->demotions_refused, (std::vector<std::string>{"account:erin"}));
+      EXPECT_TRUE(call_queries::SenderIsInCall(*calls_, kCall, "account:erin")) << "so their accept is taken";
+
+      Participant("account:erin", CallParticipantState::Joined, 30);
+      ASSERT_TRUE(calls_->UpdateInviteStatus(kCall, "account:erin", "accepted"));
+      ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", sender));
+      EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Joined) << "who is in leaves, and does not decline";
+
+      Participant("account:erin", CallParticipantState::Ringing);
+      ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", sender));
+      EXPECT_EQ(StateOf("account:erin"), outcome) << "another's ring, answered: it travels as before";
+    }
+  }
+}
+
 TEST_F(CallSessionQueriesTest, CallingEachOtherAndAnEarlyHello) {
   // kCall: alice placed it; bob is still ringing.
   Participant("account:alice", CallParticipantState::Joined, 10);
