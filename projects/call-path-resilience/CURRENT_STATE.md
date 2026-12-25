@@ -83,7 +83,7 @@
 | Item | State |
 |------|-------|
 | **Race the circuit** ([K015](DECISIONS.md)) | `LivePathPolicy::race_circuit_at_start` (any Mobile end; never relay-only) → the offerer's and the re-anchor's `PeerReachRequest::race_circuit`: the circuit starts with the direct dial, first link wins. gtests `OnlyAnAnchorPairRacesTheCircuitAtStart`, `AnAnchorPairsOffererRacesTheCircuitBesideItsDial`, `AStationaryPairsOffererDialsBeforeTheCircuit`, `ARelayOnlyPairsOffererNeverDials`, `AnAnchorPairsReanchorRacesTheCircuit` |
-| **Last good relays** | The app's mesh owner keeps the relay-chosen slot (calls hear through `CallStackDeps::set_on_relay_chosen`), `LastGoodRelayStore` keeps ≤3 in `mesh_last_good_relays.json`, the hop policy hands them to the park (`MeshHopPolicy::last_good_relays`) |
+| **Last good relays** | The app's mesh owner keeps the relay-chosen slot (calls hear through `CallStackDeps::set_on_relay_chosen`), `LastGoodRelayStore` (pp-cpp-mesh's `mesh/reach/relays/`) keeps ≤3 in `mesh_last_good_relays.json`, the mesh's hop policy hands them to the park (`MeshHopPolicy::last_good_relays`) |
 | Needs | pp-cpp-mesh `feat/faster-first-call` released and pinned in `cmake/PpCppMesh.cmake` (built here against the local checkout); **device / lab check pending** — the cellular ↔ Wi-Fi first call |
 
 ## Still open (as of 2026-09-24/25 — see the note above)

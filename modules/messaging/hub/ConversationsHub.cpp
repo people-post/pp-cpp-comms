@@ -68,7 +68,6 @@
 #include "core/runtime/BackgroundSyncScheduler.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/SettledWait.h"
-#include "core/people/ContactAddressDisclosure.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"
 
