@@ -31,20 +31,6 @@ std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata);
 
 // ---- The changes on top of the statement ----
 
-/**
- * At most this many unfolded changes per group, as many as a statement names (kMaxFolded), so that a fold is always of
- * all the owner holds. A new one there is no place for is refused until the owner folds; none held is ever pushed out.
- */
-inline constexpr size_t kMaxHeldChanges = kMaxFolded;
-/**
- * The last places are only for what takes a member out (TakesAMemberOut), and there is always one for it: each takes out
- * someone who was in (at most kMaxGroupMembers) or whom an add held since brought in, and adds take the other places.
- */
-inline constexpr size_t kPlacesToGetOut = 288;
-static_assert(kPlacesToGetOut >= kMaxGroupMembers + (kMaxHeldChanges - kPlacesToGetOut));
-/** Of the rest, accounts that are neither the statement's members nor on the roster add a new one while they have fewer. */
-inline constexpr size_t kPlacesOfOthers = 64;
-
 /** The changes a group holds, parsed (one that no longer parses is skipped; ApplyView drops it). */
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id);
 
@@ -90,25 +76,35 @@ bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::st
 
 /**
  * Whether `change` takes someone out who is in the group now: their own leave, or a removal by someone who may remove
- * them, that names every add held of them, from a device on its signer's card; the first of its signer's held about them,
- * and not settled yet. So it does, or it is a leave straight from its signer whose card is not here (`from_signer`): that
- * one waits for the card, once for each member.
+ * them, proved, from a device on its signer's card, that undoes every add held of them (R1, R2), and not settled yet.
  */
-bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, bool from_signer,
-                     const GroupCardLookup& cards, int64_t now_ms);
+bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
+                     int64_t now_ms);
+
+/** How changes are held (HoldChanges). */
+struct Holding {
+  /** Their lines are already written (our own), or are to have none. */
+  bool line_shown = false;
+  /** They came whole from a member's device, whoever signed them: a reply, a join bundle (GroupChangePlaces). */
+  bool handed_on = false;
+};
 
 /**
- * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy
- * already held under its id is replaced only by one that carries the signer's card (it proves more). `from_signer`: it came
- * straight from its signer's account (TakesAMemberOut).
+ * Keep those of `changes` that prove themselves, or whose signer's card is not here yet, and that there is a place for
+ * (GroupChangePlaces, over all of them at once); how each was taken, by id. A copy already held under its id is
+ * replaced only by one that carries the signer's card (it proves more).
  */
+Roe<std::map<std::string, ChangeHeld>> HoldChanges(IGroupRosterStore& roster, const std::string& group_id,
+                                                   const std::vector<GroupChange>& changes,
+                                                   const GroupCardLookup& cards, int64_t now_ms, const Holding& how);
+/** One of them. */
 Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
-                           int64_t now_ms, bool line_shown = false, bool from_signer = false);
+                           int64_t now_ms, bool line_shown = false);
 
 /**
- * Changes that ride one message (a member check reply, a join bundle), each signer's card at most once: every change
+ * Changes of one group that ride one message (a member check reply, a join bundle), each signer's card at most once: every change
  * of a signer is held with the card one of them carried, so it still proves itself once that one is folded and
- * dropped. Each is held as HoldChange decides (`line_shown` for all of them).
+ * dropped (HoldChanges; `line_shown` for all of them).
  */
 Roe<void> HoldCarried(IGroupRosterStore& roster, const std::vector<GroupChange>& changes, const GroupCardLookup& cards,
                       int64_t now_ms, bool line_shown = false);

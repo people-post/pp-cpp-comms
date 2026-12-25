@@ -4,6 +4,7 @@
 // an owner's setting whose roster drops us (or leaves the owner changes to fold) telling the caller so, and a bare
 // statement that leaves us out telling us we were removed (once; our own leave is no removal).
 // The membership controls themselves run through messaging's receive pipeline (group_invite_ingest and the rest).
+#include "conversation/GroupChangePlaces.h"
 #include "conversation/InboundMembership.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/testing/InMemoryGroupStores.h"
@@ -499,6 +500,23 @@ TEST_F(GroupBurstTest, ALostTimerIsSetAgainByWhatComesLater) {
   EXPECT_EQ(Title(), "T4");
 }
 
+TEST_F(GroupBurstTest, AFullQueuesLostTimerIsSetAgainToo) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  for (size_t n = 0; n < kPlacesForAny; ++n) {
+    ASSERT_TRUE(ReceiveChange(carol.Rename("T" + std::to_string(n), 1 + n), carol, outcome)) << n;
+  }
+  EXPECT_FALSE(ReceiveChange(carol.Rename("One more", 999), carol, outcome));
+  ASSERT_EQ(waits.size(), 1u);
+  now += waits.front() + RecomputeSpacer::kMostMs + 1;
+  EXPECT_FALSE(ReceiveChange(carol.Rename("One more", 999), carol, outcome)) << "the queue is as full as before";
+  EXPECT_EQ(waits.size(), 2u);
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_FALSE(Title().empty());
+  EXPECT_EQ(Held(), kPlacesForAny);
+}
+
 TEST_F(GroupBurstTest, AStatementThatComesInABurstLeavesItsChangesTheirLines) {
   Start();
   SlowOne();
@@ -549,7 +567,7 @@ TEST_F(GroupBurstTest, WhatAChangeBringsIsKeptInABurstAsOutsideOne) {
 TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
   Start();
   SlowOne();
-  constexpr size_t kMost = group_roster_sync::kPlacesOfOthers;
+  constexpr size_t kMost = kPlacesOfOutsiders;
   size_t taken = 0;
   for (uint64_t n = 0; n < kMost + 40; ++n) {
     MembershipOutcome outcome;
@@ -568,8 +586,8 @@ TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
 }
 
 TEST_F(GroupBurstTest, WhatTakesAMemberOutDoesNotWait) {
-  // The owner removes us; another device of ours leaves; a member leaves, with her card and, first of all, without.
-  for (int who = 0; who < 4; ++who) {
+  // The owner removes us; another device of ours leaves; a member leaves.
+  for (int who = 0; who < 3; ++who) {
     Start();
     SlowOne();
     const std::string name = "New name " + std::to_string(who);
@@ -578,15 +596,11 @@ TEST_F(GroupBurstTest, WhatTakesAMemberOutDoesNotWait) {
     const std::string out = who < 2 ? bob.Id() : carol.Id();
     if (who == 0) {
       ASSERT_TRUE(ReceiveChange(alice.Remove(bob.Id()), alice, outcome));
-    } else if (who == 3) {
-      ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome));
-      EXPECT_EQ(Held(), 2u) << "held at once, to count when her card comes";
-      EXPECT_TRUE(asked.contains(carol.Id()));
     } else {
       const test::Person& leaver = who == 1 ? bob : carol;
       ASSERT_TRUE(ReceiveChange(leaver.Leave(), leaver, outcome));
     }
-    EXPECT_EQ(In(out), who == 3) << who;
+    EXPECT_FALSE(In(out)) << who;
     EXPECT_NE(Title(), name) << "what had queued waits for its timer";
     const size_t held = Held();
     EXPECT_EQ(TimeComes(outcome).value(), who >= 2) << who;
@@ -598,16 +612,13 @@ TEST_F(GroupBurstTest, WhatTakesAMemberOutDoesNotWait) {
 TEST_F(GroupBurstTest, NobodyGetsARecomputeWithACloseThatTakesNobodyOut) {
   Start();
   MembershipOutcome outcome;
-  ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome)); // the first of hers, held till her card comes
   SlowOne();
   ASSERT_TRUE(ReceiveChange(alice.Rename("New name", 1), alice, outcome));
   waits.clear();
   const size_t held = Held();
-  GroupChange another = carol.Draft(GroupChangeKind::Leave);
-  another.at += 1;
   GroupChange forged = alice.Remove(bob.Id());
   forged.signature_b64 = carol.Signed(forged).signature_b64;
-  ASSERT_TRUE(ReceiveWithoutCard(carol.Signed(another), carol, outcome)) << "a second leave";
+  ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome)) << "a leave that is not proved here, her own too";
   ASSERT_TRUE(ReceiveChange(carol.Remove(bob.Id()), carol, outcome)) << "a member may remove no one";
   ASSERT_TRUE(ReceiveChange(alice.Remove(frank.Id()), alice, outcome)) << "he is not in";
   ASSERT_TRUE(ReceiveChange(forged, alice, outcome));

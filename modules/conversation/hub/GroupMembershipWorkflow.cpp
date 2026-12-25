@@ -2320,23 +2320,24 @@ void GroupMembershipWorkflow::ScheduleFold(const std::string& group_id) {
       return; // one is on its way: it folds what arrives meanwhile too
     }
   }
-  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kFoldDelayMs), [this, group_id, alive = alive_]() {
-    if (!alive->load()) {
+  auto fold = [this, group_id, alive = alive_]() {
+    if (!alive->load() || AppRuntime::IsShuttingDown()) {
       return;
     }
-    AppRuntime::PostWorkerNormal([this, group_id, alive]() {
-      if (!alive->load() || AppRuntime::IsShuttingDown()) {
-        return;
-      }
-      {
-        std::lock_guard lock(fold_mutex_);
-        folds_pending_.erase(group_id);
-      }
-      if (auto folded = FoldNow(group_id); !folded) {
-        log().warning << "fold failed group=" << group_id << ": " << folded.error().message;
-      }
-    });
-  });
+    {
+      std::lock_guard lock(fold_mutex_);
+      folds_pending_.erase(group_id);
+    }
+    if (auto folded = FoldNow(group_id); !folded) {
+      log().warning << "fold failed group=" << group_id << ": " << folded.error().message;
+    }
+  };
+  if (fold_later_) {
+    fold_later_(kFoldDelayMs, std::move(fold));
+    return;
+  }
+  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kFoldDelayMs),
+                                         [fold = std::move(fold)]() { AppRuntime::PostWorkerNormal(fold); });
 }
 
 Roe<bool> GroupMembershipWorkflow::FoldNow(const std::string& group_id) {

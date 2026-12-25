@@ -1,5 +1,7 @@
 #include "conversation/InboundMembership.h"
 
+#include "conversation/GroupChangePlaces.h"
+
 #include "delivery/types/RelayStreamKey.h"
 #include "conversation/GroupChangeLines.h"
 #include "conversation/GroupInviteGate.h"
@@ -165,9 +167,8 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   const std::string group_id = change->group_id;
   Came came{.newcomer = TakeNewcomer(message, *change), .from = actor_identity};
   came.change = std::move(*change);
-  const bool at_once =
-      !later_ || group_roster_sync::TakesAMemberOut(group_roster_, came.change, came.from == came.change.signer,
-                                                    sender_.AccountCards(), util::NowUnixMs());
+  const bool at_once = !later_ || group_roster_sync::TakesAMemberOut(group_roster_, came.change, sender_.AccountCards(),
+                                                                     util::NowUnixMs());
   if (!at_once && (Queues(group_id) || spacer_.WaitMs(group_id) > 0)) {
     return Queue(std::move(came), spacer_.WaitMs(group_id));
   }
@@ -194,26 +195,28 @@ Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
   const bool listed = group_roster_sync::Lists(group_roster_, group_id, came.change.signer);
   const int64_t now = spacer_.Now();
   bool set_timer = false;
+  bool full = false;
   {
     std::lock_guard lock(queue_mutex_);
     Waiting& waiting = queued_[group_id];
-    // The places of a group's changes, but those for what takes a member out: that never queues.
-    const auto others =
-        std::count_if(waiting.came.begin(), waiting.came.end(), [](const Came& one) { return !one.listed; });
-    if (waiting.came.size() >= group_roster_sync::kMaxHeldChanges - group_roster_sync::kPlacesToGetOut ||
-        (!listed && static_cast<size_t>(others) >= group_roster_sync::kPlacesOfOthers)) {
-      return Error("group_change: too many of the group's changes wait");
-    }
-    // A timer long overdue is lost (the runtime was torn down and went on): this change sets another.
+    // A timer long overdue is lost (the runtime was torn down and went on): this change sets another, taken or not.
     set_timer = waiting.came.empty() || now > waiting.due + RecomputeSpacer::kMostMs;
     if (set_timer) {
       waiting.due = now + wait_ms;
     }
-    came.listed = listed;
-    waiting.came.push_back(std::move(came));
+    const auto others =
+        std::count_if(waiting.came.begin(), waiting.came.end(), [](const Came& one) { return !one.listed; });
+    full = waiting.came.size() >= kPlacesForAny || (!listed && static_cast<size_t>(others) >= kPlacesOfOutsiders);
+    if (!full) {
+      came.listed = listed;
+      waiting.came.push_back(std::move(came));
+    }
   }
   if (set_timer) {
     later_(group_id, wait_ms);
+  }
+  if (full) {
+    return Error("group_change: too many of the group's changes wait");
   }
   return {};
 }
@@ -247,15 +250,19 @@ Roe<InboundMembership::Taken> InboundMembership::TakeIn(const std::string& group
   }
   auto applied = spacer_.Run(group_id, [&]() -> Roe<group_roster_sync::GroupViewApplied> {
     const auto lock = IGroupRosterStore::LockForUpdate(); // what is held has been through the view, for everyone else
+    std::vector<GroupChange> changes;
+    for (const Came& one : all) {
+      changes.push_back(one.change);
+    }
+    auto held = group_roster_sync::HoldChanges(group_roster_, group_id, changes, sender_.AccountCards(), now_ms, {});
+    if (!held) {
+      return held.error();
+    }
     for (Came& one : all) {
-      auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms, false,
-                                                one.from == one.change.signer);
-      one.held = held ? *held : group_roster_sync::ChangeHeld::Refused;
-      if (!held) {
-        log().warning << "group change not kept group_id=" << group_id << ": " << held.error().message;
-      }
+      const std::string id = group_change::Id(one.change);
+      one.held = held->at(id);
       if (one.held == group_roster_sync::ChangeHeld::Refused) {
-        taken.refused.insert(group_change::Id(one.change));
+        taken.refused.insert(id);
       }
     }
     if (taken.refused.size() == all.size()) {
