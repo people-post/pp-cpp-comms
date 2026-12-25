@@ -1,5 +1,5 @@
 // Changes made on a later statement than the one a device holds: a group keeps at most kPlacesFromLater of them, beside
-// the leaves and removals of people the statement lists.
+// the leaves of whoever is in and one removal of each member the statement lists.
 #include "conversation/GroupChangePlaces.h"
 #include "delivery/types/MessagingLimits.h"
 #include "conversation/GroupRosterSyncCodec.h"
@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <random>
 #include <set>
 #include <string>
@@ -120,6 +121,33 @@ TEST_F(GroupLaterStatementTest, OneNoFoldSettlesTakesNoPlaceAndTheRestAreGoneWit
   EXPECT_EQ(device.HeldCount(), 0u);
 }
 
+// Someone brought in since the statement: their device is gone once they left, so their leave never waits for a place.
+TEST_F(GroupLaterStatementTest, WhoCameInSinceLeavesAtOnceTooAndARemovalOfThemComesAgain) {
+  Device device(hikers), remover(hikers);
+  for (Device* d : {&device, &remover}) {
+    d->Hears(hikers.Statement(1));
+  }
+  const Person& gina = test::Named("gina");
+  hikers.book.Hold(gina.Card());
+  const GroupChange came = On(5, carol, carol.Add(gina.Id()));
+  const GroupChange other = On(5, carol, carol.Add(frank.Id()));
+  for (Device* d : {&device, &remover}) {
+    ASSERT_EQ(Takes(*d, came), grs::ChangeHeld::Proved);
+    ASSERT_EQ(Takes(*d, other), grs::ChangeHeld::Proved);
+  }
+  FillLaterPlaces(device, dave);
+  EXPECT_EQ(Takes(device, On(6, gina, gina.Leave({grc::Id(came)}))), grs::ChangeHeld::Proved);
+  EXPECT_FALSE(device.View().Lists(gina.Id()));
+  EXPECT_EQ(Takes(device, On(7, gina, gina.Leave({grc::Id(came)}), 1)), grs::ChangeHeld::Refused) << "one for each add";
+
+  remover.Hears(remover.Folds()); // the remover's device is a statement ahead: there the removal is as any other
+  const GroupChange removal = On(6, bob, bob.Remove(frank.Id(), {grc::Id(other)}));
+  ASSERT_EQ(Takes(remover, removal), grs::ChangeHeld::Proved);
+  EXPECT_EQ(Takes(device, removal), grs::ChangeHeld::Refused);
+  device.CatchesUpFrom(remover, carol, bob);
+  EXPECT_FALSE(device.View().Lists(frank.Id())) << "from the remover, with the statement";
+}
+
 TEST_F(GroupLaterStatementTest, WhoLeftFirstLeavesAllTheSixtyFourPlaces) {
   Device device(hikers);
   device.Hears(hikers.Statement(1));
@@ -127,6 +155,35 @@ TEST_F(GroupLaterStatementTest, WhoLeftFirstLeavesAllTheSixtyFourPlaces) {
   EXPECT_EQ(Takes(device, On(6, bob, bob.Remove(erin.Id()))), grs::ChangeHeld::Proved);
   FillLaterPlaces(device, carol);
   EXPECT_EQ(device.HeldCount(), kPlacesFromLater + 2);
+}
+
+// The room beside the places is a member's, not an ending's: which of two endings of one member came first is nothing.
+TEST_F(GroupLaterStatementTest, TwoEndingsOfOneMemberTakeTheSameRoomInEveryOrder) {
+  const GroupChange later = On(6, bob, bob.Remove(erin.Id()));
+  const GroupChange again = On(7, bob, bob.Remove(erin.Id()), 1);
+  const GroupChange current = On(5, bob, bob.Remove(erin.Id()), 2);
+  const GroupChange add = On(5, carol, carol.Add(erin.Id()));
+  const std::vector<std::vector<GroupChange>> sets{
+      {later, current}, {later, current, add}, {later, again, current, add}};
+  for (const std::vector<GroupChange>& set : sets) {
+    std::vector<size_t> order(set.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::set<size_t> held;
+    do {
+      Device device(hikers);
+      device.Hears(hikers.Statement(1));
+      FillLaterPlaces(device, dave);
+      for (const size_t n : order) {
+        (void)Takes(device, set[n]);
+      }
+      EXPECT_TRUE(device.Holds(later) || device.Holds(again));
+      EXPECT_TRUE(device.Holds(current));
+      held.insert(device.HeldCount());
+      EXPECT_EQ(Takes(device, On(kFar, dave, dave.Rename("One more", device.Version() + 1), 99)),
+                grs::ChangeHeld::Refused);
+    } while (std::next_permutation(order.begin(), order.end()));
+    EXPECT_EQ(held, (std::set<size_t>{kPlacesFromLater + (set.size() > 2 ? 3 : 2)}));
+  }
 }
 
 // More than there are places for: each device holds others of them, and a fold frees the places for the next.
@@ -323,37 +380,42 @@ TEST_F(GroupLaterStatementTest, AFullGroupOfEveryMixFitsAStatementAndIsEmptyAfte
   EXPECT_EQ(Out(owner), Out(member));
 }
 
-// The names these take at their most: the places, and an ending for each member. They fit with everything else a statement
-// may have at its most, and beside the largest card a message carries with it (13 KB).
+// The names these take at their most: the places, a leave and a removal for each member, and a leave for each add held. A
+// leave makes no removed row, so an add ended by a leave costs a name, and one ended by a removal a row. Either way they
+// fit with everything else a statement may have at its most, and beside the largest card a message carries (13 KB).
 TEST_F(GroupLaterStatementTest, TheirNamesFitBesideAFullGroup) {
-  GroupRosterStatement full = hikers.Statement(1);
-  const std::string id(64, 'a');
-  while (full.members.size() < kMaxGroupMembers) {
-    full.members.push_back({.identity = "account:" + std::string(43, 'm') + std::to_string(full.members.size()),
-                            .joined_at = kNowMs,
-                            .added_by = bob.Id()});
-  }
-  for (const GroupRosterStatementMember& m : full.members) {
-    for (size_t n = 0; n < kMaxLiveLinks; ++n) {
-      full.links.push_back({.link_id = id.substr(0, 61) + std::to_string(100 + full.links.size()),
-                            .secret_hash = id,
-                            .maker = m.identity,
-                            .expires_at = kNowMs});
+  const std::string id(61, 'a');
+  const auto nth = [&id](const size_t n) { return id + std::to_string(100 + n); };
+  size_t largest = 0;
+  for (const size_t leaves : {size_t{0}, kPlacesForAny / 2, kPlacesForAny}) {
+    GroupRosterStatement full = hikers.Statement(1);
+    while (full.members.size() < kMaxGroupMembers) {
+      full.members.push_back({.identity = "account:" + std::string(43, 'm') + std::to_string(full.members.size()),
+                              .joined_at = kNowMs,
+                              .added_by = bob.Id()});
     }
-  }
-  for (size_t n = 0; n < kPlacesForAny; ++n) {
-    full.removed.push_back({.identity = "account:" + std::string(43, 'r') + std::to_string(n),
-                            .removal = id.substr(0, 61) + std::to_string(100 + n),
-                            .removed_by = bob.Id()});
-  }
-  for (size_t n = 0; n < kPlacesFromLater + kMaxGroupMembers; ++n) {
-    full.folded.push_back({.id = id.substr(0, 61) + std::to_string(100 + n), .base_epoch = kFar});
+    for (const GroupRosterStatementMember& m : full.members) {
+      for (size_t n = 0; n < kMaxLiveLinks; ++n) {
+        full.links.push_back({.link_id = nth(full.links.size()),
+                              .secret_hash = std::string(64, 'a'),
+                              .maker = m.identity,
+                              .expires_at = kNowMs});
+      }
+    }
+    for (size_t n = 0; n < kPlacesForAny - leaves; ++n) {
+      full.removed.push_back({.identity = "account:" + std::string(43, 'r') + std::to_string(n),
+                              .removal = nth(n),
+                              .removed_by = bob.Id()});
+    }
+    for (size_t n = 0; n < kPlacesFromLater + 2 * kMaxGroupMembers + leaves; ++n) {
+      full.folded.push_back({.id = nth(n), .base_epoch = kFar});
+    }
+    largest = std::max(largest, group_roster_sync_codec::EncodeStatement(full).size());
   }
   constexpr size_t kExtensionArea = 6 * 1024; // 4 KiB in base64
   constexpr size_t kOneTransfer = 7'500;
   constexpr size_t kLargestCard = 13 * 1024;
-  EXPECT_LT(group_roster_sync_codec::EncodeStatement(full).size() + kExtensionArea + kOneTransfer + kLargestCard,
-            delivery::kMaxE2ePlaintextBytes);
+  EXPECT_LT(largest + kExtensionArea + kOneTransfer + kLargestCard, delivery::kMaxE2ePlaintextBytes) << largest;
 }
 
 // The owner's other device made the statement: a change on it is honest, and this device holds it

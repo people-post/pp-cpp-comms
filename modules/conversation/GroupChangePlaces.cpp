@@ -89,26 +89,37 @@ size_t GroupChangePlaces::Count(bool One::* const kind) const {
   }));
 }
 
-bool GroupChangePlaces::EndsAStatementsPlace(const One& one) {
-  if (!one.account) {
-    return false;
+size_t GroupChangePlaces::Account::RoomBeside(const size_t later_leaves, const size_t later_removals) const {
+  const bool listed = !begun.empty() && begun.front().id.empty();
+  return std::min(later_leaves, begun.size()) + (listed ? std::min<size_t>(later_removals, 1) : 0);
+}
+
+size_t GroupChangePlaces::CountLater(const Account* const leaves, const Account* const removed) const {
+  size_t later = leaves || removed ? 1 : 0;
+  std::map<const Account*, std::pair<size_t, size_t>> endings;
+  if (later > 0) {
+    endings[leaves ? leaves : removed] = {leaves ? 1 : 0, removed ? 1 : 0};
   }
-  for (size_t n = 0; n < one.account->begun.size(); ++n) {
-    if (one.account->ended_by[n] == one.ending && one.account->begun[n].id.empty()) {
-      return true;
+  for (const One& one : held_) {
+    later += one.later ? 1 : 0;
+    if (one.later && one.account) {
+      auto& [left, out] = endings[one.account];
+      (one.account->endings[one.ending].removal ? out : left) += 1;
     }
   }
-  return false;
+  for (const auto& [account, of] : endings) {
+    later -= account->RoomBeside(of.first, of.second);
+  }
+  return later;
 }
 
-bool GroupChangePlaces::StatementsPlaceIsFree(const GroupChange& ending) {
-  const Account& account = AccountOf(ending.kind == GroupChangeKind::Leave ? ending.signer : ending.member);
-  return !account.begun.empty() && account.begun.front().id.empty() && account.ended_by.front() == Account::kFree;
-}
-
-size_t GroupChangePlaces::CountLater() const {
-  return static_cast<size_t>(std::count_if(held_.begin(), held_.end(),
-                                           [](const One& one) { return one.later && !EndsAStatementsPlace(one); }));
+bool GroupChangePlaces::HasALaterPlace(const GroupChange& change, const std::string& id) {
+  if (!Counts(change, id)) {
+    return CountLater() < kPlacesFromLater;
+  }
+  const bool leave = change.kind == GroupChangeKind::Leave;
+  const Account& account = AccountOf(leave ? change.signer : change.member);
+  return CountLater(leave ? &account : nullptr, leave ? nullptr : &account) <= std::max(CountLater(), kPlacesFromLater);
 }
 
 const GroupChangeVerdict* GroupChangePlaces::VerdictOn(const std::string& id) const {
@@ -164,8 +175,7 @@ bool GroupChangePlaces::Take(const GroupChange& change, const std::string& id) {
   }
   // Only what no fold settles is refused whatever the count: it would keep its place for good. One that changes nothing
   // here takes a place, and the next fold names it.
-  if (one.later &&
-      (one.unsettled || (CountLater() >= kPlacesFromLater && !(Counts(change, id) && StatementsPlaceIsFree(change))))) {
+  if (one.later && (one.unsettled || !HasALaterPlace(change, id))) {
     return false;
   }
   if (Put(change, id) || (unbound && held_.size() - pairs_ <= kPlacesForAny)) {
