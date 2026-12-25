@@ -36,7 +36,7 @@ class NoContacts final : public IContactBook {
 public:
   Roe<std::vector<Contact>> List() const override { return std::vector<Contact>{}; }
   Roe<std::optional<Contact>> FindByIdentity(const std::string& /*identity*/,
-                                             std::optional<mesh::ContactIdKind> /*kind*/) const override {
+                                             std::optional<core::ContactIdKind> /*kind*/) const override {
     return std::optional<Contact>{};
   }
   Roe<Contact> Upsert(const Contact& /*contact*/) override { return Error("read only"); }

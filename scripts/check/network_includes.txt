@@ -8,5 +8,4 @@
 [mesh-types]
 # mesh/types/ outside the binding modules.
 delivery/OurNodeRelays.cpp mesh/types/RelayNames.h
-delivery/OurRelaysDirectory.h mesh/types/IDirectoryClient.h
 delivery/hub/NodeRelaysWorkflow.cpp mesh/types/RelayNames.h

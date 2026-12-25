@@ -663,7 +663,7 @@ TEST_F(CallHopPathTest, PreferLocalOwnerHopOverInCallContact) {
   Contact b;
   b.id = "contact-b";
   b.display_name = "B";
-  b.ids = {{mesh::ContactIdKind::Account, "account:B", true}, {mesh::ContactIdKind::PeerId, "12D3KooWInCallB", false}};
+  b.ids = {{core::ContactIdKind::Account, "account:B", true}, {core::ContactIdKind::PeerId, "12D3KooWInCallB", false}};
   b.multiaddrs = {"/ip4/10.0.0.2/tcp/1/p2p/12D3KooWInCallB"};
   PromoteFlatFieldsToNested(b);
   SyncContactMirrors(b);

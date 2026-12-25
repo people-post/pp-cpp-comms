@@ -90,7 +90,7 @@ Roe<std::optional<std::string>> ResolveSessionThread(IThreadCatalog& threads, co
   }
   std::string contact_id;
   std::string title;
-  if (auto contact = contacts.FindByIdentity(peer, mesh::ContactIdKind::Account); contact && *contact) {
+  if (auto contact = contacts.FindByIdentity(peer, core::ContactIdKind::Account); contact && *contact) {
     contact_id = (*contact)->id;
     title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;
   }

@@ -59,9 +59,9 @@
 #include "core/people/ContactTypes.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/runtime/AppRuntimeMeshExecutors.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "core/types/NetworkChange.h"
 #include "core/types/ProtocolIds.h"
 #include "delivery/types/SystemControl.h"
@@ -839,8 +839,8 @@ private:
     pp::core::Contact contact;
     contact.id = util::GenerateUuid();
     contact.display_name = account;
-    contact.ids.push_back({mesh::ContactIdKind::Account, account, true});
-    contact.ids.push_back({mesh::ContactIdKind::PeerId, peer, true});
+    contact.ids.push_back({core::ContactIdKind::Account, account, true});
+    contact.ids.push_back({core::ContactIdKind::PeerId, peer, true});
     if (!multiaddr.empty()) {
       contact.multiaddrs.push_back(multiaddr);
     }
@@ -863,7 +863,7 @@ private:
     thread.channel = ThreadChannel::E2ePublic;
     thread.title = account;
     thread.updated_at = util::NowUnixMs();
-    thread.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    thread.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     thread.peer_identity_value = account;
     thread.participant_contact_ids = {account_, account};
     (void)store_->UpsertThread(thread);

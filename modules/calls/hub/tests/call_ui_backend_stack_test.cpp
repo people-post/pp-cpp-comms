@@ -13,7 +13,7 @@
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "common/runtime/AppRuntime.h"
 #include "calls/types/Names.h"
 #include "live/types/MediaSessionsOwner.h"
