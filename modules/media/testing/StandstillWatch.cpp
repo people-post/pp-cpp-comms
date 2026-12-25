@@ -14,7 +14,7 @@ StandstillWatch& StandstillWatch::Get() {
   return watch;
 }
 
-StandstillWatch::StandstillWatch() : last_nap_(Clock::now()), thread_([this] { Run(); }) {}
+StandstillWatch::StandstillWatch() : thread_([this] { Run(); }) {}
 
 StandstillWatch::~StandstillWatch() {
   stop_.store(true);
@@ -24,18 +24,29 @@ StandstillWatch::~StandstillWatch() {
 void StandstillWatch::Run() {
   while (!stop_.load()) {
     std::this_thread::sleep_for(kNap);
-    const auto now = Clock::now();
-    if (now - last_nap_.load() >= kStoodStill) {
-      last_standstill_.store(now); // before last_nap_: a reader between the two sees one of them
+    std::lock_guard lock(mu_);
+    const Clock::duration late = NowLate();
+    last_nap_ = Clock::now();
+    if (late > Clock::duration::zero()) {
+      last_standstill_ = last_nap_;
+      total_ += late;
     }
-    last_nap_.store(now);
   }
 }
 
+StandstillWatch::Clock::duration StandstillWatch::NowLate() const {
+  const Clock::duration nap = Clock::now() - last_nap_;
+  return nap >= kStoodStill ? nap : Clock::duration::zero();
+}
+
 bool StandstillWatch::StoodStillSince(const Clock::time_point since) const {
-  // last_nap_ first: once it is fresh again, the standstill before it is on record.
-  const bool still = Clock::now() - last_nap_.load() >= kStoodStill;
-  return still || last_standstill_.load() >= since;
+  std::lock_guard lock(mu_);
+  return NowLate() > Clock::duration::zero() || last_standstill_ >= since;
+}
+
+std::chrono::milliseconds StandstillWatch::Total() const {
+  std::lock_guard lock(mu_);
+  return std::chrono::duration_cast<std::chrono::milliseconds>(total_ + NowLate());
 }
 
 } // namespace pp::media::media_testing
