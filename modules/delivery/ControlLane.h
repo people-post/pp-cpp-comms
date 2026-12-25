@@ -1,5 +1,6 @@
 #pragma once
 
+#include "delivery/CardAhead.h"
 #include "core/net/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "delivery/ControlLaneEnvelope.h"
@@ -14,6 +15,8 @@
 #include <atomic>
 #include <functional>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -36,6 +39,9 @@ enum class SiblingNotice {
   Signal,
 };
 
+/** A system message the receiver takes nothing from but the card its envelope carries (`device_list`). */
+ThreadMessage DeviceListNotice();
+
 /**
  * The control lane: identified system messages to a peer (call signaling and the like) — not sequenced into a thread,
  * never stored. One relay record with a copy per device on the peer's newest card, each E2E under that device pair's
@@ -52,6 +58,13 @@ public:
   /** Waits out a send to many that is resolving; the rest of it is dropped. */
   ~ControlLane();
 
+  /**
+   * Our card for `peer_identity`'s devices in a record of its own, to go ahead of a message (CardAhead): the
+   * `device_list` notice, kept by a relay as long as a message. The same one for kCardAheadMs while our card is the
+   * same, so messages that follow each other leave it at a relay once. Any thread.
+   */
+  Roe<std::shared_ptr<CardAhead>> CardAheadOf(const std::string& peer_identity);
+  static constexpr int64_t kCardAheadMs = 60 * 60 * 1000;
   /**
    * Send `control` to `peer_identity`. Each copy carries its session's opener while the peer has not confirmed it (an
    * account copy the account pair's — one a call's old-form media-key wrap opened too). `urgent`: wake the peer at
@@ -79,6 +92,7 @@ public:
   Roe<void> NotifySiblings(const ThreadMessage& notice, SiblingNotice kind);
 
 private:
+  Roe<RelayEnvelope> CardNotice(const std::string& peer_identity);
   uint64_t NextOrderKey();
   /**
    * The copies a send to `peer_identity` goes as: one per device on its newest card we hold, each under that device
@@ -112,6 +126,14 @@ private:
    */
   std::mutex cards_sent_mutex_;
   std::unordered_map<std::string, std::unordered_map<std::string, int64_t>> cards_sent_;
+  /** Our card's notice for a peer, and the version of the card in it (CardAheadOf). */
+  struct Ahead {
+    std::shared_ptr<CardAhead> card;
+    int64_t made_ms = 0;
+    int64_t card_at = 0;
+  };
+  std::mutex ahead_mutex_;
+  std::map<std::string, Ahead> ahead_; // by peer; an old one goes when another is asked for
   pp::Lifetime lifetime_;
 };
 

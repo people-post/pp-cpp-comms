@@ -69,6 +69,7 @@ if(NOT PP_HEADLESS)
       DeliveryOutbox.cpp
       DeliveryRowMark.cpp
       E2ePublicSessionKeys.cpp
+      CardAhead.cpp
       ControlLane.cpp
       RelayGrantCoordinator.cpp
       RelayInboxCoordinator.cpp

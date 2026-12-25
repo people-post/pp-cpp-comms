@@ -1,5 +1,7 @@
 #include "delivery/RelaySendCoordinator.h"
 
+#include "delivery/CardAhead.h"
+
 #include "common/ValueJson.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "core/error/AppError.h"
@@ -14,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -96,9 +99,9 @@ public:
     std::lock_guard lock(mutex_);
     always_ = std::move(error);
   }
-  Roe<void> Send(const RelayEnvelope&) override {
+  Roe<void> Send(const RelayEnvelope& envelope) override {
     std::lock_guard lock(mutex_);
-    log_->push_back(origin_);
+    log_->push_back(envelope.message_id == "notice" ? origin_ + " notice" : origin_);
     if (always_) {
       return *always_;
     }
@@ -480,6 +483,87 @@ TEST(RelaySendCoordinatorHttpTest, AForeignRelayGetsOurKeyWhenItAsksForIt) {
             Base64Encode(TypedSigningPublicKey(Base64Decode(held_key).value()).value()))
       << "typed";
   EXPECT_EQ(bodies[1].getString("audience").value_or(""), PeerIdOf(bobs_origin)) << "the card's PeerId";
+}
+
+/** One with our card in a record of its own ahead of it. */
+RelayEnvelope WithAhead(const std::string& recipient) {
+  RelayEnvelope notice = EnvelopeTo(recipient);
+  notice.message_id = "notice";
+  RelayEnvelope envelope = EnvelopeTo(recipient);
+  envelope.ahead = std::make_shared<CardAhead>(std::move(notice));
+  return envelope;
+}
+
+using Log = std::vector<std::string>;
+
+TEST_F(RelaySendCoordinatorTest, WhatGoesAheadGoesIntoTheSameRelayFirst) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  ASSERT_TRUE(coordinator_.Send(WithAhead(kBob)));
+  EXPECT_EQ(*log_, (Log{std::string(kBobsA) + " notice", kBobsA}));
+}
+
+TEST_F(RelaySendCoordinatorTest, ARelayThatFailsAtEitherOfTheTwoLeavesBothToTheNext) {
+  for (const bool at_the_notice : {true, false}) {
+    log_->clear();
+    bobs_relays_ = {kBobsA, kBobsB};
+    now_ms_ += 60LL * 60 * 1000; // a relay that failed before is healthy again
+    Relay(kBobsA)->Answer(at_the_notice ? std::vector<std::optional<Error>>{ServerError()}
+                                        : std::vector<std::optional<Error>>{std::nullopt, ServerError()});
+    ASSERT_TRUE(coordinator_.Send(WithAhead(kBob)));
+    Log expected = {std::string(kBobsA) + " notice"};
+    if (!at_the_notice) {
+      expected.emplace_back(kBobsA);
+    }
+    expected.insert(expected.end(), {std::string(kBobsB) + " notice", kBobsB});
+    EXPECT_EQ(*log_, expected);
+  }
+}
+
+TEST_F(RelaySendCoordinatorTest, ALaterTryDoesNotLeaveTheNoticeWhereItIsAlready) {
+  bobs_relays_ = {kBobsA};
+  const RelayEnvelope envelope = WithAhead(kBob);
+  Relay(kBobsA)->Answer({std::nullopt, ServerError()});
+  EXPECT_FALSE(coordinator_.Send(envelope));
+  EXPECT_TRUE(coordinator_.Send(envelope));
+  EXPECT_EQ(*log_, (Log{std::string(kBobsA) + " notice", kBobsA, kBobsA}));
+}
+
+TEST_F(RelaySendCoordinatorTest, ANoticeThatWasNotTakenGoesAgainWithTheNextTry) {
+  bobs_relays_ = {kBobsA};
+  const RelayEnvelope envelope = WithAhead(kBob);
+  Relay(kBobsA)->Answer({ServerError()});
+  EXPECT_FALSE(coordinator_.Send(envelope));
+  EXPECT_TRUE(coordinator_.Send(envelope));
+  const std::string notice = std::string(kBobsA) + " notice";
+  EXPECT_EQ(*log_, (Log{notice, notice, kBobsA}));
+}
+
+TEST_F(RelaySendCoordinatorTest, ARefusalOfTheNoticeIsTheMessagesAnswer) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  Relay(kBobsA)->Answer({Quota()});
+  const auto sent = coordinator_.Send(WithAhead(kBob));
+  ASSERT_FALSE(sent);
+  EXPECT_EQ(sent.error().message, Quota().message);
+  EXPECT_EQ(*log_, (Log{std::string(kBobsA) + " notice"})) << "nor is it tried elsewhere, as for any answer";
+}
+
+// Two parts of a message, each to another relay, while the first relay takes its time.
+TEST(CardAheadTest, ASlowRelayHoldsNothingBackAtAnother) {
+  CardAhead ahead(EnvelopeTo(kBob));
+  std::promise<void> other_left;
+  std::thread other;
+  bool left_meanwhile = false;
+  const auto slow = ahead.LeaveAt("a", [&](const RelayEnvelope&) -> Roe<void> {
+    other = std::thread([&] {
+      EXPECT_TRUE(ahead.LeaveAt("b", [](const RelayEnvelope&) { return Roe<void>(); }));
+      other_left.set_value();
+    });
+    left_meanwhile = other_left.get_future().wait_for(std::chrono::seconds(20)) == std::future_status::ready;
+    return {};
+  });
+  other.join();
+  EXPECT_TRUE(slow);
+  EXPECT_TRUE(left_meanwhile);
 }
 
 } // namespace

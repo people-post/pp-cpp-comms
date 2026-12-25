@@ -1,5 +1,7 @@
 #include "delivery/RelaySendCoordinator.h"
 
+#include "delivery/CardAhead.h"
+
 #include "delivery/OurNodeRelays.h"
 
 #include "common/Logger.h"
@@ -202,7 +204,8 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   if (!client) {
     return Try::Skipped;
   }
-  result = client->Send(envelope);
+  result = SendWithAhead(envelope, RelayOriginKey(relay.origin),
+                         [&client](const RelayEnvelope& record) { return client->Send(record); });
   if (result) {
     health_.NoteOk(relay.origin);
     return Try::Sent;
@@ -405,7 +408,9 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
       const auto relay = std::find_if(relays.begin(), relays.end(),
                                       [&key](const AmpRelay& r) { return NodeRelayKey(r.relay_id) == key; });
       const std::shared_ptr<IRelayClient> client = relay == relays.end() ? nullptr : factory(*relay);
-      auto sent = client ? client->Send(copy) : Roe<void>(Error("not reachable over Amp now"));
+      auto sent =
+          client ? SendWithAhead(copy, key, [&client](const RelayEnvelope& record) { return client->Send(record); })
+                 : Roe<void>(Error("not reachable over Amp now"));
       if (sent) {
         health->NoteOk(key);
         if (on_accepted) {
