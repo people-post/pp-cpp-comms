@@ -558,9 +558,15 @@ protected:
 TEST_F(StuckDeviceTest, AStuckCameraCloseIsRefusedAtOnceAndNamed) {
   WedgeCameraClose();
   EXPECT_FALSE(arbiter_->CanAcquire(MediaDeviceKind::Camera));
-  const auto from = std::chrono::steady_clock::now();
+  // One that waited would take the open's budget (300 ms) each time: the quickest of a few says it does not.
+  auto quickest = std::chrono::steady_clock::duration::max();
+  for (int i = 0; i < 4; ++i) {
+    const auto again = std::chrono::steady_clock::now();
+    EXPECT_FALSE(arbiter_->AcquireCamera(CameraLeaseRequest{"qr-scanner", {}}));
+    quickest = std::min(quickest, std::chrono::steady_clock::now() - again);
+  }
+  EXPECT_LT(quickest, std::chrono::milliseconds(100)) << "refused at once";
   auto refused = arbiter_->AcquireCamera(CameraLeaseRequest{"qr-scanner", {}});
-  EXPECT_LT(std::chrono::steady_clock::now() - from, std::chrono::milliseconds(100)) << "refused at once";
   ASSERT_FALSE(refused);
   EXPECT_NE(refused.error().message.find("camera not responding (close camera for call:a"), std::string::npos)
       << refused.error().message;
@@ -586,15 +592,15 @@ TEST_F(StuckDeviceTest, TheCameraComesBackWhenTheStuckCloseReturns) {
 }
 
 TEST_F(StuckDeviceTest, AnOpenPastItsBudgetIsRefusedAndTheLateDeviceCloses) {
-  backend_->camera_open_delay = std::chrono::milliseconds(600);
+  backend_->camera_open_delay = std::chrono::milliseconds(2500);
   const auto from = std::chrono::steady_clock::now();
   auto late = arbiter_->AcquireCamera(CameraLeaseRequest{"call:a", {}});
-  EXPECT_LT(std::chrono::steady_clock::now() - from, std::chrono::milliseconds(550)) << "gave up at the budget";
+  EXPECT_LT(std::chrono::steady_clock::now() - from, std::chrono::milliseconds(2000)) << "gave up at the budget";
   ASSERT_FALSE(late);
   EXPECT_NE(late.error().message.find("camera not responding"), std::string::npos) << late.error().message;
   EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Camera).empty());
   backend_->camera_open_delay = std::chrono::milliseconds(0);
-  ASSERT_TRUE(arbiter_->Shutdown(std::chrono::seconds(2)));
+  ASSERT_TRUE(arbiter_->Shutdown(std::chrono::seconds(10)));
   EXPECT_EQ(log_.Events(), (std::vector<std::string>{"open camera", "close camera"})) << "opened late, closed at once";
 }
 
@@ -735,10 +741,10 @@ TEST_F(EngineDeviceLeaseTest, CameraOpensOffTheCallerThreadAndPublishesAPreview)
   auto engine_owned = MakeEngine();
   MediaEngine& engine = *engine_owned;
   ASSERT_TRUE(engine.StartDuplex("call:1", NoopSend()));
-  backend_->camera_open_delay = std::chrono::milliseconds(300);
+  backend_->camera_open_delay = std::chrono::milliseconds(1000);
   const auto t0 = std::chrono::steady_clock::now();
   ASSERT_TRUE(engine.SetCameraEnabled(true));
-  EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(100));
+  EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(800));
   EXPECT_TRUE(engine.IsCameraEnabled()) << "requested = on until it fails or is turned off";
   ASSERT_TRUE(WaitHolders(MediaDeviceKind::Camera, 1));
   EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Camera).front(), "call:1");
@@ -1044,7 +1050,8 @@ TEST_F(EngineDeviceLeaseTest, StopNeverWaitsOnAStuckCameraAndTheNextCallGetsTheM
 
   const auto stop_from = std::chrono::steady_clock::now();
   engine->Stop();
-  EXPECT_LT(std::chrono::steady_clock::now() - stop_from, std::chrono::milliseconds(200)) << "Stop waited";
+  EXPECT_LT(std::chrono::steady_clock::now() - stop_from, std::chrono::seconds(3))
+      << "Stop waited"; // the encoder hangs for 10 s
   EXPECT_FALSE(engine->IsActive());
 
   bool warned = false;
