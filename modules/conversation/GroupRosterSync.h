@@ -10,6 +10,7 @@
 #include "conversation/GroupRosterSyncCodec.h"
 #include "common/Error.h"
 
+#include <array>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -29,9 +30,6 @@ namespace group_roster_sync {
 std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata);
 
 // ---- The changes on top of the statement ----
-
-/** At most this many unfolded changes per group: past it a new one is refused until the owner folds. */
-inline constexpr size_t kMaxHeldChanges = 512;
 
 /** The changes a group holds, parsed (one that no longer parses is skipped; ApplyView drops it). */
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id);
@@ -69,19 +67,44 @@ enum class ChangeHeld {
   NoCard,
   /** Forged, damaged, for a group we do not hold (or one that ended), or the group holds too many: not kept. */
   Refused,
+  /** By someone the group does not know (GroupRosterView::known): not kept. It comes again once their add is here. */
+  UnknownSigner,
+};
+
+/** Whether `account` is a member of the group's statement or on its roster; with no statement held, everyone is. */
+bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account);
+
+/**
+ * Whether `change` takes someone out who is in the group now: their own leave, or a removal by someone who may remove
+ * them, proved, from a device on its signer's card, that undoes every add held of them (R1, R2), and not settled yet.
+ */
+bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
+                     int64_t now_ms);
+
+/** How changes are held (HoldChanges). */
+struct Holding {
+  /** Their lines are already written (our own), or are to have none. */
+  bool line_shown = false;
+  /** They came whole from a member's device, whoever signed them: a reply, a join bundle (GroupChangePlaces). */
+  bool handed_on = false;
 };
 
 /**
- * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy
- * already held under its id is replaced only by one that carries the signer's card (it proves more).
+ * Keep those of `changes` that prove themselves, or whose signer's card is not here yet, and that there is a place for
+ * (GroupChangePlaces, over all of them at once); how each was taken, by id. A copy already held under its id is
+ * replaced only by one that carries the signer's card (it proves more).
  */
+Roe<std::map<std::string, ChangeHeld>> HoldChanges(IGroupRosterStore& roster, const std::string& group_id,
+                                                   const std::vector<GroupChange>& changes,
+                                                   const GroupCardLookup& cards, int64_t now_ms, const Holding& how);
+/** One of them. */
 Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
                            int64_t now_ms, bool line_shown = false);
 
 /**
- * Changes that ride one message (a member check reply, a join bundle), each signer's card at most once: every change
+ * Changes of one group that ride one message (a member check reply, a join bundle), each signer's card at most once: every change
  * of a signer is held with the card one of them carried, so it still proves itself once that one is folded and
- * dropped. Each is held as HoldChange decides (`line_shown` for all of them).
+ * dropped (HoldChanges; `line_shown` for all of them).
  */
 Roe<void> HoldCarried(IGroupRosterStore& roster, const std::vector<GroupChange>& changes, const GroupCardLookup& cards,
                       int64_t now_ms, bool line_shown = false);
@@ -95,7 +118,7 @@ Roe<void> CheckJoin(IGroupRosterStore& roster, const GroupRosterStatement& state
                     const std::vector<GroupChange>& changes, const GroupCardLookup& cards, int64_t now_ms,
                     const std::string& identity);
 
-/** A change received: HoldChange, then ApplyView when it was kept. */
+/** A change received: HoldChange, then ApplyView when it was kept, which drops one by someone the group does not know. */
 struct ChangeReceived {
   ChangeHeld held = ChangeHeld::Refused;
   GroupViewApplied applied;
@@ -273,18 +296,40 @@ GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& t
  */
 bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours);
 
+/** What a catch-up is about: the state held here, and the one a peer's copy or request said. */
+struct CatchUpReason {
+  GroupCopyState ours;
+  GroupCopyState theirs;
+  bool operator==(const CatchUpReason&) const = default;
+};
+
 /**
- * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings.
- * Thread-safe.
+ * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings. An ask for
+ * a reason asked for before changed nothing here: the peer holds what this device does not (or the reply was lost), and
+ * the same reason waits longer each time (kSameReasonGapsMs). Thread-safe.
  */
 class CatchUpLimiter {
 public:
   static constexpr int64_t kCatchUpGapMs = 30'000;
-  bool Allow(const std::string& group_id, int64_t now_ms);
+  static constexpr std::array<int64_t, 3> kSameReasonGapsMs = {kCatchUpGapMs, 5 * 60'000, 60 * 60'000};
+  /** Reasons remembered per group; the one asked for longest ago goes first. */
+  static constexpr size_t kReasons = 16;
+  bool Allow(const std::string& group_id, int64_t now_ms, const std::optional<CatchUpReason>& reason = std::nullopt);
+  /** What an ask would bring may count here now (a card came): the reasons asked for start afresh. */
+  void Forget(const std::string& group_id);
 
 private:
+  struct Asked {
+    CatchUpReason reason;
+    int64_t at = 0;
+    size_t times = 0;
+  };
+  struct Group {
+    std::optional<int64_t> last;
+    std::vector<Asked> asked;
+  };
   std::mutex mutex_;
-  std::map<std::string, int64_t> last_;
+  std::map<std::string, Group> groups_;
 };
 
 /**
