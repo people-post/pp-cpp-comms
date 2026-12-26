@@ -384,6 +384,22 @@ TEST_F(CallUiBackendStackTest, ACopyOfTheInboundSideOutlivesTheStack) {
   AppRuntime::RunUIAndOwnerTasks();
 }
 
+// The microphone's thread sends into the call's path: it is stopped before the path goes, and the next sessions can call.
+TEST_F(CallUiBackendStackTest, ResettingWithACallGoingOnStopsItsEngineFirst) {
+  for (const std::string call_id : {"call:reset-1", "call:reset-2"}) {
+    ASSERT_TRUE(IngestInvite(call_id));
+    ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey(call_id, 1, TestMediaKey()));
+    ui_->Apply(CallLifecycleEvent::InviteSeen, call_id);
+    ui_->Apply(CallLifecycleEvent::AcceptClicked, call_id);
+    DrainUntil([&]() { return stack_->Engine()->IsActive(); });
+    ASSERT_TRUE(stack_->Engine()->IsActive()) << call_id;
+    stack_->ResetSessions();
+    EXPECT_FALSE(stack_->Engine()->IsActive()) << call_id;
+    stack_->BuildSessions(deps_);
+    stack_->BindTestTransport(transport_.get());
+  }
+}
+
 // One asking while the sessions go is answered before the stores it reads do.
 TEST_F(CallUiBackendStackTest, TheSessionsWaitForWhoIsAskingWhetherACallGoesOn) {
   stack_->ResetSessions();

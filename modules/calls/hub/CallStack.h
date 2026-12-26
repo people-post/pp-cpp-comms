@@ -231,6 +231,8 @@ private:
   void RebindMeshMediaOnOwner();
   /** The device goes, and the live side it used is reset (lent) or dropped (its own). */
   void DropDevice();
+  /** The threads that call into the calls' paths are done when it returns. Before the paths go. */
+  void StopEngineOnOwner();
   void ResetSessionsOnOwner();
   void AbortCallMediaForShutdownOnOwner();
   void RegisterCallPeerListenMultiaddrsOnOwner(const std::string& identity, const std::vector<std::string>& multiaddrs);

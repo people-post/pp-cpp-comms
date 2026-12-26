@@ -723,9 +723,17 @@ void CallStack::DropDevice() {
   }
 }
 
+void CallStack::StopEngineOnOwner() {
+  // Capture / receive threads call into a call's paths (send callback): stop them before these go.
+  if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
+    call_media_engine_->Stop();
+  }
+}
+
 void CallStack::ResetSessionsOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   UnbindCallControlInbound();
+  StopEngineOnOwner(); // a call may still go on
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
@@ -757,10 +765,7 @@ void CallStack::ReleaseOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   mobility_wake_.Disarm();
   DetachMeshMedia();
-  // Capture / receive threads call into the bridge (send callback): stop them before it goes.
-  if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
-    call_media_engine_->Stop();
-  }
+  StopEngineOnOwner();
   if (call_sessions_) {
     call_device_->DropDirectPath(); // before its transport goes
   }
