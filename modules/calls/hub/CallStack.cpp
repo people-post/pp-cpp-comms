@@ -724,7 +724,9 @@ void CallStack::DropDevice() {
 }
 
 void CallStack::StopEngineOnOwner() {
-  // Capture / receive threads call into a call's paths (send callback): stop them before these go.
+  // Capture / receive threads call into a call's paths (send callback): stop them before these go. The stop waits for a send
+  // under way, which never waits itself: a pair's leg, a relay's lane and the relay on this device each post the frame to the
+  // mesh's lane or refuse it. So nothing needs detaching first.
   if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
     call_media_engine_->Stop();
   }

@@ -231,7 +231,7 @@ private:
   void RebindMeshMediaOnOwner();
   /** The device goes, and the live side it used is reset (lent) or dropped (its own). */
   void DropDevice();
-  /** The threads that call into the calls' paths are done when it returns. Before the paths go. */
+  /** When it returns, no thread of the engine calls into the calls' paths any more. Before the paths go. */
   void StopEngineOnOwner();
   void ResetSessionsOnOwner();
   void AbortCallMediaForShutdownOnOwner();
