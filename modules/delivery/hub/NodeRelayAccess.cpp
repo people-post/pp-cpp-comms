@@ -70,6 +70,8 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
   ports_ = std::move(ports);
   store_ = std::make_unique<OurNodeRelaysStore>(data_dir);
   store_->Load();
+  offer_marks_ = std::make_unique<RelayOfferMarks>(data_dir);
+  offer_marks_->Load();
   NodeRelaysWorkflow::Ports workflow;
   workflow.main_device = ports_.main_device;
   workflow.account_id = ports_.account_id;
@@ -174,7 +176,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     }
   };
   payments.revoked = [this](const RelayId& relay_id) { MembershipRevoked(relay_id); };
-  payments_ = std::make_unique<NodeRelayPayments>(*store_, std::move(payments));
+  payments_ = std::make_unique<NodeRelayPayments>(*store_, *offer_marks_, std::move(payments));
 }
 
 void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
@@ -680,6 +682,12 @@ std::vector<AmpRelay> NodeRelayAccess::CardEntries() const {
 
 DeliveryMode NodeRelayAccess::Delivery() const {
   return store_ ? store_->List().delivery : DeliveryMode::First;
+}
+
+std::string NodeRelayAccess::OwnerAt(const std::string& key) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const OurNodeRelay* relay = list.FindKey(key);
+  return relay ? relay->owner : std::string();
 }
 
 std::vector<RelayId> NodeRelayAccess::OwnedBy(const std::string& account_id) const {

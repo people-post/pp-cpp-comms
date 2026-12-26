@@ -3,6 +3,7 @@
 #include "delivery/OurNodeRelays.h"
 
 #include "core/net/RelayAudience.h"
+#include "core/net/RelayOfferMarks.h"
 #include "core/net/RelayPayment.h"
 #include "core/net/RelayTransport.h"
 #include "core/net/certificate/NodeRelayRecords.h"
@@ -33,8 +34,13 @@ struct NodeRelayPayment {
   RelayPayQuoteOutcome outcome = RelayPayQuoteOutcome::kAnswered;
   /** As the relay answered, `seen` and `admitted_until` included ("payment seen, you're in" before the credit). */
   RelayPayQuote quote;
-  /** The owner's offer to friends it was checked against; none: the relay has none (free). */
+  /** The owner's offer to friends it was checked against; none, and not `offer_not_current`: the relay has none (free). */
   std::optional<RelayOffer> offer;
+  /**
+   * The relay serves an offer to friends older than one this device saw (RelayOfferMarks), so not its owner's present
+   * terms: `offer` is none, but the relay is not free. Nothing matches, and nothing is offered for payment.
+   */
+  bool offer_not_current = false;
   /**
    * The quote matches `offer` (RelayPayQuoteMatchesOffer). A quote is always a matching one; the status may be a quote
    * made under an earlier offer, shown but not offered for payment. False when there is no quote.
@@ -84,16 +90,19 @@ public:
     std::function<int64_t()> now_ms;
   };
 
-  NodeRelayPayments(OurNodeRelaysStore& store, Ports ports);
+  /** `marks`: the newest offer seen of each relay; with `store`, it outlives this. */
+  NodeRelayPayments(OurNodeRelaysStore& store, RelayOfferMarks& marks, Ports ports);
 
   /**
    * The relay's `offers` answer as a whole (pp-specs contracts/relay/NODE_RELAY_RECORDS.md § What the relay says of
    * itself): the offers it serves, each checked under its owner's key (one that fails is left out), and the relay's own
    * word beside them: the ledger networks it can read, the limits it enforces (the store's with it, when on), and the
-   * provider's end notice when one checks. A relay from before those keys answers with the offers alone.
+   * provider's end notice when one checks. A relay from before those keys answers with the offers alone. An offer older
+   * than one this device saw is not among the offers: `older_than_seen` names whom it was for. That is neither free nor
+   * a price to pay.
    */
   Roe<RelayOffersAnswer> OffersAnswer(const RelayId& relay_id);
-  /** OffersAnswer's offers alone. Deprecated: use OffersAnswer. */
+  /** OffersAnswer's offers alone; kOfferNotCurrent when one is older than one seen. Deprecated: use OffersAnswer. */
   Roe<std::vector<RelayOffer>> Offers(const RelayId& relay_id);
   /**
    * Our relay's new offer: `terms` (who, limits, price per period) as ours for `relay_id`, issued now, with `pay_to`
@@ -119,7 +128,8 @@ public:
   Roe<RelayEndSetOutcome> SetEnd(const RelayId& relay_id, int64_t ends_at_ms);
   /**
    * A quote for `periods` (1 to kMaxRelayPayPeriods) of the relay's offer to friends. A quote that does not match the
-   * offer is asked for again once, after the offer is read again; one that still does not match is an error.
+   * offer is asked for again once, after the offer is read again; one that still does not match is an error. None is
+   * asked for when the offer served is older than one seen (kOfferNotCurrent).
    */
   Roe<NodeRelayPayment> Quote(const RelayId& relay_id, uint64_t periods);
   /** The account's newest quote there, or none: shown as it is, offered for payment only when it matches the offer. */
@@ -127,6 +137,8 @@ public:
 
   /** A quote that differs from the owner's offer: not shown, not paid. */
   static constexpr char kQuoteMismatch[] = "relay_quote_mismatch";
+  /** The relay serves an older offer than one this device saw: not its owner's present terms, and nothing to pay. */
+  static constexpr char kOfferNotCurrent[] = "relay_offer_not_current";
 
 private:
   struct Relay {
@@ -137,16 +149,22 @@ private:
   Roe<NodeRelayReach> Reach(const RelayId& relay_id) const;
   Roe<RelayOffersAnswer> ReadOffers(const RelayId& relay_id, const NodeRelayReach& reach,
                                     const std::string& owner) const;
-  Roe<std::optional<RelayOffer>> FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
-                                              const std::string& owner) const;
+  /** The owner's offer to friends, as served. */
+  struct ForFriends {
+    /** None, and not `not_current`: the relay is free. */
+    std::optional<RelayOffer> offer;
+    /** The one served is older than one seen. */
+    bool not_current = false;
+  };
+  Roe<ForFriends> FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach, const std::string& owner) const;
   Roe<RelayPayQuoteResult> Ask(const NodeRelayReach& reach, uint64_t periods,
                                const std::optional<Object>& invite) const;
   /** The checked answer, its request; `paid` or `revoked` when it says so. */
-  NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
-                           const std::optional<RelayOffer>& offer) const;
+  NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer, const ForFriends& friends) const;
   int64_t Now() const;
 
   OurNodeRelaysStore& store_;
+  RelayOfferMarks& marks_;
   Ports ports_;
 };
 

@@ -2,12 +2,18 @@
 // dereferencing null; what it asks of the account's registrations goes to the one its owner hands it (or none).
 #include "delivery/hub/RelayAccess.h"
 
+#include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/net/testing/TestRelayCertificates.h"
 
 #include <gtest/gtest.h>
 
+#include "common/Utilities.h"
+
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <vector>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -102,6 +108,66 @@ TEST(OurRelaysTest, TheAppsRelayGivesItsStoreOnceItProvesItsId) {
     relays.CloseWorkflows();
     relays.CloseClients();
     EXPECT_TRUE(relays.StoreRelays().empty());
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// Which provider's registrar a relay of ours is: an https relay's when its certificate and its owner's card name each
+// other, a node relay's the owner it was added under. Neither half alone, and no relay's own word.
+TEST(OurRelaysTest, ARelaysProviderIsKnownWhenBothSidesNameEachOther) {
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_relay_access_provider_" + pp::util::GenerateUuid());
+  std::filesystem::create_directories(dir);
+  {
+    const test::ReceiptWorld world;
+    const std::string origin = "https://relay.example/api/relay";
+    const RelayId node_id = test::TestRelay(0x24).Id();
+    {
+      OurNodeRelaysStore nodes(dir.string());
+      nodes.Load();
+      OurNodeRelaysList list;
+      list.relays.push_back(OurNodeRelay{.relay_id = node_id, .peer_id = "QmNode", .owner = world.other.account_id});
+      ASSERT_TRUE(nodes.Replace(list));
+    }
+    RelayAccess relays;
+    RelayAccess::Settings settings;
+    settings.relay.base_url = origin;
+    settings.relay.relay_id = world.relay_id.ToString();
+    relays.Open(settings, dir.string(), {});
+    relays.ApplyClients(settings);
+    std::optional<AccountCard> card = world.ProviderCard();
+    const auto card_of = [&card, &world](const std::string& account) {
+      return account == world.provider.account_id ? card : std::nullopt;
+    };
+    EXPECT_EQ(relays.ProviderOf(origin, card_of), "") << "no certificate held yet";
+    const auto offer = [&](const uint64_t sequence, const pp::ExtArea& ext) {
+      RelayCertificateBody body{.founding = world.operators,
+                                .changes = {},
+                                .sequence = sequence,
+                                .issued_at = test::kReceiptNowMs - test::kReceiptDayMs,
+                                .origins = {origin},
+                                .transport_key = world.relay_transport.Typed(),
+                                .signing_key = world.relay_signing.Typed(),
+                                .ext = ext};
+      const auto blob = SignRelayCertificate(
+          body, {OperatorSigner{.signer_index = 0, .secret_key = world.relay_operator.signing.secret_key}});
+      ASSERT_TRUE(relays.Pins()->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
+    };
+    ASSERT_TRUE(relays.Pins()->Expect(origin, world.relay_id));
+    offer(1, {});
+    EXPECT_EQ(relays.ProviderOf(origin, card_of), "") << "its certificate names no owner";
+    offer(2, WithRelayOwner({}, world.provider.account_id).value());
+    EXPECT_EQ(relays.ProviderOf(origin, card_of), world.provider.account_id);
+    EXPECT_EQ(relays.ProviderOf(origin, {}), "");
+    card = world.ProviderCard(/*lists_relay=*/false);
+    EXPECT_EQ(relays.ProviderOf(origin, card_of), "") << "the owner it names does not name it";
+    card.reset();
+    EXPECT_EQ(relays.ProviderOf(origin, card_of), "") << "no card of theirs here";
+    EXPECT_EQ(relays.ProviderOf("https://other.example/api/relay", card_of), "") << "not ours";
+
+    EXPECT_EQ(relays.ProviderOf(NodeRelayKey(node_id), card_of), world.other.account_id);
+    EXPECT_EQ(relays.ProviderOf(NodeRelayKey(world.relay_id), card_of), "") << "not a node relay of ours";
+    relays.CloseWorkflows();
+    relays.CloseClients();
   }
   std::filesystem::remove_all(dir);
 }

@@ -19,12 +19,14 @@ lifecycle). Its workflows: contact refresh (`ContactRefreshWorkflow`), card exch
 profiles from the directory (`ContactProfileRefresh`); the directory search (`PeopleSearch`, over the
 `PeopleSearchSources` port `KnownPeople` fills), and the account-card locator — the QR code and invite link
 (`ContactLocator`).
-The account's registrations with providers (`ProviderRegistrations`: one per provider, shared by its services; the
-provider's signed receipt is not built yet, so the relay is the registrar): the preferred relay's registration
+The account's registrations with providers (`ProviderRegistrations`: one per provider, shared by its services; where a
+provider answers no signed receipt yet, the relay is the registrar): the preferred relay's registration
 (register, renew on a preferred change, the self-heal of one lost with its backoff) and our account on our other relays
 (`RelayRegistrationsWorkflow`). Delivery's `RelayAccess`, relays only, asks it through `AccountRegistrations` (our
 registered Account ID, whether a relay of ours holds our registration, a relay saying it does not, a relay leaving or
-staying).
+staying). A receipt a registration answers is kept only when it names the provider whose registrar that relay is
+(`RelayAccess::ProviderOf`): a node relay's owner, as it was added; for an https relay, the owner its certificate names
+when that owner's kept card lists the relay as theirs. With no such owner known, none is kept.
 A capability of its own, below messaging.
 
 **Paths** (`modules/account/`, included as `"account/…"`, namespace `pp::account`; cpp-source-layout CS006): [`account/`](../) — the account-card locator; [`hub/`](../hub/) — the account and contact workflows, OwnAccount, KnownPeople and ProviderRegistrations.

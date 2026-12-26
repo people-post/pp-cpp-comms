@@ -455,6 +455,16 @@ ProviderRegistrations::Ports ConversationsHub::ProviderRegistrationsPorts() {
   };
   ports.card = [this]() { return own_account_.RegistrationCard(); }; // our card is the account's own to issue
   ports.binding_stored = [this]() { own_account_.PublishAccountLockerSoon(); };
+  ports.kept_card = [this](const std::string& account) -> std::optional<AccountCard> {
+    if (const auto identity = identity_ ? identity_->Get() : Roe<LocalIdentity>(Error("no identity"));
+        identity && identity->account_id == account) {
+      const auto own = own_account_.RegistrationCard().account_card;
+      const auto card = own ? AccountCardFromJson(*own) : Roe<AccountCard>(Error("no card of ours yet"));
+      return card ? std::optional<AccountCard>(*card) : std::nullopt;
+    }
+    const auto kept = account_keys_ ? account_keys_->Kept(account) : Roe<std::optional<PeerCardRecord>>(std::nullopt);
+    return kept && *kept ? (*kept)->newest_card : std::nullopt;
+  };
   // A provider revoked this account (PROVIDER_RECEIPT.md § Revoke): its relays we use go, as an ended invite's do.
   ports.provider_revoked = [this](const std::string& provider) {
     AppRuntime::PostWorkerNormal([this, provider]() {
