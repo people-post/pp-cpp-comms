@@ -77,11 +77,6 @@ CallMembership CallMembershipOf(const bool group_call, const std::string& brough
   return standing ? CallMembership::Unverified : CallMembership::Member;
 }
 
-bool ShowsAsGuest(const bool group_call, const std::string& brought_by,
-                  const std::optional<CallGroupStanding>& standing) {
-  return CallMembershipOf(group_call, brought_by, standing) == CallMembership::Guest;
-}
-
 bool OffersGroupInvite(const bool group_call, const std::optional<CallGroupStanding>& self,
                        const std::optional<CallGroupStanding>& guest) {
   return group_call && self && self->member && self->may_invite_to_group && guest && !guest->member;

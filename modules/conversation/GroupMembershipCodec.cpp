@@ -803,10 +803,6 @@ std::optional<GroupMembershipControlType> GroupMembershipCodec::ControlTypeFromM
   return GroupMembershipControlTypeFromWire(*control_type);
 }
 
-bool GroupMembershipCodec::IsHiddenInDirectThread(const ThreadMessage& message) {
-  return HiddenInDirectThread(message);
-}
-
 bool GroupMembershipCodec::IsNewsInDirectThread(const GroupMembershipControlType type) {
   const MessageKind* kind = FindMessageKind(GroupMembershipControlTypeToWire(type));
   return kind != nullptr && kind->category == MessageCategory::Fact && kind->line == MessageLine::News;

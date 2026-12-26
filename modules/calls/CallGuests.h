@@ -137,9 +137,6 @@ bool MayRemoveFromCall(bool group_call, const std::optional<CallGroupStanding>& 
 CallMembership CallMembershipOf(bool group_call, const std::string& brought_by,
                                 const std::optional<CallGroupStanding>& standing);
 
-/** Deprecated: CallMembershipOf(...) == CallMembership::Guest. */
-bool ShowsAsGuest(bool group_call, const std::string& brought_by, const std::optional<CallGroupStanding>& standing);
-
 /**
  * V062 4: "Add {name} to the group" on a guest: this device's account may invite to the group, and the guest is not in
  * it yet.

@@ -242,7 +242,7 @@ TEST(LiveSessionTest, TheViewSaysWhatThisDeviceHearsOfEachParticipant) {
   const LiveSessionView view = session.View();
   ASSERT_EQ(view.participants.size(), 1u);
   EXPECT_EQ(view.participants[0].hearing, LiveHearing::Heard);
-  EXPECT_FALSE(view.participants[0].quiet);
+  EXPECT_EQ(view.participants[0].hearing, LiveHearing::Heard);
   EXPECT_STREQ(LiveHearingName(LiveHearing::CantHear), "cant_hear");
 }
 

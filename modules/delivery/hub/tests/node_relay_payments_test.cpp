@@ -240,24 +240,24 @@ TEST_F(NodeRelayPaymentsTest, AFriendsOffersAreReadUnderItsOwnersKey) {
   const Key stranger = Key::Of(0x33);
   const RelayOffer offer = OwnersOffer(); // a signature differs each time one is made: this one
   node_->offers = {offer};
-  auto offers = payments.Offers(relay_id_);
+  auto offers = payments.OffersAnswer(relay_id_);
   ASSERT_TRUE(offers) << offers.error().message;
-  ASSERT_EQ(offers->size(), 1u);
-  EXPECT_EQ(offers->at(0), offer);
+  ASSERT_EQ(offers->offers.size(), 1u);
+  EXPECT_EQ(offers->offers.at(0), offer);
 
   node_->offers = {OwnersOffer(kPrice, &stranger)};
-  offers = payments.Offers(relay_id_);
+  offers = payments.OffersAnswer(relay_id_);
   ASSERT_TRUE(offers);
-  EXPECT_TRUE(offers->empty()) << "not signed by its owner: no offer";
+  EXPECT_TRUE(offers->offers.empty()) << "not signed by its owner: no offer";
 
   owner_known_ = false;
-  EXPECT_FALSE(payments.Offers(relay_id_)) << "its owner's key not known: nothing to check them with";
+  EXPECT_FALSE(payments.OffersAnswer(relay_id_)) << "its owner's key not known: nothing to check them with";
   reached_ = false;
   owner_known_ = true;
-  const auto unreached = payments.Offers(relay_id_);
+  const auto unreached = payments.OffersAnswer(relay_id_);
   ASSERT_FALSE(unreached);
   EXPECT_EQ(static_cast<Err::Network>(unreached.error().code), Err::Network::Unreachable);
-  EXPECT_FALSE(payments.Offers(IdOf(0x22))) << "not ours, no invite to it";
+  EXPECT_FALSE(payments.OffersAnswer(IdOf(0x22))) << "not ours, no invite to it";
 }
 
 // The relay's own word beside its offers comes through whole: the ledger networks it reads and the limits it enforces,
@@ -285,7 +285,6 @@ TEST_F(NodeRelayPaymentsTest, TheOffersAnswerCarriesTheRelaysOwnWord) {
   EXPECT_EQ(answer->payment_networks, std::vector<std::string>{"pp-devnet"});
   ASSERT_TRUE(answer->limits);
   EXPECT_EQ(*answer->limits, limits);
-  EXPECT_EQ(payments.Offers(relay_id_).value(), std::vector<RelayOffer>{offer}) << "the offers alone, as before";
 
   const Key stranger = Key::Of(0x33);
   node_->offers = {OwnersOffer(kPrice, &stranger)};
@@ -312,8 +311,6 @@ TEST_F(NodeRelayPaymentsTest, ARefusalForLimitsCarriesTheRelaysLimits) {
   EXPECT_EQ(refused->outcome, RelayOfferSetOutcome::kRefused);
   ASSERT_TRUE(refused->limits);
   EXPECT_EQ(*refused->limits, limits);
-  EXPECT_EQ(payments.SetOffer(relay_id_, terms, std::nullopt).value(), RelayOfferSetOutcome::kRefused)
-      << "the outcome alone, as before";
 
   node_->refusal_limits.reset();
   refused = payments.SetOfferResult(relay_id_, terms, std::nullopt);
@@ -334,9 +331,9 @@ TEST_F(NodeRelayPaymentsTest, OurOfferIsSignedForOurRelayAndSentWithWhereItIsPai
   RelayOffer terms{.retention_days = 7, .max_records = 1000, .max_bytes = 16777216, .price_minor = kPrice};
   terms.provider = "account:someone-else"; // replaced: the offer is ours
   terms.issued_at = 1;
-  auto taken = payments.SetOffer(relay_id_, terms, kPayTo);
+  auto taken = payments.SetOfferResult(relay_id_, terms, kPayTo);
   ASSERT_TRUE(taken) << taken.error().message;
-  EXPECT_EQ(*taken, RelayOfferSetOutcome::kTaken);
+  EXPECT_EQ(taken->outcome, RelayOfferSetOutcome::kTaken);
   ASSERT_EQ(node_->Count("offer-set"), 1u);
   RelayOffer sent;
   ASSERT_TRUE(ReadSignedRelayOffer(node_->sent.back().body, me_.typed_b64, &sent).accepted()) << "signed by us";
@@ -349,19 +346,19 @@ TEST_F(NodeRelayPaymentsTest, OurOfferIsSignedForOurRelayAndSentWithWhereItIsPai
 
   node_->refusal = "payment_unavailable";
   node_->refusal_status = 503;
-  EXPECT_EQ(payments.SetOffer(relay_id_, terms, kPayTo).value(), RelayOfferSetOutcome::kPaymentUnavailable)
+  EXPECT_EQ(payments.SetOfferResult(relay_id_, terms, kPayTo)->outcome, RelayOfferSetOutcome::kPaymentUnavailable)
       << "a network the relay cannot read: how a wrong network id is caught";
   node_->refusal = "invalid_request";
   node_->refusal_status = 400;
-  EXPECT_EQ(payments.SetOffer(relay_id_, terms, kPayTo).value(), RelayOfferSetOutcome::kRefused);
+  EXPECT_EQ(payments.SetOfferResult(relay_id_, terms, kPayTo)->outcome, RelayOfferSetOutcome::kRefused);
 
   node_->refusal.clear();
   const size_t sent_before = node_->sent.size();
-  EXPECT_FALSE(payments.SetOffer(relay_id_, terms, std::nullopt)) << "a price with nowhere to pay it";
+  EXPECT_FALSE(payments.SetOfferResult(relay_id_, terms, std::nullopt)) << "a price with nowhere to pay it";
   EXPECT_EQ(node_->sent.size(), sent_before) << "nothing sent";
   RelayOffer free_terms = terms;
   free_terms.price_minor = 0;
-  EXPECT_TRUE(payments.SetOffer(relay_id_, free_terms, std::nullopt)) << "free: nothing to pay";
+  EXPECT_TRUE(payments.SetOfferResult(relay_id_, free_terms, std::nullopt)) << "free: nothing to pay";
 }
 
 // Our relay's end notice (SetNodeRelayEnd on the facade passes through here to RelayPaymentClient::SetEnd): signed by
@@ -404,7 +401,7 @@ TEST_F(NodeRelayPaymentsTest, OurRelaysEndNoticeIsSignedAndSentAndItsRefusalOrFa
 TEST_F(NodeRelayPaymentsTest, OnlyItsOwnerSetsAnOffer) {
   List(false);
   NodeRelayPayments payments(store_, marks_, Ports());
-  EXPECT_FALSE(payments.SetOffer(relay_id_, RelayOffer{}, kPayTo));
+  EXPECT_FALSE(payments.SetOfferResult(relay_id_, RelayOffer{}, kPayTo));
   EXPECT_TRUE(node_->sent.empty());
 }
 
@@ -579,9 +576,9 @@ TEST_F(NodeRelayPaymentsTest, ARelayWeAreInvitedToIsPricedBeforeItIsAdded) {
                                  .periods = 1,
                                  .reference = Reference(),
                                  .expires_at = kNow + 1000}};
-  auto offers = payments.Offers(relay_id_);
+  auto offers = payments.OffersAnswer(relay_id_);
   ASSERT_TRUE(offers) << offers.error().message;
-  EXPECT_EQ(offers->size(), 1u) << "its owner is the invite's provider";
+  EXPECT_EQ(offers->offers.size(), 1u) << "its owner is the invite's provider";
   ASSERT_TRUE(payments.Status(relay_id_));
   EXPECT_TRUE(paid_.empty()) << "not added: no registration of ours there to make due";
 }
@@ -605,9 +602,6 @@ TEST_F(NodeRelayPaymentsTest, AnOfferOlderThanOneSeenIsNotCurrentAndNeverPaid) {
   ASSERT_TRUE(answer);
   EXPECT_TRUE(answer->offers.empty());
   EXPECT_EQ(answer->older_than_seen, std::vector<RelayOfferWho>{RelayOfferWho::Friends}) << "told apart from no offer";
-  const auto offers = payments.Offers(relay_id_);
-  ASSERT_FALSE(offers) << "a list without it would read as free";
-  EXPECT_EQ(offers.error().message, NodeRelayPayments::kOfferNotCurrent);
 
   node_->sent.clear();
   node_->quotes = {Pending(3)}; // it would match the earlier offer
@@ -653,10 +647,10 @@ TEST_F(NodeRelayPaymentsTest, OurOfferTakenMakesTheOneBeforeItNotCurrent) {
   node_->offers = {SignRelayOffer(before, me_.Signer()).value()};
   node_->refusal = "invalid_request";
   node_->refusal_status = 400;
-  ASSERT_EQ(payments.SetOffer(relay_id_, terms, std::nullopt).value(), RelayOfferSetOutcome::kRefused);
+  ASSERT_EQ(payments.SetOfferResult(relay_id_, terms, std::nullopt)->outcome, RelayOfferSetOutcome::kRefused);
   node_->refusal.clear();
   EXPECT_EQ(payments.OffersAnswer(relay_id_)->offers.size(), 1u) << "refused: the one before stands";
-  ASSERT_EQ(payments.SetOffer(relay_id_, terms, std::nullopt).value(), RelayOfferSetOutcome::kTaken);
+  ASSERT_EQ(payments.SetOfferResult(relay_id_, terms, std::nullopt)->outcome, RelayOfferSetOutcome::kTaken);
   EXPECT_EQ(payments.OffersAnswer(relay_id_)->older_than_seen.size(), 1u);
 }
 

@@ -3790,18 +3790,6 @@ Roe<RelayOfferSetResult> ConversationsHub::SetNodeRelayOfferResult(const RelayId
                   : Roe<RelayOfferSetResult>(Error(NodeRelaysWorkflow::kClosed));
 }
 
-Roe<std::vector<RelayOffer>> ConversationsHub::NodeRelayOffers(const RelayId& relay_id) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->Offers(relay_id) : Roe<std::vector<RelayOffer>>(Error(NodeRelaysWorkflow::kClosed));
-}
-
-Roe<RelayOfferSetOutcome> ConversationsHub::SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
-                                                              const std::optional<RelayPayTo>& pay_to) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->SetOffer(relay_id, terms, pay_to)
-                  : Roe<RelayOfferSetOutcome>(Error(NodeRelaysWorkflow::kClosed));
-}
-
 Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
   NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
   auto quote =

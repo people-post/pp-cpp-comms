@@ -34,7 +34,7 @@ class InMemoryConversationStore : public IThreadStore, public IPeerSessionStore,
 public:
   /**
    * Which messages do not move a direct thread (its preview, its place, `listed`): messaging's rule — group
-   * membership events (`GroupMembershipCodec::IsHiddenInDirectThread`) — for tests that care. None by default.
+   * membership events (`HiddenInDirectThread`) — for tests that care. None by default.
    */
   void SetHiddenInDirectThread(std::function<bool(const ThreadMessage&)> hidden) {
     hidden_in_direct_ = std::move(hidden);

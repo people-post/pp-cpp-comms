@@ -2321,7 +2321,7 @@ TEST_F(CallHopPathTest, AGoneParticipantsStreamIsLetGo) {
   std::sort(both.begin(), both.end());
   ASSERT_EQ(engine_streams(), both) << "both publishers heard";
   for (const LiveParticipantView& person : live_sessions_[call_id]->View().participants) {
-    EXPECT_FALSE(person.quiet) << person.id;
+    EXPECT_EQ(person.hearing, LiveHearing::Heard) << person.id;
   }
 
   topo_->OnParticipantGone(call_id, "account:A");
