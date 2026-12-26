@@ -124,7 +124,11 @@ TEST_F(GroupFormerOwnerTest, AHandOverFromBeforeTheGroupCameBackLeadsNowhere) {
   EXPECT_EQ(Now().sync_state, GroupSyncState::Active);
 
   ASSERT_TRUE(Takes(Says(alice, 70, "Alice's last", {Hands(carol, alice, 40)})));
-  ASSERT_TRUE(Takes(Says(bob, 60, "Bob's", {Hands(alice, bob, 55)}))) << "one since then does, whatever she said last";
+  grs::GroupViewApplied applied;
+  const GroupRosterStatement bobs = Says(bob, 60, "Bob's", {Hands(alice, bob, 55)});
+  ASSERT_TRUE(*grs::KeepAndCatchUp(roster, bobs, {}, kNowMs, &applied))
+      << "one since then does, whatever she said last";
+  EXPECT_EQ(applied.new_title, "Bob's") << "the chat's follows";
   Follows(bob, "Bob's", 60);
 }
 

@@ -1751,9 +1751,10 @@ Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& s
   if (!CandidateWins(before, statement)) {
     return false;
   }
-  if (statement.owner_identity != metadata->owner_identity) {
-    // The group is no longer theirs, whatever epoch the owner before said last: the roster follows this statement.
-    metadata->roster_epoch = std::min(metadata->roster_epoch, statement.roster_epoch);
+  if (statement.owner_identity != metadata->owner_identity && statement.roster_epoch < metadata->roster_epoch) {
+    // The group was no longer theirs when the owner before said that epoch: the roster and its title follow this statement.
+    metadata->roster_epoch = statement.roster_epoch;
+    metadata->title_version = std::min(metadata->title_version, statement.title_version);
   }
   metadata->roster_statement_json = ToJsonText(statement);
   metadata->policy.preset = statement.preset; // the owner's latest word, also for a newcomer
