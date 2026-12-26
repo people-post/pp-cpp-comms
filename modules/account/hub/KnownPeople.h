@@ -60,6 +60,8 @@ public:
   struct Ports {
     /** The owner shuts down (any thread): what is queued does nothing. */
     std::function<bool()> stopping;
+    /** The profile is open (the hub initialized; its thread). */
+    std::function<bool()> initialized;
     /** The profile's identity (null: none open): our own card is not another's. Any thread. */
     std::function<IdentityStore*()> identity;
     /** The profile's address book (null: none open). Any thread. */
@@ -138,6 +140,16 @@ public:
   /** What the people search reads (PeopleSearch): the directory when one is configured, our identities. */
   PeopleSearchSources PeopleSearch();
 
+  // --- Contacts added and changed by the person ----------------------------------------
+  /** Block, unblock or trust a contact; "Contact not found" when the address book has none by that id. */
+  Roe<void> SetContactTrust(const std::string& contact_id, TrustLevel level);
+  /**
+   * Adds the person a locator in `text` names (an invite line, a scanned code): the contact, then the account's card
+   * from a listed device or the directory. `done` once, on a worker or I/O thread, or here with why not (no profile
+   * open, no locator in the text).
+   */
+  void AddContactFromLocator(const std::string& text, std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done);
+
   // --- Contacts kept fresh ------------------------------------------------------------
   /**
    * When the contact's last directory answer is older than ContactProfileRefresh::kStaleMs, looks it up on a background
@@ -154,6 +166,11 @@ public:
    * contact or the profile is not open. UI thread.
    */
   bool RefreshContact(const std::string& contact_id, std::function<void(const ContactRefreshResult&)> done);
+  /**
+   * The contact's account card is asked for again when none is kept, `done(kept)` once, on any thread. Nothing is
+   * asked, and `done(false)`, when the contact is gone or no profile is open.
+   */
+  void RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done);
   /** The contact page's relay line: its preferred relay and what it answered at the last refresh. */
   ContactRelayView ContactRelay(const Contact& contact);
   /**
@@ -163,6 +180,11 @@ public:
   void OnDirectoryHitCached(const core::DirectoryHit& hit);
 
   // --- Photos ----------------------------------------------------------------------------
+  /**
+   * Local file of a saved contact's cached photo, empty when none is cached yet (the letter avatar shows). Starts the
+   * fetch when the contact has one that is not cached, like the Contacts list does.
+   */
+  std::string ContactIconPath(const std::string& contact_id);
   std::string ContactIconLocalPath(const Contact& contact);
   /** A photo of someone known by `identity` (a contact's, else the cache entry for the identity); empty when none. */
   std::string IdentityIconLocalPath(const std::string& identity);
@@ -171,7 +193,10 @@ public:
 
 private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }
+  bool Initialized() const { return ports_.initialized && ports_.initialized(); }
   ContactsStore* Contacts() const { return ports_.contacts ? ports_.contacts() : nullptr; }
+  /** The contact the address book keeps under `contact_id`; none when it has none or none is open. */
+  Roe<std::optional<Contact>> ContactById(const std::string& contact_id) const;
   AccountKeyResolver* AccountKeys() const { return ports_.account_keys ? ports_.account_keys() : nullptr; }
   void PeerIconsChanged() const {
     if (ports_.peer_icons_changed) {

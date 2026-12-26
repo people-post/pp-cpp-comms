@@ -175,6 +175,10 @@ TEST_F(OwnAccountTest, BeforeMessagingNothingOfOursIsThere) {
     ASSERT_FALSE(static_cast<bool>(refused));
     EXPECT_EQ(refused.error().message, "Messaging is not ready");
   }
+  EXPECT_FALSE(account_.HasRecoveryPhrase());
+  EXPECT_EQ(account_.RecoveryPhrase(SecretText("1234")).error().message, "Messaging is not ready");
+  EXPECT_EQ(account_.ExportAccountCopy().error().message, "Messaging is not ready");
+  EXPECT_TRUE(static_cast<bool>(account_.LeaveRelaysOnReset())) << "no relay and no push: nothing to leave";
   const OwnCardAnswers answers = account_.AskOurRelaysForOwnCard("acct");
   EXPECT_EQ(answers.answered, 0);
   EXPECT_EQ(answers.unreached, 0);

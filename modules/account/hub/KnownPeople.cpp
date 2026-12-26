@@ -1,6 +1,7 @@
 #include "account/hub/KnownPeople.h"
 
 #include "core/net/AccountKeyResolver.h"
+#include "account/ContactLocator.h"
 #include "account/hub/ContactProfileRefresh.h"
 #include "delivery/hub/RelayAccess.h"
 #include "delivery/BackendClientSet.h"
@@ -235,6 +236,66 @@ void KnownPeople::OnDirectoryHitCached(const core::DirectoryHit& hit) {
 }
 
 // --- Photos -------------------------------------------------------------------------------
+
+Roe<std::optional<Contact>> KnownPeople::ContactById(const std::string& contact_id) const {
+  ContactsStore* const contacts = Contacts();
+  return contacts ? contacts->Get(contact_id) : Roe<std::optional<Contact>>(std::optional<Contact>());
+}
+
+Roe<void> KnownPeople::SetContactTrust(const std::string& contact_id, const TrustLevel level) {
+  auto contact = ContactById(contact_id);
+  if (!contact) {
+    return contact.error();
+  }
+  if (!*contact) {
+    return Error("Contact not found");
+  }
+  Contact updated = **contact;
+  updated.local.trust = level;
+  SyncContactMirrors(updated);
+  if (auto saved = Contacts()->Upsert(updated); !saved) {
+    return saved.error();
+  }
+  return {};
+}
+
+void KnownPeople::AddContactFromLocator(const std::string& text,
+                                        std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done) {
+  if (!Initialized() || !contact_cards_) {
+    done(Error("Messaging not ready"));
+    return;
+  }
+  auto locator = FindContactLocator(text);
+  if (!locator) {
+    done(locator.error());
+    return;
+  }
+  contact_cards_->AddFromLocator(*locator, std::move(done));
+}
+
+void KnownPeople::RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done) {
+  auto contact =
+      Initialized() && contact_cards_ ? ContactById(contact_id) : Roe<std::optional<Contact>>(std::optional<Contact>());
+  if (!contact || !*contact) {
+    done(false);
+    return;
+  }
+  contact_cards_->RefreshIfMissing(**contact, std::move(done));
+}
+
+std::string KnownPeople::ContactIconPath(const std::string& contact_id) {
+  if (contact_id.empty()) {
+    return {};
+  }
+  auto contact = ContactById(contact_id);
+  if (!contact || !*contact) {
+    return {};
+  }
+  if ((*contact)->remote.icon && !(*contact)->remote.icon->url.empty()) {
+    EnsureContactIconCached(**contact);
+  }
+  return ContactIconLocalPath(**contact);
+}
 
 std::string KnownPeople::ContactIconLocalPath(const Contact& contact) {
   const std::string key = ProfileIconCacheKeyForContact(contact);

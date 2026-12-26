@@ -1,6 +1,5 @@
 #include "messaging/hub/ConversationsFacade.h"
 
-#include "core/crypto/ProfileSecretsEngine.h"
 #include "messaging/GroupMentions.h"
 #include "content/AttachmentMetrics.h"
 #include "delivery/types/MessagingLimits.h"
@@ -15,15 +14,11 @@
 #include "core/base/PathUtf8.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "pricing/InitiationOffers.h"
-#include "core/net/RegistrationClient.h"
 #include "account/hub/PeopleSearch.h"
-#include "core/crypto/RecoveryPhrase.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "account/hub/ContactCardExchange.h"
-#include "account/ContactLocator.h"
-#include "delivery/hub/PushDeviceCoordinator.h"
 #include "common/Utilities.h"
 #include "messaging/types/Names.h"
 #include "core/directory/DirectoryWords.h"
@@ -67,61 +62,33 @@ void ConversationsFacade::BindAgentInbound(AgentInboundPorts ports) {
 }
 
 std::string ConversationsFacade::RegistrationBackendUrl() {
-  return hub_.Registration()->BaseUrl();
-}
-
-Roe<bool> ConversationsFacade::MaybeAutoRenewRegistration(const bool auto_renew_registration) {
-  return pp::core::MaybeAutoRenewRegistration(*hub_.Registration(), hub_.Identity(), auto_renew_registration,
-                                              hub_.RegistrationCard(), hub_.PreferredRegistrationHome());
+  return hub_.Registrations().RegistrationBackendUrl();
 }
 
 Roe<std::optional<RegistrationResult>> ConversationsFacade::MaybeAutoRenewRegistrationNetworkOnly(
     const bool auto_renew_registration) {
-  return pp::core::MaybeAutoRenewNetworkOnly(*hub_.Registration(), hub_.Identity(), auto_renew_registration,
-                                             hub_.RegistrationCard());
+  return hub_.Registrations().MaybeAutoRenewRegistrationNetworkOnly(auto_renew_registration);
 }
 
 Roe<LocalIdentity> ConversationsFacade::PersistRegistrationRenewal(const RegistrationResult& result,
                                                                    const std::string& expected_account_id) {
-  return pp::core::PersistRenewal(hub_.Identity(), result, expected_account_id, hub_.PreferredRegistrationHome());
+  return hub_.Registrations().PersistRegistrationRenewal(result, expected_account_id);
 }
 
 Roe<void> ConversationsFacade::SyncPushDevices() {
-  return PushDeviceCoordinator::Register(hub_.Relays());
+  return hub_.Relays().SyncPushDevices();
 }
 
 void ConversationsFacade::SetBackendSwitchPending(const bool pending) {
-  PushDeviceCoordinator::OnBackendSwitchPending(hub_.Relays(), pending);
+  hub_.Relays().SetBackendSwitchPending(pending);
 }
 
 Roe<std::optional<SecretText>> ConversationsFacade::RecoveryPhrase(const SecretText& pin) {
-  if (!hub_.IsInitialized() || hub_.Secrets() == nullptr || !hub_.Secrets()->IsInitialized()) {
-    return Error("Messaging is not ready");
-  }
-  // Holding the unlocked app is not enough: the phrase is the whole account. The PIN must open the vault again.
-  if (auto opened = hub_.Secrets()->VerifyPin(pin.Reveal()); !opened) {
-    return opened.error();
-  }
-  auto seed = hub_.Identity().RecoverySeed();
-  if (!seed) {
-    return seed.error();
-  }
-  if (!*seed) {
-    return std::optional<SecretText>{};
-  }
-  auto phrase = EncodeRecoveryPhrase(**seed);
-  if (!phrase) {
-    return phrase.error();
-  }
-  return std::optional<SecretText>(std::move(*phrase));
+  return hub_.Account().RecoveryPhrase(pin);
 }
 
 bool ConversationsFacade::HasRecoveryPhrase() {
-  if (!hub_.IsInitialized() || hub_.Secrets() == nullptr || !hub_.Secrets()->IsUnlocked()) {
-    return false;
-  }
-  auto seed = hub_.Identity().RecoverySeed();
-  return seed && seed->has_value();
+  return hub_.Account().HasRecoveryPhrase();
 }
 
 Roe<LinkOffer::Shown> ConversationsFacade::BeginLinkOffer() {
@@ -283,11 +250,7 @@ void ConversationsFacade::SetOnOurRelaysChanged(std::function<void()> callback) 
 }
 
 Roe<std::string> ConversationsFacade::ExportAccountCopy() {
-  AccountLockerWorkflow* locker = hub_.AccountLocker();
-  if (!hub_.IsMessagingReady() || !locker) {
-    return Error("Messaging is not ready");
-  }
-  return locker->ExportFileJson();
+  return hub_.Account().ExportAccountCopy();
 }
 
 void ConversationsFacade::SuspendMeshColdPeers() {
@@ -473,17 +436,7 @@ PeerDisplayLabel ConversationsFacade::ResolveSenderLabel(const std::string& send
 }
 
 std::string ConversationsFacade::ContactIconPath(const std::string& contact_id) {
-  if (contact_id.empty()) {
-    return {};
-  }
-  auto contact = hub_.Contacts().Get(contact_id);
-  if (!contact || !*contact) {
-    return {};
-  }
-  if ((*contact)->remote.icon && !(*contact)->remote.icon->url.empty()) {
-    hub_.EnsureContactIconCached(**contact);
-  }
-  return hub_.ContactIconLocalPath(**contact);
+  return hub_.People().ContactIconPath(contact_id);
 }
 
 std::vector<TranscriptRow> ConversationsFacade::BuildTranscript(const std::string& thread_id,
@@ -641,16 +594,7 @@ Roe<std::string> ConversationsFacade::OwnContactCardFile() {
 
 void ConversationsFacade::AddContactFromLocator(const std::string& text,
                                                 std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done) {
-  if (!hub_.IsInitialized()) {
-    done(Error("Messaging not ready"));
-    return;
-  }
-  auto locator = FindContactLocator(text);
-  if (!locator) {
-    done(locator.error());
-    return;
-  }
-  hub_.ContactCards().AddFromLocator(*locator, std::move(done));
+  hub_.People().AddContactFromLocator(text, std::move(done));
 }
 
 Roe<Contact> ConversationsFacade::AddContactFromCard(const std::string& thread_id, const std::string& message_id) {
@@ -673,12 +617,7 @@ Roe<std::string> ConversationsFacade::CheckContactCard(const ChatContactCardFiel
 }
 
 void ConversationsFacade::RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done) {
-  auto contact = hub_.IsInitialized() ? GetContact(contact_id) : Roe<std::optional<Contact>>(std::optional<Contact>());
-  if (!contact || !*contact) {
-    done(false);
-    return;
-  }
-  hub_.ContactCards().RefreshIfMissing(**contact, std::move(done));
+  hub_.People().RefreshContactCard(contact_id, std::move(done));
 }
 
 Roe<ThreadMessage> ConversationsFacade::SendReaction(const std::string& thread_id, const std::string& target_message_id,
@@ -818,20 +757,7 @@ Roe<Contact> ConversationsFacade::AddContactFromDirectoryHit(const core::Directo
 }
 
 Roe<void> ConversationsFacade::SetContactTrust(const std::string& contact_id, const TrustLevel level) {
-  auto contact = hub_.Contacts().Get(contact_id);
-  if (!contact) {
-    return contact.error();
-  }
-  if (!*contact) {
-    return Error("Contact not found");
-  }
-  Contact updated = **contact;
-  updated.local.trust = level;
-  SyncContactMirrors(updated);
-  if (auto saved = hub_.Contacts().Upsert(updated); !saved) {
-    return saved.error();
-  }
-  return {};
+  return hub_.People().SetContactTrust(contact_id, level);
 }
 
 Roe<RelayDeleteResult> ConversationsFacade::ClearUndeliveredOlderThan(const int older_than_days) {
@@ -1637,31 +1563,15 @@ Roe<LocalIdentity> ConversationsFacade::ModifyLocalIdentity(
 }
 
 Roe<LocalIdentity> ConversationsFacade::FinishAndPersistRegistration(const std::string& nickname) {
-  auto registered = pp::core::FinishAndPersistRegistration(*hub_.Registration(), hub_.Identity(), nickname, {},
-                                                           hub_.RegistrationCard(), hub_.PreferredRegistrationHome());
-  if (registered) {
-    hub_.RegisterOnOtherRelaysSoon(); // our other relays follow the preferred one
-  }
-  return registered;
+  return hub_.Registrations().FinishAndPersistRegistration(nickname);
 }
 
 Roe<RegistrationResult> ConversationsFacade::UpdateRegisteredNickname(const std::string& nickname) {
-  return pp::core::UpdateRegisteredNickname(*hub_.Registration(), hub_.Identity(), nickname);
+  return hub_.Registrations().UpdateRegisteredNickname(nickname);
 }
 
 Roe<void> ConversationsFacade::LeaveRelaysOnReset() {
-  if (!hub_.OnlyDeviceOnAccount()) {
-    // A revoke would remove the account's registration for every device: the relay gives the next registration a new,
-    // empty mailbox, and what was sent before it is lost.
-    return PushDeviceCoordinator::UnregisterEverywhere(hub_.Relays());
-  }
-  // Our other relays first (best effort), while the identity still says it is registered.
-  if (const auto others = hub_.OtherRelayRegistrations()) {
-    others->RevokeAll();
-  }
-  auto identity = hub_.Identity().Get();
-  const std::string registration_id = identity ? identity->registration_id : std::string();
-  return pp::core::RevokeRegistrationWithIdentity(*hub_.Registration(), hub_.Identity(), registration_id);
+  return hub_.Account().LeaveRelaysOnReset();
 }
 
 } // namespace pp::messaging

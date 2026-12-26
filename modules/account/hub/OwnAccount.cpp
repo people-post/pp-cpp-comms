@@ -4,6 +4,7 @@
 #include "account/hub/OwnProfileIconSync.h"
 #include "account/hub/ProviderRegistrations.h"
 #include "delivery/hub/MyRelaysWorkflow.h"
+#include "delivery/hub/PushDeviceCoordinator.h"
 #include "delivery/hub/RelayAccess.h"
 #include "core/crypto/LinkHandshake.h"
 #include "core/crypto/ProfileSecretsEngine.h"
@@ -395,6 +396,21 @@ bool OwnAccount::OnlyDeviceOnAccount() {
   return own != nullptr && own->OnlyDevice();
 }
 
+Roe<void> OwnAccount::LeaveRelaysOnReset() {
+  if (!OnlyDeviceOnAccount()) {
+    // A revoke would remove the account's registration for every device: the relay gives the next registration a new,
+    // empty mailbox, and what was sent before it is lost.
+    return PushDeviceCoordinator::UnregisterEverywhere(relays_);
+  }
+  // Our other relays first (best effort), while the identity still says it is registered.
+  if (const auto others = registrations_.OtherRelayRegistrations()) {
+    others->RevokeAll();
+  }
+  auto identity = Identity().Get();
+  const std::string registration_id = identity ? identity->registration_id : std::string();
+  return RevokeRegistrationWithIdentity(*relays_.Registration(), Identity(), registration_id);
+}
+
 Roe<void> OwnAccount::StartNewDeviceList() {
   OwnCards* const own = Own();
   if (!MessagingReady() || own == nullptr) {
@@ -687,6 +703,43 @@ std::vector<AccountStateGroup> OwnAccount::TakeRestoredGroups() {
     restored.swap(restored_.groups);
   }
   return restored;
+}
+
+Roe<std::optional<SecretText>> OwnAccount::RecoveryPhrase(const SecretText& pin) {
+  if (!Initialized() || Secrets() == nullptr || !Secrets()->IsInitialized()) {
+    return Error("Messaging is not ready");
+  }
+  // Holding the unlocked app is not enough: the phrase is the whole account. The PIN must open the vault again.
+  if (auto opened = Secrets()->VerifyPin(pin.Reveal()); !opened) {
+    return opened.error();
+  }
+  auto seed = Identity().RecoverySeed();
+  if (!seed) {
+    return seed.error();
+  }
+  if (!*seed) {
+    return std::optional<SecretText>{};
+  }
+  auto phrase = EncodeRecoveryPhrase(**seed);
+  if (!phrase) {
+    return phrase.error();
+  }
+  return std::optional<SecretText>(std::move(*phrase));
+}
+
+bool OwnAccount::HasRecoveryPhrase() {
+  if (!Initialized() || Secrets() == nullptr || !Secrets()->IsUnlocked()) {
+    return false;
+  }
+  auto seed = Identity().RecoverySeed();
+  return seed && seed->has_value();
+}
+
+Roe<std::string> OwnAccount::ExportAccountCopy() {
+  if (!MessagingReady() || !locker_) {
+    return Error("Messaging is not ready");
+  }
+  return locker_->ExportFileJson();
 }
 
 // --- Our profile ------------------------------------------------------------------------

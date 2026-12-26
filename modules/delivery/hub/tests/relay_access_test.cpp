@@ -71,6 +71,7 @@ TEST(OurRelaysTest, WithoutPortsMessagingIsNotUpAndNoAccountIsRegistered) {
   EXPECT_TRUE(relays.MessagingReady());
   EXPECT_EQ(relays.RegisteredAccountId(), "account:me") << "the account's, asked of the registrations";
   EXPECT_TRUE(relays.OtherRelayPushDevices().empty()) << "no relay of ours yet: none to bind";
+  EXPECT_TRUE(relays.SyncPushDevices()) << "nor any error for it";
 }
 
 // The stores a device may ask unasked, by relay id: the relay the app comes with, once its certificate proves its id.

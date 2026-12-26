@@ -141,6 +141,49 @@ Roe<void> ProviderRegistrations::RegisterIdentity(const std::string& nickname) {
   return FinishRegistration(*result, job->account_id);
 }
 
+Roe<LocalIdentity> ProviderRegistrations::FinishAndPersistRegistration(const std::string& nickname) {
+  IdentityStore* const store = Identity();
+  if (store == nullptr) {
+    return Error("no identity");
+  }
+  auto registered = pp::core::FinishAndPersistRegistration(*relays_.Registration(), *store, nickname, {},
+                                                           RegistrationCard(), PreferredRegistrationHome());
+  if (registered) {
+    RegisterOnOtherRelaysSoon(); // our other relays follow the preferred one
+  }
+  return registered;
+}
+
+Roe<std::optional<RegistrationResult>> ProviderRegistrations::MaybeAutoRenewRegistrationNetworkOnly(
+    const bool auto_renew_registration) {
+  IdentityStore* const store = Identity();
+  if (store == nullptr) {
+    return Error("no identity");
+  }
+  return MaybeAutoRenewNetworkOnly(*relays_.Registration(), *store, auto_renew_registration, RegistrationCard());
+}
+
+Roe<LocalIdentity> ProviderRegistrations::PersistRegistrationRenewal(const RegistrationResult& result,
+                                                                     const std::string& expected_account_id) {
+  IdentityStore* const store = Identity();
+  if (store == nullptr) {
+    return Error("no identity");
+  }
+  return PersistRenewal(*store, result, expected_account_id, PreferredRegistrationHome());
+}
+
+Roe<RegistrationResult> ProviderRegistrations::UpdateRegisteredNickname(const std::string& nickname) {
+  IdentityStore* const store = Identity();
+  if (store == nullptr) {
+    return Error("no identity");
+  }
+  return pp::core::UpdateRegisteredNickname(*relays_.Registration(), *store, nickname);
+}
+
+std::string ProviderRegistrations::RegistrationBackendUrl() const {
+  return relays_.Registration()->BaseUrl();
+}
+
 void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, const int64_t mono_ms) {
   IdentityStore* const store = Identity();
   if (store == nullptr) {
@@ -159,8 +202,8 @@ void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, cons
   }
   log().warning << "the preferred relay no longer holds our registration; registering again";
   // Whatever the auto-renew preference: the person registered there already (the self-heal).
-  auto renewed = FinishAndPersistRegistration(*registration, *store, identity->nickname, {}, RegistrationCard(),
-                                              PreferredRegistrationHome());
+  auto renewed = pp::core::FinishAndPersistRegistration(*registration, *store, identity->nickname, {},
+                                                        RegistrationCard(), PreferredRegistrationHome());
   if (!renewed) {
     log().warning << "registering again on the preferred relay failed: " << renewed.error().message;
     return;
@@ -222,7 +265,7 @@ std::optional<RelayRegistrationRecord> ProviderRegistrations::PreferredRegistrat
 }
 
 RegistrationHome ProviderRegistrations::PreferredRegistrationHome() const {
-  return [this]() { return relays_.Registration()->BaseUrl(); };
+  return [this]() { return RegistrationBackendUrl(); };
 }
 
 RegistrationPublishOpts ProviderRegistrations::RegistrationCard() {

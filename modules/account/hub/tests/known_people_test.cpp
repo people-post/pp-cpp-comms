@@ -228,6 +228,16 @@ TEST_F(KnownPeopleTest, BeforeTheProfileOpensNothingIsThereAndNothingIsAsked) {
   EXPECT_FALSE(people_.RefreshContact(contact.id, [](const ContactRefreshResult&) {}));
   EXPECT_EQ(people_.KeptCardNickname("account:ada"), "");
   EXPECT_EQ(people_.IdentityIconLocalPath("account:ada"), "") << "no address book";
+  EXPECT_EQ(people_.ContactIconPath(contact.id), "");
+  EXPECT_EQ(people_.SetContactTrust(contact.id, TrustLevel::Blocked).error().message, "Contact not found");
+  int answered = 0;
+  people_.RefreshContactCard(contact.id, [&answered](const bool kept) { answered += kept ? 100 : 1; });
+  people_.AddContactFromLocator("anything", [&answered](const Roe<ContactCardExchange::LocatorAdded>& added) {
+    ASSERT_FALSE(added);
+    EXPECT_EQ(added.error().message, "Messaging not ready");
+    ++answered;
+  });
+  EXPECT_EQ(answered, 2) << "each answered at once";
   people_.RefreshContactProfileIfStale(contact.id);
   people_.RefreshStaleContactProfiles();
   EXPECT_TRUE(background_.empty()) << "no profile refresh before Open";

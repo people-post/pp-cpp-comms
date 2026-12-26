@@ -109,6 +109,27 @@ public:
    */
   Roe<void> FinishRegistration(const RegistrationResult& result, const std::string& account_id);
   /**
+   * Registers or renews at the preferred relay with our card and stores the answer, then our other relays follow.
+   * Blocks (HTTP).
+   */
+  Roe<LocalIdentity> FinishAndPersistRegistration(const std::string& nickname);
+  /**
+   * A renewal in two halves, so the network half can run off the UI thread: nullopt when nothing is due, else the
+   * finished registration; nothing stored. PersistRegistrationRenewal then reads the identity again and saves only the
+   * registration fields. Blocks (HTTP).
+   */
+  Roe<std::optional<RegistrationResult>> MaybeAutoRenewRegistrationNetworkOnly(bool auto_renew_registration);
+  /**
+   * `expected_account_id`: the account the network half ran for. Another one stored now, or an answer from a relay that
+   * is no longer the preferred one, is refused and nothing is written.
+   */
+  Roe<LocalIdentity> PersistRegistrationRenewal(const RegistrationResult& result,
+                                                const std::string& expected_account_id);
+  /** The registered account's nickname at the preferred relay. Stores nothing here. Blocks (HTTP). */
+  Roe<RegistrationResult> UpdateRegisteredNickname(const std::string& nickname);
+  /** The registration base URL in use (empty when none is configured): what a registration is bound to. Any thread. */
+  std::string RegistrationBackendUrl() const;
+  /**
    * The preferred relay's lost registration (its self-heal; a worker): made again whatever the auto-renew preference,
    * when we believe it current, at once or after its backoff (PreferredHealDue); push binds again. `now_ms` (wall)
    * judges the stored registration's expiry, `mono_ms` (util::MonotonicNowMs) the backoff.
