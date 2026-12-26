@@ -4,7 +4,6 @@
 // binding away alone; the recovery phrase asks for the PIN though the app is unlocked; a contact's trust is stored in
 // both of its forms; the push bindings follow a backend switch; a registration is stored for the account and the
 // preferred relay of the moment it is stored. No AppRuntime until a test starts one: what is posted before does not run.
-#include "messaging/hub/ConversationsFacade.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
@@ -186,7 +185,7 @@ protected:
   void OpenRegistered() {
     ASSERT_NO_FATAL_FAILURE(Open());
     ASSERT_NO_FATAL_FAILURE(Unlock());
-    auto registered = facade_.FinishAndPersistRegistration("Nick");
+    auto registered = runtimes_.registrations.FinishAndPersistRegistration("Nick");
     ASSERT_TRUE(registered) << registered.error().message;
     runtimes_.registrations.OtherRelayRegistrations()->RunDue(util::NowUnixMs());
     ASSERT_TRUE(runtimes_.registrations.RegisteredAt(other_.Origin()));
@@ -232,7 +231,6 @@ protected:
   std::unique_ptr<ProfileData> profile_;
   SessionRuntimes runtimes_;
   test::TestOwner<ConversationsHub> hub_{runtimes_};
-  ConversationsFacade facade_{*hub_};
 };
 
 // --- Our account ------------------------------------------------------------------------------
@@ -240,7 +238,7 @@ protected:
 TEST_F(PartsRulesTest, AResetOnTheAccountsOneDeviceRevokesAtOurOtherRelaysThenAtThePreferredOne) {
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(OpenRegistered());
-  auto left = facade_.LeaveRelaysOnReset();
+  auto left = runtimes_.own_account.LeaveRelaysOnReset();
   ASSERT_TRUE(left) << left.error().message;
   EXPECT_EQ(asked_.Take(), (Lines{"other /v1/register/revoke r-other", "preferred /v1/register/revoke r-preferred"}));
 }
@@ -248,10 +246,10 @@ TEST_F(PartsRulesTest, AResetOnTheAccountsOneDeviceRevokesAtOurOtherRelaysThenAt
 TEST_F(PartsRulesTest, AResetWhileTheAccountHasAnotherDeviceRevokesNothingAndTakesThisDevicesBindingsAway) {
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(OpenRegistered());
-  ASSERT_TRUE(facade_.SyncPushDevices());
+  ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   (void)asked_.Take();
   ASSERT_NO_FATAL_FAILURE(LinkAnotherDevice());
-  auto left = facade_.LeaveRelaysOnReset();
+  auto left = runtimes_.own_account.LeaveRelaysOnReset();
   ASSERT_TRUE(left) << left.error().message;
   EXPECT_EQ(asked_.Take(),
             (Lines{"other /v1/devices/unregister b-other", "preferred /v1/devices/unregister b-preferred"}));
@@ -260,26 +258,26 @@ TEST_F(PartsRulesTest, AResetWhileTheAccountHasAnotherDeviceRevokesNothingAndTak
 TEST_F(PartsRulesTest, AResetBeforeMessagingIsUpRevokesNothing) {
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(Open());
-  auto left = facade_.LeaveRelaysOnReset(); // the devices are not known yet: this may not be the only one
+  auto left = runtimes_.own_account.LeaveRelaysOnReset(); // the devices are not known yet: this may not be the only one
   ASSERT_FALSE(left);
   EXPECT_EQ(left.error().message, "Messaging is not ready");
   EXPECT_EQ(asked_.Take(), Lines{});
 }
 
 TEST_F(PartsRulesTest, TheRecoveryPhraseIsGivenForThePinAloneThoughTheAppIsUnlocked) {
-  auto closed = facade_.RecoveryPhrase(SecretText(kPin));
+  auto closed = runtimes_.own_account.RecoveryPhrase(SecretText(kPin));
   ASSERT_FALSE(closed);
   EXPECT_EQ(closed.error().message, "Messaging is not ready");
-  EXPECT_FALSE(facade_.HasRecoveryPhrase());
+  EXPECT_FALSE(runtimes_.own_account.HasRecoveryPhrase());
 
   ASSERT_NO_FATAL_FAILURE(Open());
-  EXPECT_FALSE(facade_.HasRecoveryPhrase()) << "locked: not read";
+  EXPECT_FALSE(runtimes_.own_account.HasRecoveryPhrase()) << "locked: not read";
   ASSERT_NO_FATAL_FAILURE(Unlock());
-  EXPECT_TRUE(facade_.HasRecoveryPhrase());
-  auto wrong = facade_.RecoveryPhrase(SecretText("4321"));
+  EXPECT_TRUE(runtimes_.own_account.HasRecoveryPhrase());
+  auto wrong = runtimes_.own_account.RecoveryPhrase(SecretText("4321"));
   ASSERT_FALSE(wrong) << "unlocked, and still the PIN is asked";
   EXPECT_EQ(AppError::CategoryOf(wrong.error()), ErrorCategory::Pin) << wrong.error().message;
-  auto phrase = facade_.RecoveryPhrase(SecretText(kPin));
+  auto phrase = runtimes_.own_account.RecoveryPhrase(SecretText(kPin));
   ASSERT_TRUE(phrase) << phrase.error().message;
   ASSERT_TRUE(phrase->has_value());
   auto expected = EncodeRecoveryPhrase(profile_->identity->RecoverySeed().value().value());
@@ -294,26 +292,27 @@ TEST_F(PartsRulesTest, AnAccountWithoutARecoverySeedHasNoPhraseAndThatIsNoError)
     ours.recovery_seed_b64.clear();
     return true;
   }));
-  EXPECT_FALSE(facade_.HasRecoveryPhrase());
-  auto wrong = facade_.RecoveryPhrase(SecretText("4321"));
+  EXPECT_FALSE(runtimes_.own_account.HasRecoveryPhrase());
+  auto wrong = runtimes_.own_account.RecoveryPhrase(SecretText("4321"));
   EXPECT_FALSE(wrong) << "the PIN comes first";
-  auto none = facade_.RecoveryPhrase(SecretText(kPin));
+  auto none = runtimes_.own_account.RecoveryPhrase(SecretText(kPin));
   ASSERT_TRUE(none) << none.error().message;
   EXPECT_FALSE(none->has_value());
 }
 
 TEST_F(PartsRulesTest, AnAccountCopyIsGivenOnlyWithMessagingUp) {
-  auto closed = facade_.ExportAccountCopy();
+  auto closed = runtimes_.own_account.ExportAccountCopy();
   ASSERT_FALSE(closed);
   EXPECT_EQ(closed.error().message, "Messaging is not ready");
   ASSERT_NO_FATAL_FAILURE(Open());
   ASSERT_NE(runtimes_.own_account.Locker(), nullptr) << "the locker is there before messaging is up";
-  auto locked = facade_.ExportAccountCopy();
+  auto locked = runtimes_.own_account.ExportAccountCopy();
   ASSERT_FALSE(locked);
   EXPECT_EQ(locked.error().message, "Messaging is not ready");
   ASSERT_NO_FATAL_FAILURE(Unlock());
-  ASSERT_TRUE(facade_.FinishAndPersistRegistration("Nick")); // a copy says where the account is registered
-  auto copy = facade_.ExportAccountCopy();
+  ASSERT_TRUE(
+      runtimes_.registrations.FinishAndPersistRegistration("Nick")); // a copy says where the account is registered
+  auto copy = runtimes_.own_account.ExportAccountCopy();
   ASSERT_TRUE(copy) << copy.error().message;
   EXPECT_TRUE(TryParseObject(*copy).has_value());
 }
@@ -323,12 +322,12 @@ TEST_F(PartsRulesTest, AnAccountCopyIsGivenOnlyWithMessagingUp) {
 TEST_F(PartsRulesTest, AContactsTrustIsStoredInBothItsForms) {
   ASSERT_NO_FATAL_FAILURE(Open());
   ASSERT_NO_FATAL_FAILURE(Unlock());
-  auto unknown = facade_.SetContactTrust("nobody", TrustLevel::Blocked);
+  auto unknown = runtimes_.known_people.SetContactTrust("nobody", TrustLevel::Blocked);
   ASSERT_FALSE(unknown);
   EXPECT_EQ(unknown.error().message, "Contact not found");
   const Contact bo = AddContact(core::test::TestAccount::Make().account_id);
   for (const TrustLevel level : {TrustLevel::Blocked, TrustLevel::Friendly}) {
-    ASSERT_TRUE(facade_.SetContactTrust(bo.id, level));
+    ASSERT_TRUE(runtimes_.known_people.SetContactTrust(bo.id, level));
     const Contact stored = profile_->contacts->Get(bo.id).value().value();
     EXPECT_EQ(stored.local.trust, level);
     EXPECT_EQ(stored.trust, level) << "the mirror messaging reads";
@@ -341,18 +340,18 @@ TEST_F(PartsRulesTest, AContactIsAddedFromItsLocatorOnceTheProfileIsOpen) {
   const std::string text = "Bo's: " + ContactCardText({.account_id = account_id, .nickname = "Bo"}).value();
   std::vector<Roe<ContactCardExchange::LocatorAdded>> answers;
   const auto done = [&answers](Roe<ContactCardExchange::LocatorAdded> added) { answers.push_back(std::move(added)); };
-  facade_.AddContactFromLocator(text, done);
+  runtimes_.known_people.AddContactFromLocator(text, done);
   ASSERT_EQ(answers.size(), 1u);
   ASSERT_FALSE(answers[0]);
   EXPECT_EQ(answers[0].error().message, "Messaging not ready");
 
   ASSERT_NO_FATAL_FAILURE(Open());
-  facade_.AddContactFromLocator("no card in this", done);
+  runtimes_.known_people.AddContactFromLocator("no card in this", done);
   ASSERT_EQ(answers.size(), 2u);
   ASSERT_FALSE(answers[1]);
   EXPECT_EQ(answers[1].error().message, FindContactLocator("no card in this").error().message);
 
-  facade_.AddContactFromLocator(text, done);
+  runtimes_.known_people.AddContactFromLocator(text, done);
   auto kept = profile_->contacts->FindByIdentity(account_id, core::ContactIdKind::Account);
   ASSERT_TRUE(kept);
   ASSERT_TRUE(kept->has_value()) << "found in the text and added, whether its card is there yet or not";
@@ -362,16 +361,16 @@ TEST_F(PartsRulesTest, AContactIsAddedFromItsLocatorOnceTheProfileIsOpen) {
 TEST_F(PartsRulesTest, AContactsMissingCardIsAskedForAndOneNotThereAnswersNo) {
   std::vector<bool> answers;
   const auto done = [&answers](const bool kept) { answers.push_back(kept); };
-  facade_.RefreshContactCard("nobody", done);
+  runtimes_.known_people.RefreshContactCard("nobody", done);
   EXPECT_EQ(answers, std::vector<bool>{false}) << "no profile open";
   ASSERT_NO_FATAL_FAILURE(Open());
-  facade_.RefreshContactCard("nobody", done);
+  runtimes_.known_people.RefreshContactCard("nobody", done);
   EXPECT_EQ(answers, (std::vector<bool>{false, false}));
 
   const core::test::TestAccount account = core::test::TestAccount::Make();
   const Contact bo = AddContact(account.account_id);
   ASSERT_TRUE(profile_->peer_cards->AddKeyCard(account.Card(), "directory"));
-  facade_.RefreshContactCard(bo.id, done);
+  runtimes_.known_people.RefreshContactCard(bo.id, done);
   EXPECT_EQ(answers, (std::vector<bool>{false, false, false})) << "its card is kept already: nothing asked";
 }
 
@@ -388,19 +387,19 @@ TEST_F(PartsRulesTest, AContactsPhotoIsAskedForAndItsPathGivenOnceItIsHere) {
          return SaveProfileIconCache(dir, {1, 2, 3}, "png", {.url = icon.url, .blob_id = icon.blob_id}, key);
        }});
   ASSERT_NO_FATAL_FAILURE(Open());
-  EXPECT_EQ(facade_.ContactIconPath(""), "");
-  EXPECT_EQ(facade_.ContactIconPath("nobody"), "");
+  EXPECT_EQ(runtimes_.known_people.ContactIconPath(""), "");
+  EXPECT_EQ(runtimes_.known_people.ContactIconPath("nobody"), "");
   const Contact plain = AddContact(core::test::TestAccount::Make().account_id);
-  EXPECT_EQ(facade_.ContactIconPath(plain.id), "");
+  EXPECT_EQ(runtimes_.known_people.ContactIconPath(plain.id), "");
   EXPECT_TRUE(background.empty()) << "no photo named: nothing to fetch";
 
   const std::string url = "https://cdn.example/avatars/bo.png";
   const Contact bo = AddContact(core::test::TestAccount::Make().account_id, url);
-  EXPECT_EQ(facade_.ContactIconPath(bo.id), "") << "not here yet";
+  EXPECT_EQ(runtimes_.known_people.ContactIconPath(bo.id), "") << "not here yet";
   ASSERT_EQ(background.size(), 1u);
   background[0]();
   EXPECT_EQ(asked, std::vector<std::string>{url});
-  const std::string path = facade_.ContactIconPath(bo.id);
+  const std::string path = runtimes_.known_people.ContactIconPath(bo.id);
   EXPECT_FALSE(path.empty());
   EXPECT_TRUE(std::filesystem::exists(path)) << path;
 }
@@ -410,20 +409,20 @@ TEST_F(PartsRulesTest, AContactsPhotoIsAskedForAndItsPathGivenOnceItIsHere) {
 TEST_F(PartsRulesTest, ThisDevicesPushIsBoundAtEveryRelayThatHoldsOurRegistration) {
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(Open());
-  EXPECT_TRUE(facade_.SyncPushDevices()) << "messaging not up: nothing to bind yet, no error";
+  EXPECT_TRUE(runtimes_.relays.SyncPushDevices()) << "messaging not up: nothing to bind yet, no error";
   ASSERT_NO_FATAL_FAILURE(Unlock());
-  auto unregistered = facade_.SyncPushDevices();
+  auto unregistered = runtimes_.relays.SyncPushDevices();
   ASSERT_FALSE(unregistered);
   EXPECT_EQ(unregistered.error().message, "Account not registered on the relay");
   EXPECT_EQ(asked_.Take(), Lines{});
 
-  ASSERT_TRUE(facade_.FinishAndPersistRegistration("Nick"));
+  ASSERT_TRUE(runtimes_.registrations.FinishAndPersistRegistration("Nick"));
   (void)asked_.Take();
-  ASSERT_TRUE(facade_.SyncPushDevices());
+  ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   EXPECT_EQ(asked_.Take(), Lines{"preferred /v1/devices/register phone"}) << "not registered at the other one";
   runtimes_.registrations.OtherRelayRegistrations()->RunDue(util::NowUnixMs());
   (void)asked_.Take();
-  ASSERT_TRUE(facade_.SyncPushDevices());
+  ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   EXPECT_EQ(asked_.Take(), (Lines{"other /v1/devices/register phone", "preferred /v1/devices/register phone"}));
 }
 
@@ -431,17 +430,17 @@ TEST_F(PartsRulesTest, ABackendSwitchTakesThePushBindingsAwayAndUndoingItBindsTh
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(OpenRegistered());
   AppRuntime::Initialize(AppRuntimeConfig{});
-  ASSERT_TRUE(facade_.SyncPushDevices());
+  ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   (void)asked_.Take();
 
-  facade_.SetBackendSwitchPending(true);
+  runtimes_.relays.SetBackendSwitchPending(true);
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
   EXPECT_EQ(asked_.Take(),
             (Lines{"other /v1/devices/unregister b-other", "preferred /v1/devices/unregister b-preferred"}));
-  EXPECT_TRUE(facade_.SyncPushDevices());
+  EXPECT_TRUE(runtimes_.relays.SyncPushDevices());
   EXPECT_EQ(asked_.Take(), Lines{}) << "held off while the switch waits";
 
-  facade_.SetBackendSwitchPending(false);
+  runtimes_.relays.SetBackendSwitchPending(false);
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
   EXPECT_EQ(asked_.Take(), (Lines{"other /v1/devices/register phone", "preferred /v1/devices/register phone"}));
   hub_->Shutdown();
@@ -454,7 +453,7 @@ TEST_F(PartsRulesTest, ARegistrationIsStoredWithOurCardAndTheOtherRelaysFollow) 
   ASSERT_NO_FATAL_FAILURE(Open());
   ASSERT_NO_FATAL_FAILURE(Unlock());
   AppRuntime::Initialize(AppRuntimeConfig{});
-  auto registered = facade_.FinishAndPersistRegistration("Nick");
+  auto registered = runtimes_.registrations.FinishAndPersistRegistration("Nick");
   ASSERT_TRUE(registered) << registered.error().message;
   const LocalIdentity ours = Identity();
   EXPECT_TRUE(ours.registered);
@@ -479,21 +478,21 @@ TEST_F(PartsRulesTest, ARenewalsAnswerIsStoredOnlyForTheAccountAndThePreferredRe
   result.account_id = account_id;
   result.registration_id = "r-renewed";
   result.registered_backend_url = preferred_.Origin();
-  EXPECT_FALSE(facade_.PersistRegistrationRenewal(result, "account:another"));
-  EXPECT_FALSE(facade_.PersistRegistrationRenewal(result, ""));
+  EXPECT_FALSE(runtimes_.registrations.PersistRegistrationRenewal(result, "account:another"));
+  EXPECT_FALSE(runtimes_.registrations.PersistRegistrationRenewal(result, ""));
   result.registered_backend_url = other_.Origin(); // made where the preferred relay was before it changed
-  EXPECT_FALSE(facade_.PersistRegistrationRenewal(result, account_id));
+  EXPECT_FALSE(runtimes_.registrations.PersistRegistrationRenewal(result, account_id));
   EXPECT_EQ(Identity().registration_id, "r-preferred") << "nothing stored";
   result.registered_backend_url = preferred_.Origin();
-  auto stored = facade_.PersistRegistrationRenewal(result, account_id);
+  auto stored = runtimes_.registrations.PersistRegistrationRenewal(result, account_id);
   ASSERT_TRUE(stored) << stored.error().message;
   EXPECT_EQ(Identity().registration_id, "r-renewed");
 }
 
 TEST_F(PartsRulesTest, ARenewalIsAskedOnlyWhenOneIsDueAndStoresNothingItself) {
   ASSERT_NO_FATAL_FAILURE(OpenRegistered());
-  EXPECT_EQ(facade_.RegistrationBackendUrl(), preferred_.Origin());
-  auto none = facade_.MaybeAutoRenewRegistrationNetworkOnly(true);
+  EXPECT_EQ(runtimes_.registrations.RegistrationBackendUrl(), preferred_.Origin());
+  auto none = runtimes_.registrations.MaybeAutoRenewRegistrationNetworkOnly(true);
   ASSERT_TRUE(none) << none.error().message;
   EXPECT_FALSE(none->has_value()) << "current, with our newest card: nothing due";
   EXPECT_EQ(asked_.Take(), Lines{});
@@ -503,10 +502,10 @@ TEST_F(PartsRulesTest, ARenewalIsAskedOnlyWhenOneIsDueAndStoresNothingItself) {
     ours.registration_id = "r-old";
     return true;
   }));
-  auto off = facade_.MaybeAutoRenewRegistrationNetworkOnly(false);
+  auto off = runtimes_.registrations.MaybeAutoRenewRegistrationNetworkOnly(false);
   ASSERT_TRUE(off);
   EXPECT_FALSE(off->has_value()) << "the person turned renewing off";
-  auto due = facade_.MaybeAutoRenewRegistrationNetworkOnly(true);
+  auto due = runtimes_.registrations.MaybeAutoRenewRegistrationNetworkOnly(true);
   ASSERT_TRUE(due) << due.error().message;
   ASSERT_TRUE(due->has_value());
   EXPECT_EQ((*due)->registration_id, "r-preferred");
@@ -515,7 +514,7 @@ TEST_F(PartsRulesTest, ARenewalIsAskedOnlyWhenOneIsDueAndStoresNothingItself) {
 
 TEST_F(PartsRulesTest, ANewNicknameGoesToThePreferredRelay) {
   ASSERT_NO_FATAL_FAILURE(OpenRegistered());
-  auto updated = facade_.UpdateRegisteredNickname("Nicky");
+  auto updated = runtimes_.registrations.UpdateRegisteredNickname("Nicky");
   ASSERT_TRUE(updated) << updated.error().message;
   EXPECT_EQ(asked_.Take(), Lines{"preferred /v1/profile/nickname Nicky"});
 }

@@ -453,6 +453,10 @@ public:
    * (PushDeviceCoordinator takes it). The session's (SessionRuntimes), for the hub's whole life.
    */
   RelayAccess& Relays() { return relays_; }
+  /** The session's other three for a page, as Relays: our own account, the people we know, the registrations. */
+  OwnAccount& Account() { return own_account_; }
+  KnownPeople& People() { return known_people_; }
+  ProviderRegistrations& Registrations() { return registrations_; }
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const;
   /** Profile data directory used for stores and client-compat cache. */

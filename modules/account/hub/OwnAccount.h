@@ -193,6 +193,14 @@ public:
    * are signed out.
    */
   Roe<void> StartNewDeviceList();
+  /**
+   * A profile reset leaves our relays. On the account's only device (OwnCards::OnlyDevice) the account's registration
+   * goes, at our other relays and then at the preferred one: off the directory, with every push binding; its mailbox is
+   * gone. While another device is on the account (or that cannot be told) the registration stays, for the others: only
+   * this device's push bindings go. It stays on the account's device list until the main device takes it off (no device
+   * can take itself off, OwnCards::RemoveDevice). Blocks (HTTP).
+   */
+  Roe<void> LeaveRelaysOnReset();
   /** Our device list, or where getting it back stands, changed: read OwnDevices again. Runs on any thread. */
   void SetOnOwnDevicesChanged(std::function<void()> callback);
   /** A second listener to the same change (the Chats page's notice that this device was taken off). Null clears it. */
@@ -244,6 +252,16 @@ public:
   void ApplyRestoredGrantsThenAnnounce();
   /** Before anything is received: no card older than the newest the locker knew speaks for its account. */
   void ApplyRestoredCardFloors();
+  /**
+   * The account's recovery phrase, once `pin` proves to be this profile's PIN: an unlocked app is not enough, the
+   * phrase is the whole account. nullopt when the account has no recovery seed (minted before recovery phrases). A
+   * wrong PIN is a Pin-category error; "Messaging is not ready" when no profile is open.
+   */
+  Roe<std::optional<SecretText>> RecoveryPhrase(const SecretText& pin);
+  /** Whether the account has a recovery phrase to show (needs the vault unlocked; false otherwise). */
+  bool HasRecoveryPhrase();
+  /** The account's state sealed as an exported locker file's text (the user keeps it). Messaging up. */
+  Roe<std::string> ExportAccountCopy();
   /** The groups a restore brought back, taken (a second call finds none): the owner recreates them. */
   std::vector<AccountStateGroup> TakeRestoredGroups();
 

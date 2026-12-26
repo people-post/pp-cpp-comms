@@ -519,6 +519,7 @@ OwnAccount::Ports ConversationsHub::OwnAccountPorts() {
 KnownPeople::Ports ConversationsHub::KnownPeoplePorts() {
   KnownPeople::Ports ports;
   ports.stopping = [this]() { return shutdown_requested_.load(std::memory_order_acquire); };
+  ports.initialized = [this]() { return IsInitialized(); };
   ports.identity = [this]() { return identity_; };
   ports.contacts = [this]() { return contacts_; };
   ports.account_keys = [this]() { return account_keys_; };

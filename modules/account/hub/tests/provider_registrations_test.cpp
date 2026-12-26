@@ -112,6 +112,15 @@ TEST_F(ProviderRegistrationsTest, BeforeTheProfileOpensNothingIsThere) {
   EXPECT_FALSE(registrations_.PreferredRegistrationRecord().has_value());
   EXPECT_FALSE(registrations_.RegistrationCard().account_card.has_value()) << "no card to carry";
   registrations_.WireOtherRelays(); // no workflow, no relays: nothing happens
+  EXPECT_TRUE(registrations_.RegistrationBackendUrl().empty()) << "no relay configured";
+  RegistrationResult result;
+  result.success = true;
+  for (const std::string& refused : {registrations_.FinishAndPersistRegistration("Nick").error().message,
+                                     registrations_.MaybeAutoRenewRegistrationNetworkOnly(true).error().message,
+                                     registrations_.PersistRegistrationRenewal(result, "account:a").error().message,
+                                     registrations_.UpdateRegisteredNickname("Nick").error().message}) {
+    EXPECT_EQ(refused, "no identity");
+  }
 }
 
 TEST_F(ProviderRegistrationsTest, OurOtherRelaysRegistrationsOpenAndCloseWithTheProfile) {

@@ -441,6 +441,14 @@ std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> RelayAcc
   return out;
 }
 
+Roe<void> RelayAccess::SyncPushDevices() {
+  return PushDeviceCoordinator::Register(*this);
+}
+
+void RelayAccess::SetBackendSwitchPending(const bool pending) {
+  PushDeviceCoordinator::OnBackendSwitchPending(*this, pending);
+}
+
 std::shared_ptr<MyRelaysWorkflow> RelayAccess::MyRelays() const {
   std::lock_guard lock(my_relays_mu_);
   return my_relays_;

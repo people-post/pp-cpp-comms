@@ -183,6 +183,14 @@ public:
   std::shared_ptr<IRelayClient> OurRelayClient(const std::string& origin) const;
   /** Our other relays that hold our registration, with their push-device clients. */
   std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> OtherRelayPushDevices();
+  /**
+   * Binds this device's push tokens at every relay of ours that holds our registration (PushDeviceCoordinator::Register):
+   * nothing to do, and no error, before messaging is up, without a token source, or while a backend switch waits.
+   * Blocks (HTTP).
+   */
+  Roe<void> SyncPushDevices();
+  /** Whether the saved backend differs from the running one: push is unbound from the running backend meanwhile. */
+  void SetBackendSwitchPending(bool pending);
   /** Keeps this device's push binding off the running backend while a switch to another one awaits restart. */
   PushBindingGate& PushGate() { return push_gate_; }
 
