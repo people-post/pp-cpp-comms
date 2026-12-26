@@ -45,12 +45,8 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
     relays_.RecordRegistration(origin, record); // My relays' row keeps what the relay answered
   });
   // A relay that issues provider receipts answered one with our registration: kept, renewed at that relay.
-  registrations->SetOnReceipt([receipts](const std::string& origin, const Object& receipt) {
-    if (auto kept = receipts->Keep(receipt, origin); !kept) {
-      logging::getLogger("ProviderRegistrations").warning << "a receipt from " << pp::delivery::RelayKeyForLog(origin)
-                                                          << " not kept: " << kept.error().message;
-    }
-  });
+  registrations->SetOnReceipt(
+      [this, receipts](const std::string& origin, const Object& receipt) { KeepReceipt(*receipts, receipt, origin); });
   // A relay that took our registration takes our push token too (any relay holding mail can wake the phone).
   // Not a node relay: it holds no push token (it serves no push).
   registrations->SetOnRegistered([this](const std::string& origin) {
@@ -124,9 +120,7 @@ Roe<void> ProviderRegistrations::FinishRegistration(const RegistrationResult& re
   }
   if (const auto receipts = Receipts(); receipts && result.receipt) {
     const std::shared_ptr<IRegistrationClient> preferred = relays_.Registration();
-    if (auto kept = receipts->Keep(*result.receipt, preferred ? preferred->BaseUrl() : std::string()); !kept) {
-      log().warning << "the preferred relay's receipt not kept: " << kept.error().message;
-    }
+    KeepReceipt(*receipts, *result.receipt, preferred ? preferred->BaseUrl() : std::string());
   }
   if (ports_.binding_stored) {
     ports_.binding_stored(); // the locker keeps the relay binding: a phrase restore needs it
@@ -267,6 +261,16 @@ std::shared_ptr<RelayRegistrationsWorkflow> ProviderRegistrations::OtherRelayReg
 std::shared_ptr<ProviderReceipts> ProviderRegistrations::Receipts() const {
   std::lock_guard lock(relay_registrations_mu_);
   return receipts_;
+}
+
+void ProviderRegistrations::KeepReceipt(ProviderReceipts& receipts, const Object& receipt,
+                                        const std::string& origin) const {
+  const std::string provider = relays_.ProviderOf(origin, ports_.kept_card);
+  auto kept = provider.empty() ? Roe<void>(Error("no provider is known to have this relay as its registrar"))
+                               : receipts.Keep(receipt, origin, provider);
+  if (!kept) {
+    log().warning << "a receipt from " << pp::delivery::RelayKeyForLog(origin) << " not kept: " << kept.error().message;
+  }
 }
 
 void ProviderRegistrations::SweepReceipts() {

@@ -30,8 +30,9 @@ namespace pp::account {
  * ours, and the org's AI service token comes from it.
  *
  * It keeps the account's provider receipts (pp-specs PROVIDER_RECEIPT.md; ProviderReceipts): the one a registration
- * answered — the preferred relay's, or another relay's of ours — is kept, renewed at that relay with two days left by
- * the sweep (SweepReceipts), and dropped when it ends; a provider that revokes the account loses its services
+ * answered — the preferred relay's, or another relay's of ours — is kept when it names the provider whose registrar that
+ * relay is (RelayAccess::ProviderOf; no relay answers for another's provider), renewed at that relay with two days left
+ * by the sweep (SweepReceipts), and dropped when it ends; a provider that revokes the account loses its services
  * (Ports::provider_revoked). A relay that answers none is still the registrar (the transition above).
  *
  * It holds the preferred relay's registration (the identity's: register, renew, the self-heal of one lost, with its
@@ -66,6 +67,8 @@ public:
     std::function<RegistrationPublishOpts()> card;
     /** The preferred relay's registration was stored: the account locker keeps the relay binding (a restore needs it). */
     std::function<void()> binding_stored;
+    /** The account card kept for `account` (our own included), checked when it was kept; none: no card here. Any thread. */
+    std::function<std::optional<AccountCard>(const std::string& account)> kept_card;
     /** `provider` revoked this account (`receipt_revoked`): its services go, as an ended invite's. Any thread. */
     std::function<void(const std::string& provider)> provider_revoked;
   };
@@ -156,6 +159,9 @@ private:
   bool Initialized() const { return ports_.initialized && ports_.initialized(); }
   bool MessagingReady() const { return ports_.messaging_ready && ports_.messaging_ready(); }
   IdentityStore* Identity() const { return ports_.identity ? ports_.identity() : nullptr; }
+
+  /** Keeps `receipt`, which our relay `origin` answered a registration with, in `receipts`; logged when it is not kept. */
+  void KeepReceipt(ProviderReceipts& receipts, const Object& receipt, const std::string& origin) const;
 
   RelayAccess& relays_;
   Ports ports_;

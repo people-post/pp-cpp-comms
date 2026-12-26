@@ -17,9 +17,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "account/types/Names.h"
 
@@ -78,11 +81,12 @@ protected:
   }
 
   /** The profile open and messaging up, as the hub answers once unlocked. */
-  void Ready() {
+  void Ready(std::function<std::optional<AccountCard>(const std::string&)> kept_card = {}) {
     registrations_.SetPorts({.initialized = []() { return true; },
                              .messaging_ready = []() { return true; },
                              .identity = [this]() { return identity_.get(); },
-                             .card = [this]() { return card_; }});
+                             .card = [this]() { return card_; },
+                             .kept_card = std::move(kept_card)});
   }
 
   /** The identity registered at the preferred relay, not near its expiry. */
@@ -124,31 +128,64 @@ TEST_F(ProviderRegistrationsTest, OurOtherRelaysRegistrationsOpenAndCloseWithThe
 }
 
 // A registration that answered a provider receipt (pp-specs PROVIDER_RECEIPT.md) has it kept with the profile, in
-// provider_receipts.json: it opens and closes with the profile, and is there again after a restart.
-TEST_F(ProviderRegistrationsTest, AReceiptTheRegistrationAnsweredIsKeptWithTheProfile) {
-  Ready();
+// provider_receipts.json, when it names the provider the relay is a registrar of: it opens and closes with the profile,
+// and is there again after a restart. One naming another provider is not kept, nor one from a relay of no known provider.
+TEST_F(ProviderRegistrationsTest, AReceiptIsKeptWithTheProfileFromItsProvidersRelayOnly) {
+  const pp::core::test::ReceiptWorld world;
+  const std::string origin = "https://relay.example/api/relay";
+  RelayAccess::Settings settings;
+  settings.relay.base_url = origin;
+  settings.relay.relay_id = world.relay_id.ToString();
+  relays_.Open(settings, dir_.string(), {});
+  relays_.ApplyClients(settings);
+  ASSERT_TRUE(relays_.Pins()->Expect(origin, world.relay_id));
+  std::optional<AccountCard> card;
+  Ready([&card, &world](const std::string& account) {
+    return account == world.provider.account_id ? card : std::nullopt;
+  });
   EXPECT_EQ(registrations_.Receipts(), nullptr) << "before the profile opens";
   registrations_.Open(*identity_, dir_.string());
   ASSERT_NE(registrations_.Receipts(), nullptr);
-  EXPECT_TRUE(registrations_.Receipts()->Held().empty());
+  const auto finish_with = [this](const pp::core::test::SeededKey& provider) {
+    RegistrationResult result;
+    result.success = true;
+    result.account_id = identity_->Get().value().account_id;
+    result.receipt = ProviderReceiptToJson(IssueProviderReceipt(ProviderReceiptTerms{.provider = provider.account_id,
+                                                                                     .account_id = result.account_id,
+                                                                                     .issued_at = util::NowUnixMs()},
+                                                                provider.Signer())
+                                               .value());
+    ASSERT_TRUE(static_cast<bool>(registrations_.FinishRegistration(result, result.account_id)));
+  };
+  finish_with(world.provider);
+  EXPECT_TRUE(registrations_.Receipts()->Held().empty()) << "nobody named as this relay's provider";
 
-  const auto provider = pp::core::test::SeededKey::Of("provider", 0x21);
-  RegistrationResult result;
-  result.success = true;
-  result.account_id = identity_->Get().value().account_id;
-  result.receipt = ProviderReceiptToJson(IssueProviderReceipt(ProviderReceiptTerms{.provider = provider.account_id,
-                                                                                   .account_id = result.account_id,
-                                                                                   .issued_at = util::NowUnixMs()},
-                                                              provider.Signer())
-                                             .value());
-  ASSERT_TRUE(static_cast<bool>(registrations_.FinishRegistration(result, result.account_id)));
+  RelayCertificateBody body{.founding = world.operators,
+                            .changes = {},
+                            .sequence = 1,
+                            .issued_at = 1,
+                            .origins = {origin},
+                            .transport_key = world.relay_transport.Typed(),
+                            .signing_key = world.relay_signing.Typed(),
+                            .ext = WithRelayOwner({}, world.provider.account_id).value()};
+  const auto blob = SignRelayCertificate(
+      body, {OperatorSigner{.signer_index = 0, .secret_key = world.relay_operator.signing.secret_key}});
+  ASSERT_TRUE(relays_.Pins()->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
+  card = world.ProviderCard();
+  finish_with(world.other);
+  EXPECT_TRUE(registrations_.Receipts()->Held().empty()) << "another provider's";
+  finish_with(world.provider);
   ASSERT_EQ(registrations_.Receipts()->Held().size(), 1u);
-  EXPECT_EQ(registrations_.Receipts()->Held()[0].receipt.provider, provider.account_id);
+  EXPECT_EQ(registrations_.Receipts()->Held()[0].receipt.provider, world.provider.account_id);
+  EXPECT_EQ(registrations_.Receipts()->Held()[0].registrar, origin);
 
   registrations_.Close();
   EXPECT_EQ(registrations_.Receipts(), nullptr);
   registrations_.Open(*identity_, dir_.string());
   EXPECT_EQ(registrations_.Receipts()->Held().size(), 1u) << "kept in the profile";
+  registrations_.Close();
+  relays_.CloseWorkflows();
+  relays_.CloseClients();
 }
 
 TEST_F(ProviderRegistrationsTest, RegisterAndFinishAreRefusedUntilTheProfileIsOpenAndWriteNothing) {
