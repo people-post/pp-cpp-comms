@@ -72,6 +72,7 @@
 #include "core/net/IPushDeviceClient.h"
 #include "messaging/hub/HubNetworkOwner.h"
 #include "messaging/hub/HubSettings.h"
+#include "messaging/hub/RelayOwnerPay.h"
 #include "delivery/BackendClientSet.h"
 #include "delivery/hub/LinkStatus.h"
 #include "delivery/hub/RelayAccess.h"
@@ -457,6 +458,8 @@ public:
   OwnAccount& Account() { return own_account_; }
   KnownPeople& People() { return known_people_; }
   ProviderRegistrations& Registrations() { return registrations_; }
+  /** Paying the owner of a node relay: what the relay answers and its line in the chat, in one call. */
+  RelayOwnerPay& OwnerPay() { return owner_pay_; }
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const;
   /** Profile data directory used for stores and client-compat cache. */
@@ -893,8 +896,6 @@ private:
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */
-  /** A pay read's new facts, as Local lines in the chat with the relay's owner (NodeRelayChat). */
-  void NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment);
   void SweepRelayGrantsSoon();
   /** Join requests, previews, refusals and confirms by invite link, on the control lane. */
   void BindGroupLinkJoinFamily();
@@ -1025,6 +1026,8 @@ private:
   std::unique_ptr<RelayGrantPeers> grant_peers_;
   /** A node relay in the 1:1 chat with its owner or invitee: the invite's lines, the invitee's Local pay lines. */
   std::unique_ptr<NodeRelayChat> node_relay_chat_;
+  /** Paying a relay's owner, with its lines in the chat above. */
+  RelayOwnerPay owner_pay_{relays_.NodeRelays(), [this]() { return node_relay_chat_.get(); }};
   /** Renews the grants in time (and issues missing ones) while messaging runs. */
   uint64_t relay_grant_timer_id_ = 0;
   static constexpr int64_t kRelayGrantSweepIntervalMs = 6LL * 60 * 60 * 1000;

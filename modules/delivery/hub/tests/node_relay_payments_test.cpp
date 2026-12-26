@@ -447,7 +447,7 @@ TEST_F(NodeRelayPaymentsTest, AQuoteThatDoesNotMatchIsAskedForOnceMoreThenRefuse
     node_->quotes = {wrong};
     const auto quote = payments.Quote(relay_id_, 3);
     ASSERT_FALSE(quote) << "not shown";
-    EXPECT_EQ(quote.error().message, NodeRelayPayments::kQuoteMismatch);
+    EXPECT_EQ(quote.error().message, kRelayQuoteMismatch);
     EXPECT_EQ(node_->Count("offers"), 2u) << "the offer read again";
     EXPECT_EQ(node_->Count("pay-quote"), 2u) << "asked once more";
   }
@@ -607,7 +607,7 @@ TEST_F(NodeRelayPaymentsTest, AnOfferOlderThanOneSeenIsNotCurrentAndNeverPaid) {
   node_->quotes = {Pending(3)}; // it would match the earlier offer
   const auto quote = payments.Quote(relay_id_, 3);
   ASSERT_FALSE(quote);
-  EXPECT_EQ(quote.error().message, NodeRelayPayments::kOfferNotCurrent);
+  EXPECT_EQ(quote.error().message, kRelayOfferNotCurrent);
   EXPECT_EQ(node_->Count("pay-quote"), 0u) << "none asked for";
 
   const auto status = payments.Status(relay_id_);

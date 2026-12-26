@@ -222,7 +222,7 @@ Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const ui
     }
     if (offer->not_current) {
       logging::getLogger("NodeRelays").warning << "the node relay serves an older offer than one seen: no quote";
-      return Error(kOfferNotCurrent);
+      return Error(kRelayOfferNotCurrent);
     }
     auto answer = Ask(*reach, periods, relay->invite);
     if (!answer) {
@@ -236,7 +236,7 @@ Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const ui
     logging::getLogger("NodeRelays").warning << "node relay quote does not match its owner's offer"
                                              << (attempt == 0 ? ": reading the offer again" : ": not shown");
   }
-  return Error(kQuoteMismatch);
+  return Error(kRelayQuoteMismatch);
 }
 
 Roe<NodeRelayPayment> NodeRelayPayments::Status(const RelayId& relay_id) {

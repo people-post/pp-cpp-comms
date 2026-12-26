@@ -51,12 +51,41 @@ public:
     std::function<void()> announce;
     /** The page reads the list again. */
     std::function<void()> changed;
+    /** Messaging is up, and the owner does not shut down (any thread): invites are read at our relays. */
+    std::function<bool()> ready;
   };
 
   NodeRelayAccess() = default;
   ~NodeRelayAccess();
   NodeRelayAccess(const NodeRelayAccess&) = delete;
   NodeRelayAccess& operator=(const NodeRelayAccess&) = delete;
+
+  // --- What a page calls. With no profile open a change says NodeRelaysWorkflow::kClosed and a list is empty ---------
+  /** Our node relays, each with its state. */
+  std::vector<NodeRelayStatus> Status() const;
+  /** NodeRelaysWorkflow::Add, Remove, LinkText and SetDelivery. Add and Remove block: a worker. */
+  Roe<void> Add(const std::string& link_text);
+  Roe<void> Remove(const RelayId& relay_id);
+  Roe<std::string> LinkText(const RelayId& relay_id) const;
+  Roe<void> SetDelivery(DeliveryMode mode);
+  /** RelayInvites: invites `account_id` to our relay `relay_id`; its invites from us end. Both block: a worker. */
+  Roe<void> Invite(const std::string& account_id, const RelayId& relay_id);
+  Roe<void> RevokeInvites(const std::string& account_id, bool delete_mail);
+  /** Our invites to `relay_id` as this device has them; who joined since is read at the relay meanwhile. */
+  std::vector<IssuedInvite> IssuedInvites(const RelayId& relay_id);
+  /**
+   * Our invites' relays (`relay_id` and/or those of `invitee`; none: any) are read on a worker, each at most once per
+   * RelayInvites::kReadAgainMs: the app looks at them. Nothing before messaging is up.
+   */
+  void ReadInvitesSoon(const std::optional<RelayId>& relay_id, const std::optional<std::string>& invitee);
+  /** The invites we hold and have not answered; Join and Not now on one. Accept blocks: a worker. */
+  std::vector<ReceivedInvite> PendingInvites() const;
+  Roe<void> AcceptInvite(const RelayId& relay_id);
+  Roe<void> DeclineInvite(const RelayId& relay_id);
+  /** The owner's end notice and offer on our relay (NodeRelayPayments::SetEnd, SetOfferResult). They block: a worker. */
+  Roe<RelayEndSetOutcome> SetEnd(const RelayId& relay_id, int64_t ends_at_ms);
+  Roe<RelayOfferSetResult> SetOffer(const RelayId& relay_id, const RelayOffer& terms,
+                                    const std::optional<RelayPayTo>& pay_to);
 
   /** The profile's list (`<data_dir>/our_node_relays.json`) and its workflow. */
   void Open(const std::string& data_dir, Ports ports);

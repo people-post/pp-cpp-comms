@@ -2,6 +2,7 @@
 
 #include "delivery/AmpRelayIdentity.h"
 
+#include "common/runtime/AppRuntime.h"
 #include "core/error/AppError.h"
 #include "core/net/RelayAudience.h"
 #include "core/net/RegistrationSignPayload.h"
@@ -177,6 +178,74 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
   };
   payments.revoked = [this](const RelayId& relay_id) { MembershipRevoked(relay_id); };
   payments_ = std::make_unique<NodeRelayPayments>(*store_, *offer_marks_, std::move(payments));
+}
+
+std::vector<NodeRelayStatus> NodeRelayAccess::Status() const {
+  return workflow_ ? workflow_->Status() : std::vector<NodeRelayStatus>{};
+}
+
+Roe<void> NodeRelayAccess::Add(const std::string& link_text) {
+  return workflow_ ? workflow_->Add(link_text) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::Remove(const RelayId& relay_id) {
+  return workflow_ ? workflow_->Remove(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<std::string> NodeRelayAccess::LinkText(const RelayId& relay_id) const {
+  return workflow_ ? workflow_->LinkText(relay_id) : Roe<std::string>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::SetDelivery(const DeliveryMode mode) {
+  return workflow_ ? workflow_->SetDelivery(mode) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::Invite(const std::string& account_id, const RelayId& relay_id) {
+  return invites_ ? invites_->Invite(account_id, relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::RevokeInvites(const std::string& account_id, const bool delete_mail) {
+  return invites_ ? invites_->Revoke(account_id, delete_mail) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+std::vector<IssuedInvite> NodeRelayAccess::IssuedInvites(const RelayId& relay_id) {
+  if (!invites_) {
+    return {};
+  }
+  ReadInvitesSoon(relay_id, std::nullopt); // the person looks: who joined since, read at the relay
+  return invites_->IssuedTo(relay_id);
+}
+
+void NodeRelayAccess::ReadInvitesSoon(const std::optional<RelayId>& relay_id,
+                                      const std::optional<std::string>& invitee) {
+  AppRuntime::PostWorkerNormal([this, relay_id, invitee]() {
+    if (invites_ && ports_.ready && ports_.ready()) {
+      invites_->Read(relay_id, invitee); // each relay at most once per RelayInvites::kReadAgainMs
+    }
+  });
+}
+
+std::vector<ReceivedInvite> NodeRelayAccess::PendingInvites() const {
+  return invites_ ? invites_->Pending() : std::vector<ReceivedInvite>{};
+}
+
+Roe<void> NodeRelayAccess::AcceptInvite(const RelayId& relay_id) {
+  return invites_ ? invites_->Join(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::DeclineInvite(const RelayId& relay_id) {
+  return invites_ ? invites_->NotNow(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<RelayEndSetOutcome> NodeRelayAccess::SetEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
+  return payments_ ? payments_->SetEnd(relay_id, ends_at_ms)
+                   : Roe<RelayEndSetOutcome>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<RelayOfferSetResult> NodeRelayAccess::SetOffer(const RelayId& relay_id, const RelayOffer& terms,
+                                                   const std::optional<RelayPayTo>& pay_to) {
+  return payments_ ? payments_->SetOfferResult(relay_id, terms, pay_to)
+                   : Roe<RelayOfferSetResult>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {

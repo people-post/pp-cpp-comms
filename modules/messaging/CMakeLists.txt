@@ -145,6 +145,7 @@ if(NOT PP_HEADLESS)
       hub/QueuedResend.cpp
       hub/RecordsNetwork.cpp
       hub/ProfileData.cpp
+      hub/RelayOwnerPay.cpp
       hub/SessionRuntimes.cpp
     PUBLIC_LIBS
       pp_account_hub

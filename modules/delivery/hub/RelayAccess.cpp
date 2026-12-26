@@ -84,6 +84,7 @@ void RelayAccess::Open(const Settings& settings, const std::string& data_dir, My
   node.announce = my_relays.announce;
   node.account_id = [this]() { return ports_.account_id ? ports_.account_id() : std::string(); };
   node.changed = [this]() { NotifyOurRelaysChanged(); };
+  node.ready = [this]() { return MessagingReady() && !Stopping(); };
   node_relays_.Open(data_dir_, std::move(node));
   // A send's Amp copies: our node relays' clients, or another account's proven over Amp; on the background, never in
   // the send's way.

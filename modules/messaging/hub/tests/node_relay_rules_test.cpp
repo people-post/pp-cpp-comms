@@ -2,7 +2,6 @@
 // closed and the lists are empty; paying the owner of a relay we are invited to writes the line it says into the chat
 // with them in the same call: the owner's end notice from its offers, the card from a quote, "seen" and the paid time
 // from a status; a refusal and an answer that revoked us write none. The relay answers from memory, no mesh.
-#include "messaging/hub/ConversationsFacade.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
@@ -10,6 +9,7 @@
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "common/runtime/AppRuntime.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/ProfileSecretsEngine.h"
@@ -23,7 +23,7 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -49,6 +49,10 @@ RelayId RelayOf(const uint8_t fill) {
 class FriendsRelay final : public IRelayLink {
 public:
   Roe<RelayAnswer> Call(const std::string_view op, const Object& /*body*/) override {
+    if (op == "owner-members") {
+      ++members_read;
+      return RelayAnswer{.status = 200, .body = R"({"members":[]})"};
+    }
     if (op == "offers") {
       return RelayAnswer{.status = 200, .body = DumpJson(RelayOffersAnswerToJson(offers))};
     }
@@ -68,6 +72,7 @@ public:
   RelayPayQuote quote;
   RelayMembership membership = RelayMembership::kUnstated;
   bool refused = false;
+  std::atomic<int> members_read{0};
 };
 
 /** The network's way to node relays: the friend's, whatever PeerId is asked for. */
@@ -183,7 +188,6 @@ protected:
   std::unique_ptr<ProfileData> profile_;
   SessionRuntimes runtimes_;
   test::TestOwner<ConversationsHub> hub_{runtimes_};
-  ConversationsFacade facade_{*hub_};
 };
 
 TEST_F(NodeRelayRulesTest, WithNoProfileOpenEveryChangeSaysTheListIsClosedAndTheListsAreEmpty) {
@@ -191,27 +195,51 @@ TEST_F(NodeRelayRulesTest, WithNoProfileOpenEveryChangeSaysTheListIsClosedAndThe
     ASSERT_FALSE(refused) << what;
     EXPECT_EQ(refused.error().message, NodeRelaysWorkflow::kClosed) << what;
   };
-  closed(facade_.AddNodeRelay("a link"), "add");
-  closed(facade_.RemoveNodeRelay(relay_id_), "remove");
-  closed(facade_.NodeRelayLinkText(relay_id_), "link text");
-  closed(facade_.SetDelivery(DeliveryMode{}), "delivery");
-  closed(facade_.InviteToMyRelay("account:a", relay_id_), "invite");
-  closed(facade_.RevokeRelayInvites("account:a", false), "revoke");
-  closed(facade_.AcceptRelayInvite(relay_id_), "accept");
-  closed(facade_.DeclineRelayInvite(relay_id_), "decline");
-  closed(facade_.NodeRelayOffersAnswer(relay_id_), "offers");
-  closed(facade_.SetNodeRelayEnd(relay_id_, 0), "end");
-  closed(facade_.SetNodeRelayOfferResult(relay_id_, RelayOffer{}, std::nullopt), "offer");
-  closed(facade_.NodeRelayPayQuote(relay_id_, 1), "quote");
-  closed(facade_.NodeRelayPayStatus(relay_id_), "status");
-  EXPECT_TRUE(facade_.NodeRelays().empty());
-  EXPECT_TRUE(facade_.RelayInvitesIssued(relay_id_).empty());
-  EXPECT_TRUE(facade_.PendingRelayInvites().empty());
+  closed(runtimes_.relays.NodeRelays().Add("a link"), "add");
+  closed(runtimes_.relays.NodeRelays().Remove(relay_id_), "remove");
+  closed(runtimes_.relays.NodeRelays().LinkText(relay_id_), "link text");
+  closed(runtimes_.relays.NodeRelays().SetDelivery(DeliveryMode{}), "delivery");
+  closed(runtimes_.relays.NodeRelays().Invite("account:a", relay_id_), "invite");
+  closed(runtimes_.relays.NodeRelays().RevokeInvites("account:a", false), "revoke");
+  closed(runtimes_.relays.NodeRelays().AcceptInvite(relay_id_), "accept");
+  closed(runtimes_.relays.NodeRelays().DeclineInvite(relay_id_), "decline");
+  closed(hub_->OwnerPay().OffersAnswer(relay_id_), "offers");
+  closed(runtimes_.relays.NodeRelays().SetEnd(relay_id_, 0), "end");
+  closed(runtimes_.relays.NodeRelays().SetOffer(relay_id_, RelayOffer{}, std::nullopt), "offer");
+  closed(hub_->OwnerPay().Quote(relay_id_, 1), "quote");
+  closed(hub_->OwnerPay().Status(relay_id_), "status");
+  EXPECT_TRUE(runtimes_.relays.NodeRelays().Status().empty());
+  EXPECT_TRUE(runtimes_.relays.NodeRelays().IssuedInvites(relay_id_).empty());
+  EXPECT_TRUE(runtimes_.relays.NodeRelays().PendingInvites().empty());
+}
+
+TEST_F(NodeRelayRulesTest, LookingAtOurRelaysInvitesReadsThereWhoJoinedOnceMessagingIsUp) {
+  ASSERT_NO_FATAL_FAILURE(OpenInvited());
+  OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store();
+  OurNodeRelaysList list = kept->List();
+  list.issued.push_back(IssuedInvite{.relay_id = relay_id_,
+                                     .invitee_account_id = ann_.account_id,
+                                     .issued_at = now_ - 1000,
+                                     .expires_at = now_ + kDayMs,
+                                     .link = NodeRelayLink{.peer_id = "QmNode", .relay_id = relay_id_}});
+  ASSERT_TRUE(kept->Replace(list));
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  EXPECT_EQ(runtimes_.relays.NodeRelays().IssuedInvites(relay_id_).size(), 1u) << "as this device has them, at once";
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(relay_->members_read, 1);
+  (void)runtimes_.relays.NodeRelays().IssuedInvites(relay_id_);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(relay_->members_read, 1) << "read lately";
+  hub_->Shutdown();
+  runtimes_.relays.NodeRelays().ReadInvitesSoon(std::nullopt, std::nullopt);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(relay_->members_read, 1) << "closed: nothing read";
+  AppRuntime::Shutdown();
 }
 
 TEST_F(NodeRelayRulesTest, AnOffersReadWritesTheOwnersEndNoticeIntoTheChatOnce) {
   ASSERT_NO_FATAL_FAILURE(OpenInvited());
-  ASSERT_TRUE(facade_.NodeRelayOffersAnswer(relay_id_));
+  ASSERT_TRUE(hub_->OwnerPay().OffersAnswer(relay_id_));
   EXPECT_TRUE(Lines().empty()) << "it does not stop: nothing to say";
 
   auto notice = SignRelayEndNotice(
@@ -220,8 +248,8 @@ TEST_F(NodeRelayRulesTest, AnOffersReadWritesTheOwnersEndNoticeIntoTheChatOnce) 
       AnnSigns());
   ASSERT_TRUE(notice) << notice.error().message;
   relay_->offers.end = *notice;
-  ASSERT_TRUE(facade_.NodeRelayOffersAnswer(relay_id_));
-  ASSERT_TRUE(facade_.NodeRelayOffersAnswer(relay_id_));
+  ASSERT_TRUE(hub_->OwnerPay().OffersAnswer(relay_id_));
+  ASSERT_TRUE(hub_->OwnerPay().OffersAnswer(relay_id_));
   const auto lines = Lines();
   ASSERT_EQ(lines.size(), 1u);
   EXPECT_EQ(lines[0].kind, NodeRelayLineKind::NodeStops);
@@ -230,7 +258,7 @@ TEST_F(NodeRelayRulesTest, AnOffersReadWritesTheOwnersEndNoticeIntoTheChatOnce) 
 
 TEST_F(NodeRelayRulesTest, AQuoteWritesItsCardAndAStatusWhatItSays) {
   ASSERT_NO_FATAL_FAILURE(OpenInvited());
-  auto quote = facade_.NodeRelayPayQuote(relay_id_, 1);
+  auto quote = hub_->OwnerPay().Quote(relay_id_, 1);
   ASSERT_TRUE(quote) << quote.error().message;
   EXPECT_FALSE(quote->request_text.empty());
   auto lines = Lines();
@@ -241,7 +269,7 @@ TEST_F(NodeRelayRulesTest, AQuoteWritesItsCardAndAStatusWhatItSays) {
   relay_->quote.state = RelayPayState::kCredited;
   relay_->quote.received = kPrice;
   relay_->quote.paid_until = now_ + 60 * kDayMs;
-  ASSERT_TRUE(facade_.NodeRelayPayStatus(relay_id_));
+  ASSERT_TRUE(hub_->OwnerPay().Status(relay_id_));
   lines = Lines();
   ASSERT_EQ(lines.size(), 2u);
   EXPECT_EQ(lines[0].card_state, NodePayCardState::Credited) << "the card, in place";
@@ -252,12 +280,12 @@ TEST_F(NodeRelayRulesTest, AQuoteWritesItsCardAndAStatusWhatItSays) {
 TEST_F(NodeRelayRulesTest, ARefusalAndAnAnswerThatRevokedUsWriteNoLine) {
   ASSERT_NO_FATAL_FAILURE(OpenInvited());
   relay_->refused = true;
-  auto refused = facade_.NodeRelayPayStatus(relay_id_);
+  auto refused = hub_->OwnerPay().Status(relay_id_);
   ASSERT_TRUE(refused) << refused.error().message;
   EXPECT_EQ(refused->outcome, RelayPayQuoteOutcome::kPaymentUnavailable);
   relay_->refused = false;
   relay_->membership = RelayMembership::kRevoked;
-  auto revoked = facade_.NodeRelayPayStatus(relay_id_);
+  auto revoked = hub_->OwnerPay().Status(relay_id_);
   ASSERT_TRUE(revoked) << revoked.error().message;
   EXPECT_TRUE(revoked->revoked);
   EXPECT_TRUE(Lines().empty());

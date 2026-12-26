@@ -3702,108 +3702,65 @@ Roe<OurRelaysStatus> ConversationsHub::OurRelays() {
 }
 
 Roe<void> ConversationsHub::AddNodeRelay(const std::string& text) {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->Add(text) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().Add(text);
 }
 
 Roe<void> ConversationsHub::RemoveNodeRelay(const RelayId& relay_id) {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->Remove(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().Remove(relay_id);
 }
 
 Roe<std::string> ConversationsHub::NodeRelayLinkText(const RelayId& relay_id) {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->LinkText(relay_id) : Roe<std::string>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().LinkText(relay_id);
 }
 
 Roe<void> ConversationsHub::InviteToMyRelay(const std::string& account_id, const RelayId& relay_id) {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->Invite(account_id, relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().Invite(account_id, relay_id);
 }
 
 Roe<void> ConversationsHub::RevokeRelayInvites(const std::string& account_id, const bool delete_mail) {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->Revoke(account_id, delete_mail) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().RevokeInvites(account_id, delete_mail);
 }
 
 std::vector<IssuedInvite> ConversationsHub::RelayInvitesIssued(const RelayId& relay_id) {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  if (!invites) {
-    return {};
-  }
-  ReadRelayInvitesSoon(relay_id, std::nullopt); // the person looks: who joined since, read at the relay
-  return invites->IssuedTo(relay_id);
+  return relays_.NodeRelays().IssuedInvites(relay_id);
 }
 
 void ConversationsHub::ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id,
                                             const std::optional<std::string>& invitee) {
-  AppRuntime::PostWorkerNormal([this, relay_id, invitee]() {
-    if (!IsMessagingReady() || shutdown_requested_.load(std::memory_order_acquire)) {
-      return;
-    }
-    if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
-      invites->Read(relay_id, invitee); // each relay at most once per RelayInvites::kReadAgainMs
-    }
-  });
+  relays_.NodeRelays().ReadInvitesSoon(relay_id, invitee);
 }
 
 std::vector<ReceivedInvite> ConversationsHub::PendingRelayInvites() {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->Pending() : std::vector<ReceivedInvite>{};
+  return relays_.NodeRelays().PendingInvites();
 }
 
 Roe<void> ConversationsHub::AcceptRelayInvite(const RelayId& relay_id) {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->Join(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().AcceptInvite(relay_id);
 }
 
 Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
-  RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->NotNow(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().DeclineInvite(relay_id);
 }
 
 Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& relay_id) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  auto answer =
-      payments ? payments->OffersAnswer(relay_id) : Roe<RelayOffersAnswer>(Error(NodeRelaysWorkflow::kClosed));
-  if (answer && node_relay_chat_) {
-    node_relay_chat_->NoteOffers(relay_id, *answer); // the owner's node stops: a line, once
-  }
-  return answer;
-}
-
-void ConversationsHub::NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment) {
-  if (payment && !payment->revoked && payment->outcome == RelayPayQuoteOutcome::kAnswered && node_relay_chat_) {
-    node_relay_chat_->NotePayment(relay_id, payment->quote, !payment->request_text.empty());
-  }
+  return owner_pay_.OffersAnswer(relay_id);
 }
 
 Roe<RelayEndSetOutcome> ConversationsHub::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->SetEnd(relay_id, ends_at_ms)
-                  : Roe<RelayEndSetOutcome>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().SetEnd(relay_id, ends_at_ms);
 }
 
 Roe<RelayOfferSetResult> ConversationsHub::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
                                                                    const std::optional<RelayPayTo>& pay_to) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->SetOfferResult(relay_id, terms, pay_to)
-                  : Roe<RelayOfferSetResult>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().SetOffer(relay_id, terms, pay_to);
 }
 
 Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  auto quote =
-      payments ? payments->Quote(relay_id, periods) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
-  NotePayment(relay_id, quote);
-  return quote;
+  return owner_pay_.Quote(relay_id, periods);
 }
 
 Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayStatus(const RelayId& relay_id) {
-  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  auto status = payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
-  NotePayment(relay_id, status);
-  return status;
+  return owner_pay_.Status(relay_id);
 }
 
 Roe<RelayOwnerStatus> ConversationsHub::NodeRelayOwnerStatus(const RelayId& relay_id) {
@@ -3815,8 +3772,7 @@ Roe<NodeRelayMembers> ConversationsHub::NodeRelayOwnerMembers(const RelayId& rel
 }
 
 Roe<void> ConversationsHub::SetDelivery(const DeliveryMode mode) {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->SetDelivery(mode) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return relays_.NodeRelays().SetDelivery(mode);
 }
 
 DeliveryMode ConversationsHub::Delivery() {
@@ -3828,8 +3784,7 @@ std::shared_ptr<IRelayTransport> ConversationsHub::NodeClaimTransport(const Node
 }
 
 std::vector<NodeRelayStatus> ConversationsHub::NodeRelays() {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->Status() : std::vector<NodeRelayStatus>{};
+  return relays_.NodeRelays().Status();
 }
 
 Roe<void> ConversationsHub::AddOurRelay(const std::string& typed) {
