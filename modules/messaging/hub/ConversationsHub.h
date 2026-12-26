@@ -431,7 +431,7 @@ public:
   /** The message client of our relay at `origin` (shared; none when it is not ours). The app lab's probe. */
   std::shared_ptr<IRelayClient> OurRelayClient(const std::string& origin) const;
   /** The profile's relay pins; none before the stores open and after Shutdown. */
-  std::shared_ptr<RelayPins> RelayIdentityPins() const { return relays_.Pins(); }
+  std::shared_ptr<RelayPins> RelayIdentityPins() const;
   /** Our account on our other relays; none before Initialize and after Shutdown. Any thread. */
   std::shared_ptr<RelayRegistrationsWorkflow> OtherRelayRegistrations() const;
   /** My relays changed (a relay answered our registration, the list changed): read them again. Runs on any thread. */
@@ -448,7 +448,7 @@ public:
   void OfferOrgRelayCertificate(const std::string& certificate_b64);
   /** Registers on our other relays that are due, off the caller's thread (after the preferred one, on a timer). */
   void RegisterOnOtherRelaysSoon();
-  PushBindingGate& PushGate() { return relays_.PushGate(); }
+  PushBindingGate& PushGate();
   /**
    * Our relays (delivery's): the backend's clients, the relays this account uses and their pins, and the push bindings
    * (PushDeviceCoordinator takes it). The session's (SessionRuntimes), for the hub's whole life.
@@ -596,7 +596,7 @@ public:
   /** Makes a relay of ours the preferred one; blocks: a worker. */
   Roe<void> MakeOurRelayPreferred(const std::string& origin);
   /** The account locker: publish this account's state; fetch a seed's. Null until messaging is built. */
-  AccountLockerWorkflow* AccountLocker() { return own_account_.Locker(); }
+  AccountLockerWorkflow* AccountLocker();
   /** Publish the account locker once a burst of changes settles; no-op before messaging or without a seed. */
   void PublishAccountLockerSoon();
   /**
@@ -810,7 +810,7 @@ public:
   void SetHost(Host host) { host_ = host; }
   const Host& HostKind() const { return host_; }
   /** The endpoints an empty config entry falls back to (the app's platform defaults); set before Initialize. */
-  void SetBackendDefaults(BackendClientSet::Endpoints defaults) { relays_.SetDefaults(std::move(defaults)); }
+  void SetBackendDefaults(BackendClientSet::Endpoints defaults);
   /**
    * Whether this device is in the live session `session_id` right now with `inviter` in it (the app's to say: the
    * session's participants ride the hub, messaging never names them). A stranger's group invite made there may reach

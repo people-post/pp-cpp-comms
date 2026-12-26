@@ -3,6 +3,7 @@
 
 #include "delivery/hub/NodeRelayAccess.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/error/AppError.h"
 #include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
@@ -57,11 +58,11 @@ protected:
     }
     NodeRelayAccess::Ports ports;
     ports.account_id = [] { return std::string("account:me"); };
-    access_.Open(dir_.string(), std::move(ports));
+    access_.Open(kOwner, dir_.string(), std::move(ports));
   }
   void TearDown() override {
     pump_.reset();
-    access_.Close();
+    access_.Close(kOwner);
     if (server_) {
       server_->StopServing();
       server_.reset();
@@ -75,7 +76,7 @@ protected:
   /** The mesh is up: A's ports (its relay calls and watches) on the harness's runtime. */
   void Attach() {
     ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
-    access_.AttachMesh(AmpRelayLinks(*ports_a_), {});
+    access_.AttachMesh(kOwner, AmpRelayLinks(*ports_a_), {});
   }
   /** The calls block, as on a worker: the harness is driven meanwhile, as a product's driver thread does. */
   void PumpInBackground() {
@@ -97,14 +98,14 @@ protected:
 };
 
 TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistration) {
-  EXPECT_TRUE(access_.Inboxes().empty()) << "no mesh: no client";
+  EXPECT_TRUE(access_.Inboxes(kOwner).empty()) << "no mesh: no client";
   Attach();
   const std::string key = NodeRelayKey(IdOf(0x21));
-  const auto inboxes = access_.Inboxes();
+  const auto inboxes = access_.Inboxes(kOwner);
   ASSERT_EQ(inboxes.size(), 1u);
   EXPECT_EQ(inboxes[0].origin, key);
   ASSERT_NE(inboxes[0].client, nullptr);
-  const auto registrations = access_.Registrations();
+  const auto registrations = access_.Registrations(kOwner);
   ASSERT_EQ(registrations.size(), 1u);
   EXPECT_EQ(registrations[0].origin, key);
   ASSERT_NE(registrations[0].client, nullptr);
@@ -112,17 +113,17 @@ TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistr
   EXPECT_EQ(access_.CardEntries().size(), 1u);
   EXPECT_EQ(access_.OwnedBy("account:me"), std::vector<RelayId>{IdOf(0x21)});
 
-  access_.Rebuild();
-  EXPECT_EQ(access_.Inboxes()[0].client, inboxes[0].client) << "a relay still listed keeps its clients";
+  access_.Rebuild(kOwner);
+  EXPECT_EQ(access_.Inboxes(kOwner)[0].client, inboxes[0].client) << "a relay still listed keeps its clients";
 }
 
 TEST_F(NodeRelayAccessTest, TheClientsGoWithTheMeshAndOneStillHeldReachesNoPort) {
   Attach();
   // Held past the detach, as a registration in flight would hold it (register_start: unsigned, straight to the relay).
-  const std::shared_ptr<IRegistrationClient> held = access_.Registrations().at(0).client;
-  access_.DetachMesh();
-  EXPECT_TRUE(access_.Inboxes().empty());
-  EXPECT_TRUE(access_.Registrations().empty());
+  const std::shared_ptr<IRegistrationClient> held = access_.Registrations(kOwner).at(0).client;
+  access_.DetachMesh(kOwner);
+  EXPECT_TRUE(access_.Inboxes(kOwner).empty());
+  EXPECT_TRUE(access_.Registrations(kOwner).empty());
   const auto started = held->StartRegistration("pk", "Ann", "kem");
   ASSERT_FALSE(started);
   EXPECT_EQ(AppError::CategoryOf(started.error()), ErrorCategory::Network);
@@ -132,10 +133,12 @@ TEST_F(NodeRelayAccessTest, TheClientsGoWithTheMeshAndOneStillHeldReachesNoPort)
 TEST_F(NodeRelayAccessTest, AnAmpClientIsOursOrOneThatCanBeProven) {
   const AmpRelay ours{.relay_id = IdOf(0x21)};
   const AmpRelay theirs{.relay_id = IdOf(0x31), .hints = {"/ip4/10.0.0.9/udp/443/adp/2/p2p/QmTheirs"}};
-  EXPECT_EQ(access_.AmpClient(theirs, {}), nullptr) << "no mesh: nothing reached";
+  EXPECT_EQ(access_.AmpClient(kOwner, theirs, {}), nullptr) << "no mesh: nothing reached";
   Attach();
-  EXPECT_EQ(access_.AmpClient(ours, {}), access_.Inboxes().at(0).client) << "ours: its own mailbox client";
-  EXPECT_EQ(access_.AmpClient(AmpRelay{.relay_id = IdOf(0x32), .hints = {"/ip4/10.0.0.9/udp/443/adp/2"}}, {}), nullptr)
+  EXPECT_EQ(access_.AmpClient(kOwner, ours, {}), access_.Inboxes(kOwner).at(0).client)
+      << "ours: its own mailbox client";
+  EXPECT_EQ(access_.AmpClient(kOwner, AmpRelay{.relay_id = IdOf(0x32), .hints = {"/ip4/10.0.0.9/udp/443/adp/2"}}, {}),
+            nullptr)
       << "no PeerId in its hints: nothing to dial";
 }
 
@@ -171,7 +174,7 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls);
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.relays[0].owner = "account:friend";
   list.received.push_back(ReceivedInvite{.invite = RelayInvite{.relay_id = IdOf(0x21),
                                                                .provider = "account:friend",
@@ -180,10 +183,10 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
                                                                .expires_at = 2,
                                                                .signature = "c2ln"},
                                          .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   Attach();
   PumpInBackground();
-  const auto client = access_.Registrations().at(0).client;
+  const auto client = access_.Registrations(kOwner).at(0).client;
   (void)client->FinishRegistration(
       "c1", "pk", "Me", SignedRelayCommand{.sign_version = 4, .audience = mesh_->peer_id_b, .signature = "s"}, "kem");
   std::lock_guard lock(mu);
@@ -200,7 +203,7 @@ TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshG
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls);
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.received.push_back(ReceivedInvite{
       .invite = RelayInvite{.relay_id = IdOf(0x22),
                             .provider = "account:friend",
@@ -209,11 +212,11 @@ TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshG
                             .expires_at = 2,
                             .signature = "c2ln"},
       .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x22), .addrs = {mesh_->ma_b}}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
-  access_.SetAccountPorts({.account_key = [](const std::string& account) -> std::optional<std::string> {
-    return account == "account:friend" ? std::optional<std::string>("a2V5") : std::nullopt;
-  }});
-  NodeRelayPayments* payments = access_.Payments();
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
+  access_.SetAccountPorts(kOwner, {.account_key = [](const std::string& account) -> std::optional<std::string> {
+                            return account == "account:friend" ? std::optional<std::string>("a2V5") : std::nullopt;
+                          }});
+  NodeRelayPayments* payments = access_.Payments(kOwner);
   ASSERT_NE(payments, nullptr);
   const auto down = payments->OffersAnswer(IdOf(0x22));
   ASSERT_FALSE(down);
@@ -227,7 +230,7 @@ TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshG
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].getString("op").value_or(""), "offers");
   }
-  access_.DetachMesh();
+  access_.DetachMesh(kOwner);
   const auto after = payments->OffersAnswer(IdOf(0x22));
   ASSERT_FALSE(after);
   EXPECT_EQ(static_cast<Err::Network>(after.error().code), Err::Network::Unreachable) << after.error().message;
@@ -259,7 +262,7 @@ TEST_F(NodeRelayAccessTest, AClaimCodesNodeIsCalledOverAmpUntilTheMeshGoes) {
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].getString("op").value_or(""), "claim");
   }
-  access_.DetachMesh();
+  access_.DetachMesh(kOwner);
   const auto after = transport->Call("claim", body);
   ASSERT_FALSE(after) << "held past the detach, it reaches no port";
   EXPECT_EQ(static_cast<Err::Network>(after.error().code), Err::Network::Unreachable) << after.error().message;
@@ -270,10 +273,10 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls);
-  access_.SetSigner(test::FakeRelaySigner());
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
   Attach();
   PumpInBackground();
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.relays[0].peer_id = mesh_->peer_id_b;
   list.issued.push_back(
       IssuedInvite{.relay_id = list.relays[0].relay_id,
@@ -281,13 +284,13 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
                    .issued_at = 1,
                    .expires_at = 2,
                    .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = list.relays[0].relay_id}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
-                         const relay_invite::LineState state) { marked.emplace_back(account, state); },
-       .invitable = [](const std::string&) { return true; }});
-  ASSERT_TRUE(access_.Invites()->Revoke("account:bob", true));
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+                                 const relay_invite::LineState state) { marked.emplace_back(account, state); },
+               .invitable = [](const std::string&) { return true; }});
+  ASSERT_TRUE(access_.Invites(kOwner)->Revoke("account:bob", true));
   {
     std::lock_guard lock(mu);
     ASSERT_EQ(calls.size(), 1u);
@@ -299,7 +302,7 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
     EXPECT_EQ(body->getIf<int64_t>("delete_mail").value_or(0), 1);
     EXPECT_FALSE(body->getString("signature").value_or("").empty()) << "signed by us";
   }
-  EXPECT_TRUE(access_.Store()->List().issued.empty()) << "nothing is sent: the relay tells the invitee";
+  EXPECT_TRUE(access_.Store(kOwner)->List().issued.empty()) << "nothing is sent: the relay tells the invitee";
   ASSERT_EQ(marked.size(), 1u);
   EXPECT_EQ(marked[0],
             (std::pair<std::string, relay_invite::LineState>{"account:bob", relay_invite::LineState::Ended}));
@@ -315,22 +318,22 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayListsHasJoined) {
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls, kBobMember);
-  access_.SetSigner(test::FakeRelaySigner());
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
   Attach();
   PumpInBackground();
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.issued.push_back(
       IssuedInvite{.relay_id = list.relays[0].relay_id,
                    .invitee_account_id = "account:bob",
                    .issued_at = 1,
                    .expires_at = 4102444800000,
                    .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = list.relays[0].relay_id}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<relay_invite::LineState> marked;
-  access_.SetAccountPorts({.mark = [&marked](const std::string&, const RelayId&, const std::string&,
-                                             const relay_invite::LineState state) { marked.push_back(state); },
-                           .invitable = [](const std::string&) { return true; }});
-  access_.Invites()->Check();
+  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&,
+                                                     const relay_invite::LineState state) { marked.push_back(state); },
+                                   .invitable = [](const std::string&) { return true; }});
+  access_.Invites(kOwner)->Check();
   {
     std::lock_guard lock(mu);
     ASSERT_EQ(calls.size(), 1u);
@@ -341,8 +344,8 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayListsHasJoined) {
     EXPECT_EQ(body->getString("after").value_or("?"), "");
     EXPECT_FALSE(body->getString("signature").value_or("").empty()) << "signed by us";
   }
-  ASSERT_EQ(access_.Store()->List().issued.size(), 1u);
-  EXPECT_TRUE(access_.Store()->List().issued[0].joined);
+  ASSERT_EQ(access_.Store(kOwner)->List().issued.size(), 1u);
+  EXPECT_TRUE(access_.Store(kOwner)->List().issued[0].joined);
   EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
 }
 
@@ -351,29 +354,29 @@ TEST_F(NodeRelayAccessTest, AnInviteAnotherDeviceOfOursSentIsReadAtItsLink) {
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls, kBobMember);
-  access_.SetSigner(test::FakeRelaySigner());
-  OurNodeRelaysList list = access_.Store()->List();
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.issued.push_back(
       IssuedInvite{.relay_id = IdOf(0x22),
                    .invitee_account_id = "account:bob",
                    .issued_at = 1,
                    .expires_at = 4102444800000,
                    .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x22), .addrs = {mesh_->ma_b}}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
-  ASSERT_EQ(access_.Store()->List().Find(IdOf(0x22)), nullptr) << "not listed here";
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
+  ASSERT_EQ(access_.Store(kOwner)->List().Find(IdOf(0x22)), nullptr) << "not listed here";
   std::vector<relay_invite::LineState> marked;
-  access_.SetAccountPorts({.mark = [&marked](const std::string&, const RelayId&, const std::string&,
-                                             const relay_invite::LineState state) { marked.push_back(state); },
-                           .invitable = [](const std::string&) { return true; }});
+  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&,
+                                                     const relay_invite::LineState state) { marked.push_back(state); },
+                                   .invitable = [](const std::string&) { return true; }});
   Attach();
   PumpInBackground();
-  access_.Invites()->Read(IdOf(0x22), std::nullopt);
+  access_.Invites(kOwner)->Read(IdOf(0x22), std::nullopt);
   {
     std::lock_guard lock(mu);
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].getString("op").value_or(""), "owner-members");
   }
-  EXPECT_TRUE(access_.Store()->List().issued[0].joined);
+  EXPECT_TRUE(access_.Store(kOwner)->List().issued[0].joined);
   EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
 }
 
@@ -401,8 +404,8 @@ TEST_F(NodeRelayAccessTest, TheOwnerReadsItsRelaysStatusAndEveryMember) {
     }
     return R"({"status":400,"body":{"error":"x","code":"invalid_request"}})";
   });
-  access_.SetSigner(test::FakeRelaySigner());
-  OurNodeRelaysList list = access_.Store()->List();
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   const NodeRelayLink link{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)};
   list.issued.push_back(IssuedInvite{
       .relay_id = IdOf(0x21), .invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 9, .link = link});
@@ -412,12 +415,12 @@ TEST_F(NodeRelayAccessTest, TheOwnerReadsItsRelaysStatusAndEveryMember) {
                                      .expires_at = 9,
                                      .link = link,
                                      .joined = true});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
-                         const relay_invite::LineState state) { marked.emplace_back(account, state); },
-       .invitable = [](const std::string&) { return true; }});
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+                                 const relay_invite::LineState state) { marked.emplace_back(account, state); },
+               .invitable = [](const std::string&) { return true; }});
   Attach();
   PumpInBackground();
 
@@ -444,8 +447,8 @@ TEST_F(NodeRelayAccessTest, TheOwnerReadsItsRelaysStatusAndEveryMember) {
     EXPECT_EQ(calls[0].getString("op").value_or(""), "owner-status");
     EXPECT_EQ(calls[2].getObject("body")->getString("after").value_or(""), "account:bob") << "the next page";
   }
-  ASSERT_EQ(access_.Store()->List().issued.size(), 1u) << "the revoked member's invite ended";
-  EXPECT_TRUE(access_.Store()->List().issued[0].joined) << "Bob joined";
+  ASSERT_EQ(access_.Store(kOwner)->List().issued.size(), 1u) << "the revoked member's invite ended";
+  EXPECT_TRUE(access_.Store(kOwner)->List().issued[0].joined) << "Bob joined";
   using Line = std::pair<std::string, relay_invite::LineState>;
   EXPECT_EQ(marked, (std::vector<Line>{{"account:bob", relay_invite::LineState::Joined},
                                        {"account:carol", relay_invite::LineState::Ended}}));
@@ -456,10 +459,10 @@ TEST_F(NodeRelayAccessTest, OnlyOurListedRelayIsReadAndItsOwnerOnlyRefusalIsType
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls, R"({"status":403,"body":{"error":"x","code":"owner_only"}})");
-  access_.SetSigner(test::FakeRelaySigner());
-  OurNodeRelaysList list = access_.Store()->List();
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x23), .peer_id = mesh_->peer_id_b, .owner = "account:friend"});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
 
   EXPECT_EQ(access_.OwnerStatus(IdOf(0x22)).error().message, NodeRelaysWorkflow::kNotListed);
   EXPECT_EQ(access_.OwnerMembers(IdOf(0x23)).error().message, NodeRelaysWorkflow::kNotOurs) << "a friend's";
@@ -484,7 +487,7 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayThatSaysWeWereRevokedGoesAtOnce) {
   std::mutex mu;
   std::vector<Object> calls;
   ServeRelay(mu, calls, R"({"status":200,"body":{"messages":[],"next_cursor":"c9","membership":"revoked"}})");
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.relays[0].owner = "account:friend";
   list.received.push_back(ReceivedInvite{.invite = RelayInvite{.relay_id = IdOf(0x21),
                                                                .provider = "account:friend",
@@ -493,19 +496,19 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayThatSaysWeWereRevokedGoesAtOnce) {
                                                                .expires_at = 2,
                                                                .signature = "c2ln"},
                                          .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)}});
-  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
-                         const relay_invite::LineState state) { marked.emplace_back(account, state); }});
-  access_.SetSigner(test::FakeRelaySigner());
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+                                 const relay_invite::LineState state) { marked.emplace_back(account, state); }});
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
   Attach();
   PumpInBackground();
-  const auto polled = access_.Inboxes().at(0).client->PollInbox("account:me", "");
+  const auto polled = access_.Inboxes(kOwner).at(0).client->PollInbox("account:me", "");
   ASSERT_TRUE(polled) << polled.error().message;
   EXPECT_EQ(polled->next_cursor, "c9") << "its answer is read as ever";
-  EXPECT_TRUE(access_.Store()->List().relays.empty()) << "the relay is no longer used";
-  EXPECT_TRUE(access_.Store()->List().received.empty());
+  EXPECT_TRUE(access_.Store(kOwner)->List().relays.empty()) << "the relay is no longer used";
+  EXPECT_TRUE(access_.Store(kOwner)->List().received.empty());
   ASSERT_EQ(marked.size(), 1u);
   EXPECT_EQ(marked[0],
             (std::pair<std::string, relay_invite::LineState>{"account:friend", relay_invite::LineState::Ended}));
@@ -573,7 +576,7 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
   const std::string relay_b = "Qm" + std::string(44, 'b');
   using Named = std::vector<std::pair<std::string, std::vector<std::string>>>;
   RecordingPorts ports(*mesh_->runtime_a);
-  access_.AttachMesh(AmpRelayLinks(ports), {});
+  access_.AttachMesh(kOwner, AmpRelayLinks(ports), {});
   EXPECT_TRUE(ports.log->Taken().empty()) << "the listed node names none";
 
   NodeClaimCode code{.peer_id = mesh_->peer_id_b, .secret = "s3cret", .addrs = {mesh_->ma_b}};
@@ -583,13 +586,13 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
   ASSERT_NE(access_.ClaimTransport(code), nullptr);
   EXPECT_EQ(ports.log->Taken(), (Named{{mesh_->peer_id_b, {relay_a}}}));
 
-  OurNodeRelaysList list = access_.Store()->List();
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
   list.relays[0].relays = {relay_a, relay_b};
-  ASSERT_TRUE(access_.Store()->Replace(list));
-  access_.DetachMesh();
-  access_.AttachMesh(AmpRelayLinks(ports), {});
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
+  access_.DetachMesh(kOwner);
+  access_.AttachMesh(kOwner, AmpRelayLinks(ports), {});
   EXPECT_EQ(ports.log->Taken(), (Named{{mesh_->peer_id_b, {relay_a, relay_b}}})) << "named again at the attach";
-  access_.DetachMesh();
+  access_.DetachMesh(kOwner);
   EXPECT_EQ(access_.ClaimTransport(code), nullptr) << "no mesh: nothing named, nothing dialled";
   EXPECT_TRUE(ports.log->Taken().empty());
 }
@@ -598,7 +601,7 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
 // read timeout, its link kept warm).
 TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
   RecordingPorts ports(*mesh_->runtime_a);
-  access_.AttachMesh(AmpRelayLinks(ports), {});
+  access_.AttachMesh(kOwner, AmpRelayLinks(ports), {});
   ASSERT_EQ(ports.made.size(), 3u);
   EXPECT_EQ(ports.made[0].first, "/pp/rpc/relay/1.0.0");
   EXPECT_EQ(ports.made[1].first, "/pp/rpc/relay/1.0.0");
@@ -618,19 +621,19 @@ TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
   const pp::amp::ChannelPolicy& store = ports.made[2].second;
   EXPECT_EQ(store.cls, pp::amp::ChannelClass::Bulk);
   EXPECT_EQ(store.read_timeout, std::chrono::milliseconds(0));
-  access_.DetachMesh();
+  access_.DetachMesh(kOwner);
 }
 
 TEST_F(NodeRelayAccessTest, ARelaysStoreIsReachedOnlyWhereOurRegistrationStands) {
-  access_.SetSigner(test::FakeRelaySigner());
-  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "no mesh";
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
+  EXPECT_FALSE(access_.StoreReachOf(kOwner, IdOf(0x21))) << "no mesh";
   Attach();
-  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "not registered there yet";
+  EXPECT_FALSE(access_.StoreReachOf(kOwner, IdOf(0x21))) << "not registered there yet";
   EXPECT_TRUE(access_.StoreRelays().empty());
 
-  access_.Record(NodeRelayKey(IdOf(0x21)),
+  access_.Record(kOwner, NodeRelayKey(IdOf(0x21)),
                  RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered, .at_ms = 5});
-  const auto reach = access_.StoreReachOf(IdOf(0x21));
+  const auto reach = access_.StoreReachOf(kOwner, IdOf(0x21));
   ASSERT_TRUE(reach.has_value());
   EXPECT_EQ(reach->relay_id, IdOf(0x21));
   EXPECT_EQ(reach->account_id, "account:me");
@@ -639,20 +642,21 @@ TEST_F(NodeRelayAccessTest, ARelaysStoreIsReachedOnlyWhereOurRegistrationStands)
   EXPECT_NE(reach->opener, nullptr);
   EXPECT_NE(reach->transport, nullptr);
   EXPECT_EQ(access_.StoreRelays(), std::vector<RelayId>{IdOf(0x21)});
-  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x22))) << "not listed";
+  EXPECT_FALSE(access_.StoreReachOf(kOwner, IdOf(0x22))) << "not listed";
 
-  access_.DetachMesh();
-  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "the mesh went";
+  access_.DetachMesh(kOwner);
+  EXPECT_FALSE(access_.StoreReachOf(kOwner, IdOf(0x21))) << "the mesh went";
 }
 
 TEST_F(NodeRelayAccessTest, ARegistrationIsKeptForItsRelayOnly) {
   Attach();
   const std::string key = NodeRelayKey(IdOf(0x21));
-  access_.Record(key, RelayRegistrationRecord{
-                          .state = RelayRegistrationRecord::State::Registered, .registration_id = "r1", .at_ms = 5});
-  access_.Record("https://relay.example.org/api/relay", RelayRegistrationRecord{.at_ms = 6});
-  EXPECT_EQ(access_.Store()->List().relays[0].registration.registration_id, "r1");
-  EXPECT_EQ(access_.Registrations()[0].last.registration_id, "r1") << "what it answered rides the next SetRelays";
+  access_.Record(kOwner, key,
+                 RelayRegistrationRecord{
+                     .state = RelayRegistrationRecord::State::Registered, .registration_id = "r1", .at_ms = 5});
+  access_.Record(kOwner, "https://relay.example.org/api/relay", RelayRegistrationRecord{.at_ms = 6});
+  EXPECT_EQ(access_.Store(kOwner)->List().relays[0].registration.registration_id, "r1");
+  EXPECT_EQ(access_.Registrations(kOwner)[0].last.registration_id, "r1") << "what it answered rides the next SetRelays";
 }
 
 } // namespace

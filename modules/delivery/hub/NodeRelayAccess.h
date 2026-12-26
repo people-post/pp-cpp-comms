@@ -25,6 +25,8 @@
 
 namespace pp::delivery {
 
+struct OwnerKey;
+
 /**
  * Our node relays at work: the list (OurNodeRelaysStore) and its workflow, and for each relay, while the mesh is
  * attached, its clients over the network's relay links (IRelayLinks) — one link (the network's full reach, no disclosure
@@ -87,24 +89,6 @@ public:
   Roe<RelayOfferSetResult> SetOffer(const RelayId& relay_id, const RelayOffer& terms,
                                     const std::optional<RelayPayTo>& pay_to);
 
-  /** The profile's list (`<data_dir>/our_node_relays.json`) and its workflow. */
-  void Open(const std::string& data_dir, Ports ports);
-  /** Signs the mailbox calls and the watch (the profile's identity). */
-  void SetSigner(RelayAuthSigner signer);
-  /** A watch said mail is waiting (any thread): poll now. */
-  void SetOnMail(std::function<void()> on_mail);
-  /**
-   * The mesh is up: the relays are reached by `links` (none: no relay can be reached, as detached), the watches'
-   * callbacks go to `post_worker`. The clients are built for the list now (Rebuild). Setup thread.
-   */
-  void AttachMesh(std::shared_ptr<IRelayLinks> links, std::function<void(std::function<void()>)> post_worker);
-  /** The mesh goes: every watch stops and every client goes (before the mesh does). */
-  void DetachMesh();
-  /** The clients follow the list (an Add, a Remove, a start). Watches start for the relays we hold a registration at. */
-  void Rebuild();
-  /** Every watch stops, the workflow closes; the profile closes. */
-  void Close();
-
   /**
    * What invites and payments need of the account (RelayInvites::Ports, NodeRelayPayments::Ports): our account key's
    * signature and its public key, an account's key, the 1:1 chat, who may be invited, and our registration on a relay
@@ -126,21 +110,7 @@ public:
     /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
     std::function<void(const std::string& key)> register_now;
   };
-  void SetAccountPorts(AccountPorts ports);
 
-  NodeRelaysWorkflow* Workflow() { return workflow_.get(); }
-  RelayInvites* Invites() { return invites_.get(); }
-  /** Paying a node relay: its offers, our offer on ours, a quote and its status. */
-  NodeRelayPayments* Payments() { return payments_.get(); }
-  OurNodeRelaysStore* Store() { return store_.get(); }
-  /** The inboxes to poll, keyed by NodeRelayKey; none while the mesh is detached. */
-  std::vector<RelayInbox> Inboxes() const;
-  /** The relays our registrations follow, each with what it answered last. */
-  std::vector<RelayRegistrationsWorkflow::Relay> Registrations() const;
-  /** Our relay `key` (NodeRelayKey) as a provider's registrar: its transport over Amp, signed for its PeerId. */
-  std::optional<ProviderRegistrar> Registrar(const std::string& key) const;
-  /** Keeps what the relay of `key` answered our registration with; a registration held starts its watch. */
-  void Record(const std::string& key, const RelayRegistrationRecord& record);
   /** The card's node-relay entries (amp_relays; owned_relays: those naming `account_id` as owner). */
   std::vector<AmpRelay> CardEntries() const;
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
@@ -148,13 +118,6 @@ public:
   std::string OwnerAt(const std::string& key) const;
   /** How contacts deliver to us (our card's `delivery`). */
   DeliveryMode Delivery() const;
-  /**
-   * A client for sending into `relay` over Amp: ours, its mailbox client; another's, made on the relay port for the
-   * PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity; checked again after
-   * kAmpProvenForMs), signed by us with `hooks` (its grant, our key when asked). None: no mesh, no PeerId in its hints,
-   * or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
-   */
-  std::shared_ptr<IRelayClient> AmpClient(const AmpRelay& relay, const RelaySendHooks& hooks);
   /**
    * A transport to the new node a claim code names (pp-specs contracts/relay/CLAIM.md; for core's NodeClaimClient): Amp at its PeerId
    * on the relay protocol's call port, at its address hints (RelayDialHints), with the mesh's full reach. Not proven:
@@ -179,11 +142,6 @@ public:
     std::string account_id;
     RelayAuthSigner sign;
   };
-  /**
-   * The store of our listed relay `relay_id`, where we hold a registration. None: the mesh is detached, the relay is
-   * not listed, or our registration there does not stand. Any thread.
-   */
-  std::optional<StoreReach> StoreReachOf(const RelayId& relay_id) const;
   /** The listed relays whose store we can reach now (StoreReachOf has one), in the list's order. Any thread. */
   std::vector<RelayId> StoreRelays() const;
   /**
@@ -199,6 +157,52 @@ public:
   static constexpr size_t kMaxMemberPages = 100;
   static constexpr int64_t kAmpProvenForMs = 60 * 60 * 1000;
   static constexpr size_t kMaxOtherAmpClients = 16;
+
+  // --- The owner's: need the key (delivery/hub/OwnerKey.h), so no page can call them ---------------------------------
+  /** The profile's list (`<data_dir>/our_node_relays.json`) and its workflow. */
+  void Open(const OwnerKey&, const std::string& data_dir, Ports ports);
+  /** Signs the mailbox calls and the watch (the profile's identity). */
+  void SetSigner(const OwnerKey&, RelayAuthSigner signer);
+  /** A watch said mail is waiting (any thread): poll now. */
+  void SetOnMail(const OwnerKey&, std::function<void()> on_mail);
+  /**
+   * The mesh is up: the relays are reached by `links` (none: no relay can be reached, as detached), the watches'
+   * callbacks go to `post_worker`. The clients are built for the list now (Rebuild). Setup thread.
+   */
+  void AttachMesh(const OwnerKey&, std::shared_ptr<IRelayLinks> links,
+                  std::function<void(std::function<void()>)> post_worker);
+  /** The mesh goes: every watch stops and every client goes (before the mesh does). */
+  void DetachMesh(const OwnerKey&);
+  /** The clients follow the list (an Add, a Remove, a start). Watches start for the relays we hold a registration at. */
+  void Rebuild(const OwnerKey&);
+  /** Every watch stops, the workflow closes; the profile closes. */
+  void Close(const OwnerKey&);
+  void SetAccountPorts(const OwnerKey&, AccountPorts ports);
+  NodeRelaysWorkflow* Workflow(const OwnerKey&) { return workflow_.get(); }
+  RelayInvites* Invites(const OwnerKey&) { return invites_.get(); }
+  /** Paying a node relay: its offers, our offer on ours, a quote and its status. */
+  NodeRelayPayments* Payments(const OwnerKey&) { return payments_.get(); }
+  OurNodeRelaysStore* Store(const OwnerKey&) { return store_.get(); }
+  /** The inboxes to poll, keyed by NodeRelayKey; none while the mesh is detached. */
+  std::vector<RelayInbox> Inboxes(const OwnerKey&) const;
+  /** The relays our registrations follow, each with what it answered last. */
+  std::vector<RelayRegistrationsWorkflow::Relay> Registrations(const OwnerKey&) const;
+  /** Our relay `key` (NodeRelayKey) as a provider's registrar: its transport over Amp, signed for its PeerId. */
+  std::optional<ProviderRegistrar> Registrar(const OwnerKey&, const std::string& key) const;
+  /** Keeps what the relay of `key` answered our registration with; a registration held starts its watch. */
+  void Record(const OwnerKey&, const std::string& key, const RelayRegistrationRecord& record);
+  /**
+   * A client for sending into `relay` over Amp: ours, its mailbox client; another's, made on the relay port for the
+   * PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity; checked again after
+   * kAmpProvenForMs), signed by us with `hooks` (its grant, our key when asked). None: no mesh, no PeerId in its hints,
+   * or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
+   */
+  std::shared_ptr<IRelayClient> AmpClient(const OwnerKey&, const AmpRelay& relay, const RelaySendHooks& hooks);
+  /**
+   * The store of our listed relay `relay_id`, where we hold a registration. None: the mesh is detached, the relay is
+   * not listed, or our registration there does not stand. Any thread.
+   */
+  std::optional<StoreReach> StoreReachOf(const OwnerKey&, const RelayId& relay_id) const;
 
 private:
   struct Clients {

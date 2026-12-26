@@ -2,6 +2,7 @@
 
 #include "conversation/NodeRelayChat.h"
 #include "delivery/hub/NodeRelayAccess.h"
+#include "delivery/hub/OwnerKey.h"
 
 #include <utility>
 #include "messaging/types/Names.h"
@@ -12,7 +13,7 @@ RelayOwnerPay::RelayOwnerPay(NodeRelayAccess& relays, std::function<NodeRelayCha
     : relays_(relays), chat_(std::move(chat)) {}
 
 Roe<RelayOffersAnswer> RelayOwnerPay::OffersAnswer(const RelayId& relay_id) {
-  NodeRelayPayments* const payments = relays_.Payments();
+  NodeRelayPayments* const payments = relays_.Payments(kOwner);
   auto answer =
       payments ? payments->OffersAnswer(relay_id) : Roe<RelayOffersAnswer>(Error(NodeRelaysWorkflow::kClosed));
   if (NodeRelayChat* const chat = answer ? chat_() : nullptr) {
@@ -22,7 +23,7 @@ Roe<RelayOffersAnswer> RelayOwnerPay::OffersAnswer(const RelayId& relay_id) {
 }
 
 Roe<NodeRelayPayment> RelayOwnerPay::Quote(const RelayId& relay_id, const uint64_t periods) {
-  NodeRelayPayments* const payments = relays_.Payments();
+  NodeRelayPayments* const payments = relays_.Payments(kOwner);
   auto quote =
       payments ? payments->Quote(relay_id, periods) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
   Note(relay_id, quote);
@@ -30,7 +31,7 @@ Roe<NodeRelayPayment> RelayOwnerPay::Quote(const RelayId& relay_id, const uint64
 }
 
 Roe<NodeRelayPayment> RelayOwnerPay::Status(const RelayId& relay_id) {
-  NodeRelayPayments* const payments = relays_.Payments();
+  NodeRelayPayments* const payments = relays_.Payments(kOwner);
   auto status = payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
   Note(relay_id, status);
   return status;

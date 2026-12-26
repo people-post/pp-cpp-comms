@@ -29,6 +29,8 @@
 
 namespace pp::delivery {
 
+struct OwnerKey;
+
 /**
  * Relay access: how this profile reaches relays and is reachable at them, on the records plane below the products (its
  * first cut out of messaging's hub). What goes through them is DeliveryHost's. It holds the backend's clients for one
@@ -94,75 +96,21 @@ public:
 
   RelayAccess();
 
-  void SetPorts(Ports ports) { ports_ = std::move(ports); }
-  /** The endpoints an empty config entry falls back to (the app's platform defaults); before the clients are built. */
-  void SetDefaults(BackendClientSet::Endpoints defaults) { clients_.SetDefaults(std::move(defaults)); }
-
   // --- The profile's lifetime (the owner's thread) ------------------------------
-  /**
-   * The profile opens (`data_dir`): the pins and My relays (its list, seeded once from the deployment's relay and the
-   * config). Before the clients are built: each signs for its relay's pin. `my_relays`: My relays' ports the owner
-   * fills (main_device, apply, register_preferred, preferred_registration, announce); the others are ours (the
-   * registration's half of `leave`, `rejoin` and `register_others` asks Ports::registrations).
-   */
-  void Open(const Settings& settings, const std::string& data_dir, MyRelaysWorkflow::Ports my_relays);
-  /** A relay the person added may be on a private address (Settings::developer_relays). Before ApplyClients. */
-  void AllowLocalRelays(bool allowed) { clients_.SetLocalRelaysAllowed(allowed); }
-  /** The clients follow `settings` and our list: built, rebuilt or kept (BackendClientSet::Apply). */
-  void ApplyClients(const Settings& settings);
-  /**
-   * The relay ids every relay of ours and the org's origins are expected to prove: the org's from the build or the
-   * config (`relay.relay_id`, `registration.relay_id`) with the build's certificate as its floor, ours from the list.
-   * Before the card lists them.
-   */
-  void ExpectRelayIdentities(const Settings& settings);
-  /**
-   * Checks our relays' and the org's origins' identity answers against their addresses, once per run each, on a worker
-   * (a developer build's bare origin is pinned on first use). On the owner's thread: it reads the clients.
-   */
-  void CheckRelayIdentitiesSoon();
-  /** CheckRelayIdentitiesSoon from any thread (the network back, the app in front): whatever a fetch's backoff. */
-  void RecheckRelayIdentitiesSoon();
-  /** Signs the relay, push-device, blob and locker requests (the profile's identity). */
-  void SetSigner(RelayAuthSigner signer) {
-    node_relays_.SetSigner(signer);
-    clients_.SetSigner(std::move(signer));
-  }
-  /**
-   * Our relays' inboxes, preferred first, for messaging to poll (the owner's thread: it reads the clients); our node
-   * relays' last (NodeRelayAccess: never the preferred one).
-   */
-  std::vector<RelayInbox> Inboxes() const;
   /** Our node relays: their list, workflow and clients over Amp. Opened by the owner after Open. */
   NodeRelayAccess& NodeRelays() { return node_relays_; }
-  /**
-   * Shutdown's first step: My relays (a change in progress ends; its ports stop at `stopping`), before what its ports
-   * touch goes (the owner closes the account's registrations on the other relays next, before the identity goes).
-   */
-  void CloseWorkflows();
-  /** Shutdown's: every client goes and the pins' hooks are cleared (a client in flight may hold the pins longer). */
-  void CloseClients();
 
   // --- The clients ----------------------------------------------------------------
-  BackendClientSet& Clients() { return clients_; }
   const BackendClientSet& Clients() const { return clients_; }
   /** The one directory client everything keeps; its backend follows the configuration (none: not configured). */
   SwitchableDirectoryClient& Directory() { return directory_; }
   /** False when no HTTP directory provider is configured. */
   bool HasDirectory() const { return directory_.Configured(); }
-  /** The preferred relay's message client (shared: work in flight keeps the one it started with). Owner's thread. */
-  std::shared_ptr<IRelayClient> Relay() const { return relay_; }
   /**
    * The preferred relay's registration client, shared: a registration in flight keeps the one it started with when a
    * preferred change replaces it. Never null (a stand-in that refuses when none is configured). Any thread.
    */
   std::shared_ptr<IRegistrationClient> Registration() const;
-  /**
-   * A relay of ours as its provider's registrar (pp-specs PROVIDER_RECEIPT.md § Calls), by the name its registration
-   * goes by: a node relay's key (over Amp), else an https relay's base URL (a transport for the call, signed for its
-   * pin). None: not ours now, or not reachable.
-   */
-  std::optional<ProviderRegistrar> Registrar(const std::string& name);
   /**
    * The provider whose registrar our relay `name` is (as Registrar names it), when that is known: a node relay's owner,
    * which its certificate named when it was added and which was us or the provider of the invite we held; an https
@@ -171,18 +119,8 @@ public:
    */
   std::string ProviderOf(const std::string& name,
                          const std::function<std::optional<AccountCard>(const std::string& account)>& card_of) const;
-  /** The preferred relay's push-device client (shared, as Registration; none: not configured). Any thread. */
-  std::shared_ptr<IPushDeviceClient> PushDevices() const;
-  /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
-  std::shared_ptr<IClientCompatClient> ClientCompat() const;
-  /** The preferred relay's blob client now (none: not configured); a send holds its copy until it ends. Any thread. */
-  std::shared_ptr<IBlobClient> BlobClient() const;
   /** Our relays' origins, preferred first. */
   std::vector<std::string> OurRelayOrigins() const;
-  /** The message client of our relay at `origin` (shared; none when it is not ours). */
-  std::shared_ptr<IRelayClient> OurRelayClient(const std::string& origin) const;
-  /** Our other relays that hold our registration, with their push-device clients. */
-  std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> OtherRelayPushDevices();
   /**
    * Binds this device's push tokens at every relay of ours that holds our registration (PushDeviceCoordinator::Register):
    * nothing to do, and no error, before messaging is up, without a token source, or while a backend switch waits.
@@ -191,8 +129,6 @@ public:
   Roe<void> SyncPushDevices();
   /** Whether the saved backend differs from the running one: push is unbound from the running backend meanwhile. */
   void SetBackendSwitchPending(bool pending);
-  /** Keeps this device's push binding off the running backend while a switch to another one awaits restart. */
-  PushBindingGate& PushGate() { return push_gate_; }
 
   // --- The relays' stores (pp-specs contracts/relay/STORE.md) ------------------------
   /** A relay this device may ask for a blob without being told to: one it uses, or one the app comes with. */
@@ -203,28 +139,8 @@ public:
   };
   /** Those the app comes with first, then our other https relays, then our node relays. Any thread. */
   std::vector<StoreRelay> StoreRelays() const;
-  /** What the store at `relay_id`, one of StoreRelays', needs. None: not one of them now, or no account. Any thread. */
-  std::optional<NodeRelayAccess::StoreReach> StoreReachOf(const RelayId& relay_id) const;
 
   // --- Our relays and their identities ---------------------------------------------
-  /** My relays' list; null before the profile opens. */
-  OurRelaysStore* Store() const { return our_relays_.get(); }
-  /** The profile's relay pins; none before the profile opens and after CloseClients. Any thread. */
-  std::shared_ptr<RelayPins> Pins() const;
-  /** Changing the list; none before Open and after CloseWorkflows. Any thread (the page's worker). */
-  std::shared_ptr<MyRelaysWorkflow> MyRelays() const;
-  /** A pin the store keeps when full: ours and the org's origins (the only ones pinned). Any thread. */
-  bool KeepsPin(const std::string& origin);
-  /**
-   * `client-compat` carried the org relay's certificate: offered to the relay pins (on a worker) for the relay id the
-   * org's relay is expected to prove; kept when it verifies and is higher than the one held.
-   */
-  void OfferOrgRelayCertificate(const std::string& certificate_b64);
-  /**
-   * A relay of ours answered our registration there (`record`, from the account's registrations, any thread): its row
-   * keeps it, and the page reads again.
-   */
-  void RecordRegistration(const std::string& origin, const RelayRegistrationRecord& record);
 
   // --- Me → My relays ----------------------------------------------------------------
   /** Ours, preferred first, each with its state. */
@@ -235,8 +151,6 @@ public:
   Roe<void> Remove(const std::string& origin);
   /** Makes a relay of ours the preferred one; messaging up. Blocks: a worker. */
   Roe<void> MakePreferred(const std::string& origin);
-  /** A restore: the locker's relays become ours before the restored device issues its first card. */
-  void Restore(const AccountStateRelays& relays);
   /** Our relays for the account locker, by their relay ids (`card_issued_at` is the owner's: the card's). Any thread. */
   AccountStateRelays LockerRelays() const;
   /** My relays changed (a relay answered our registration, the list changed): read them again. Runs on any thread. */
@@ -250,15 +164,6 @@ public:
   // --- What the relay's polls say of our registration ------------------------------------
   /** Called on the UI thread with what the relay's polls say about this account's registration. */
   void SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback);
-  /** A poll's answer (any thread: the poll worker): posted to the UI thread (NotRegistered coalesced). */
-  void PostRelayRegistrationSignal(RelayRegistrationSignal signal);
-  /** The messaging session ended or a new one starts: a registration signal already posted is dropped on the UI thread. */
-  void InvalidateRelayRegistrationSignals();
-  /**
-   * A new messaging session: a NotRegistered post a teardown dropped no longer holds its signals back, and the old
-   * session's are dropped.
-   */
-  void NewRelayRegistrationSession();
 
   // --- For PushDeviceCoordinator -----------------------------------------------------
   /** Messaging is up (Ports::messaging_ready). Any thread. */
@@ -268,8 +173,106 @@ public:
     return ports_.registrations ? ports_.registrations->RegisteredAccountId() : std::string();
   }
 
+  // --- The owner's: need the key (delivery/hub/OwnerKey.h), so no page can call them ---------------------------------
+  void SetPorts(const OwnerKey&, Ports ports) { ports_ = std::move(ports); }
+  /** The endpoints an empty config entry falls back to (the app's platform defaults); before the clients are built. */
+  void SetDefaults(const OwnerKey&, BackendClientSet::Endpoints defaults) { clients_.SetDefaults(std::move(defaults)); }
+  /**
+   * The profile opens (`data_dir`): the pins and My relays (its list, seeded once from the deployment's relay and the
+   * config). Before the clients are built: each signs for its relay's pin. `my_relays`: My relays' ports the owner
+   * fills (main_device, apply, register_preferred, preferred_registration, announce); the others are ours (the
+   * registration's half of `leave`, `rejoin` and `register_others` asks Ports::registrations).
+   */
+  void Open(const OwnerKey&, const Settings& settings, const std::string& data_dir, MyRelaysWorkflow::Ports my_relays);
+  /** A relay the person added may be on a private address (Settings::developer_relays). Before ApplyClients. */
+  void AllowLocalRelays(const OwnerKey&, bool allowed) { clients_.SetLocalRelaysAllowed(allowed); }
+  /** The clients follow `settings` and our list: built, rebuilt or kept (BackendClientSet::Apply). */
+  void ApplyClients(const OwnerKey&, const Settings& settings);
+  /**
+   * The relay ids every relay of ours and the org's origins are expected to prove: the org's from the build or the
+   * config (`relay.relay_id`, `registration.relay_id`) with the build's certificate as its floor, ours from the list.
+   * Before the card lists them.
+   */
+  void ExpectRelayIdentities(const OwnerKey&, const Settings& settings);
+  /**
+   * Checks our relays' and the org's origins' identity answers against their addresses, once per run each, on a worker
+   * (a developer build's bare origin is pinned on first use). On the owner's thread: it reads the clients.
+   */
+  void CheckRelayIdentitiesSoon(const OwnerKey&);
+  /** CheckRelayIdentitiesSoon from any thread (the network back, the app in front): whatever a fetch's backoff. */
+  void RecheckRelayIdentitiesSoon(const OwnerKey&);
+  /** Signs the relay, push-device, blob and locker requests (the profile's identity). */
+  void SetSigner(const OwnerKey& key, RelayAuthSigner signer) {
+    node_relays_.SetSigner(key, signer);
+    clients_.SetSigner(std::move(signer));
+  }
+  /**
+   * Our relays' inboxes, preferred first, for messaging to poll (the owner's thread: it reads the clients); our node
+   * relays' last (NodeRelayAccess: never the preferred one).
+   */
+  std::vector<RelayInbox> Inboxes(const OwnerKey&) const;
+  /**
+   * Shutdown's first step: My relays (a change in progress ends; its ports stop at `stopping`), before what its ports
+   * touch goes (the owner closes the account's registrations on the other relays next, before the identity goes).
+   */
+  void CloseWorkflows(const OwnerKey&);
+  /** Shutdown's: every client goes and the pins' hooks are cleared (a client in flight may hold the pins longer). */
+  void CloseClients(const OwnerKey&);
+  BackendClientSet& Clients(const OwnerKey&) { return clients_; }
+  /** The preferred relay's message client (shared: work in flight keeps the one it started with). Owner's thread. */
+  std::shared_ptr<IRelayClient> Relay(const OwnerKey&) const { return relay_; }
+  /**
+   * A relay of ours as its provider's registrar (pp-specs PROVIDER_RECEIPT.md § Calls), by the name its registration
+   * goes by: a node relay's key (over Amp), else an https relay's base URL (a transport for the call, signed for its
+   * pin). None: not ours now, or not reachable.
+   */
+  std::optional<ProviderRegistrar> Registrar(const OwnerKey&, const std::string& name);
+  /** The preferred relay's push-device client (shared, as Registration; none: not configured). Any thread. */
+  std::shared_ptr<IPushDeviceClient> PushDevices(const OwnerKey&) const;
+  /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
+  std::shared_ptr<IClientCompatClient> ClientCompat(const OwnerKey&) const;
+  /** The preferred relay's blob client now (none: not configured); a send holds its copy until it ends. Any thread. */
+  std::shared_ptr<IBlobClient> BlobClient(const OwnerKey&) const;
+  /** The message client of our relay at `origin` (shared; none when it is not ours). */
+  std::shared_ptr<IRelayClient> OurRelayClient(const OwnerKey&, const std::string& origin) const;
+  /** Our other relays that hold our registration, with their push-device clients. */
+  std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> OtherRelayPushDevices(const OwnerKey&);
+  /** Keeps this device's push binding off the running backend while a switch to another one awaits restart. */
+  PushBindingGate& PushGate(const OwnerKey&) { return push_gate_; }
+  /** What the store at `relay_id`, one of StoreRelays', needs. None: not one of them now, or no account. Any thread. */
+  std::optional<NodeRelayAccess::StoreReach> StoreReachOf(const OwnerKey&, const RelayId& relay_id) const;
+  /** My relays' list; null before the profile opens. */
+  OurRelaysStore* Store(const OwnerKey&) const { return our_relays_.get(); }
+  /** The profile's relay pins; none before the profile opens and after CloseClients. Any thread. */
+  std::shared_ptr<RelayPins> Pins(const OwnerKey&) const;
+  /** Changing the list; none before Open and after CloseWorkflows. Any thread (the page's worker). */
+  std::shared_ptr<MyRelaysWorkflow> MyRelays(const OwnerKey&) const;
+  /**
+   * `client-compat` carried the org relay's certificate: offered to the relay pins (on a worker) for the relay id the
+   * org's relay is expected to prove; kept when it verifies and is higher than the one held.
+   */
+  void OfferOrgRelayCertificate(const OwnerKey&, const std::string& certificate_b64);
+  /**
+   * A relay of ours answered our registration there (`record`, from the account's registrations, any thread): its row
+   * keeps it, and the page reads again.
+   */
+  void RecordRegistration(const OwnerKey&, const std::string& origin, const RelayRegistrationRecord& record);
+  /** A restore: the locker's relays become ours before the restored device issues its first card. */
+  void Restore(const OwnerKey&, const AccountStateRelays& relays);
+  /** A poll's answer (any thread: the poll worker): posted to the UI thread (NotRegistered coalesced). */
+  void PostRelayRegistrationSignal(const OwnerKey&, RelayRegistrationSignal signal);
+  /** The messaging session ended or a new one starts: a registration signal already posted is dropped on the UI thread. */
+  void InvalidateRelayRegistrationSignals(const OwnerKey&);
+  /**
+   * A new messaging session: a NotRegistered post a teardown dropped no longer holds its signals back, and the old
+   * session's are dropped.
+   */
+  void NewRelayRegistrationSession(const OwnerKey&);
+
 private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }
+  /** A pin the store keeps when full: ours and the org's origins (the only ones pinned). Any thread. */
+  bool KeepsPin(const std::string& origin);
   void OpenRelayPins();
   void CloseRelayPins();
   /** Takes my_relays_ away and closes it (waits for a change in progress; its ports stop at `stopping`). */

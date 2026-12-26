@@ -3,6 +3,7 @@
 // with them in the same call: the owner's end notice from its offers, the card from a quote, "seen" and the paid time
 // from a status; a refusal and an answer that revoked us write none. The relay answers from memory, no mesh.
 #include "messaging/hub/ConversationsHub.h"
+#include "delivery/hub/OwnerKey.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/hub/tests/InMemoryProfileStorage.h"
@@ -126,7 +127,7 @@ protected:
     hit.ids = {{core::ContactIdKind::Account, ann_.account_id, true}};
     ASSERT_TRUE(profile_->contacts->AddFromDirectoryHit(hit));
 
-    OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store();
+    OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store(kOwner);
     ASSERT_NE(kept, nullptr);
     OurNodeRelaysList list = kept->List();
     list.received.push_back(ReceivedInvite{.invite = RelayInvite{.relay_id = relay_id_,
@@ -137,7 +138,7 @@ protected:
                                                                  .signature = "c2ln"},
                                            .link = NodeRelayLink{.peer_id = "QmNode", .relay_id = relay_id_}});
     ASSERT_TRUE(kept->Replace(list));
-    runtimes_.relays.NodeRelays().AttachMesh(std::make_shared<OneRelay>(relay_), {});
+    runtimes_.relays.NodeRelays().AttachMesh(kOwner, std::make_shared<OneRelay>(relay_), {});
 
     RelayOffer offer{.provider = ann_.account_id,
                      .relay_id = relay_id_,
@@ -215,7 +216,7 @@ TEST_F(NodeRelayRulesTest, WithNoProfileOpenEveryChangeSaysTheListIsClosedAndThe
 
 TEST_F(NodeRelayRulesTest, LookingAtOurRelaysInvitesReadsThereWhoJoinedOnceMessagingIsUp) {
   ASSERT_NO_FATAL_FAILURE(OpenInvited());
-  OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store();
+  OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store(kOwner);
   OurNodeRelaysList list = kept->List();
   list.issued.push_back(IssuedInvite{.relay_id = relay_id_,
                                      .invitee_account_id = ann_.account_id,

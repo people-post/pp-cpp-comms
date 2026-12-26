@@ -1,4 +1,5 @@
 #include "messaging/hub/ConversationsFacade.h"
+#include "delivery/hub/OwnerKey.h"
 #include "pricing/testing/FirstContactRows.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/ProfileData.h"
@@ -357,9 +358,10 @@ TEST_F(HubProfileLifetimeTest, AFailedInitializeLeavesNothingOfTheRuntimesOpenOn
   registered.registered = true;
   ASSERT_TRUE(profile_->identity->Update(registered));
 
-  EXPECT_EQ(runtimes_.relays.MyRelays(), nullptr) << "My relays closed";
-  EXPECT_EQ(runtimes_.registrations.OtherRelayRegistrations(), nullptr) << "the other relays' registrations closed";
-  EXPECT_EQ(runtimes_.relays.Pins(), nullptr) << "the clients and the pins closed";
+  EXPECT_EQ(runtimes_.relays.MyRelays(kOwner), nullptr) << "My relays closed";
+  EXPECT_EQ(runtimes_.registrations.OtherRelayRegistrations(kOwner), nullptr)
+      << "the other relays' registrations closed";
+  EXPECT_EQ(runtimes_.relays.Pins(kOwner), nullptr) << "the clients and the pins closed";
   EXPECT_EQ(runtimes_.registrations.RegisteredAccountId(), "") << "no runtime reads the identity any more";
   EXPECT_EQ(runtimes_.relays.RegisteredAccountId(), "");
   hub_->SetLifecycleListener(nullptr);

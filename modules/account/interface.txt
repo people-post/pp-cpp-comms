@@ -4,6 +4,11 @@
 [app]
 # Where a contact's account card is found.
 ContactLocator.h
+# What the app's session holds and a page calls: our own account, the people we know, the registrations with providers.
+# What only the owner may do to them needs the key ([composition] of delivery: hub/OwnerKey.h).
+hub/OwnAccount.h
+hub/KnownPeople.h
+hub/ProviderRegistrations.h
 
 [composition]
 # The account's workflows the app's session builds.

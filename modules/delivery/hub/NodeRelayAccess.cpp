@@ -1,5 +1,6 @@
 #include "delivery/hub/NodeRelayAccess.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "delivery/AmpRelayIdentity.h"
 
 #include "common/runtime/AppRuntime.h"
@@ -63,11 +64,11 @@ private:
 } // namespace
 
 NodeRelayAccess::~NodeRelayAccess() {
-  Close();
+  Close(kOwner);
 }
 
-void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
-  Close(); // a profile reset
+void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports ports) {
+  Close(kOwner); // a profile reset
   ports_ = std::move(ports);
   store_ = std::make_unique<OurNodeRelaysStore>(data_dir);
   store_->Load();
@@ -248,7 +249,7 @@ Roe<RelayOfferSetResult> NodeRelayAccess::SetOffer(const RelayId& relay_id, cons
                    : Roe<RelayOfferSetResult>(Error(NodeRelaysWorkflow::kClosed));
 }
 
-void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
+void NodeRelayAccess::SetAccountPorts(const OwnerKey&, AccountPorts ports) {
   std::lock_guard lock(mu_);
   account_ports_ = std::move(ports);
 }
@@ -403,7 +404,7 @@ Roe<NodeRelayMembers> NodeRelayAccess::ReadMembers(const RelayId& relay_id, cons
   return Error("owner-members: more pages than are read");
 }
 
-void NodeRelayAccess::SetSigner(RelayAuthSigner signer) {
+void NodeRelayAccess::SetSigner(const OwnerKey&, RelayAuthSigner signer) {
   std::lock_guard lock(mu_);
   signer_ = std::move(signer);
   for (Clients& clients : clients_) {
@@ -411,22 +412,22 @@ void NodeRelayAccess::SetSigner(RelayAuthSigner signer) {
   }
 }
 
-void NodeRelayAccess::SetOnMail(std::function<void()> on_mail) {
+void NodeRelayAccess::SetOnMail(const OwnerKey&, std::function<void()> on_mail) {
   std::lock_guard lock(mu_);
   on_mail_ = std::move(on_mail);
 }
 
-void NodeRelayAccess::AttachMesh(std::shared_ptr<IRelayLinks> links,
+void NodeRelayAccess::AttachMesh(const OwnerKey&, std::shared_ptr<IRelayLinks> links,
                                  std::function<void(std::function<void()>)> post_worker) {
   {
     std::lock_guard lock(mu_);
     links_ = std::move(links);
     post_worker_ = std::move(post_worker);
   }
-  Rebuild();
+  Rebuild(kOwner);
 }
 
-void NodeRelayAccess::DetachMesh() {
+void NodeRelayAccess::DetachMesh(const OwnerKey&) {
   std::vector<Clients> going;
   {
     std::lock_guard lock(mu_);
@@ -463,7 +464,7 @@ void NodeRelayAccess::DetachMesh() {
   }
 }
 
-void NodeRelayAccess::Rebuild() {
+void NodeRelayAccess::Rebuild(const OwnerKey&) {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   std::vector<Clients> going;
   {
@@ -567,8 +568,8 @@ void NodeRelayAccess::StartWatchLocked(Clients& clients) {
   clients.watch->Start();
 }
 
-void NodeRelayAccess::Close() {
-  DetachMesh();
+void NodeRelayAccess::Close(const OwnerKey&) {
+  DetachMesh(kOwner);
   if (workflow_) {
     workflow_->Close();
   }
@@ -634,7 +635,8 @@ Roe<RelayCertificate> NodeRelayAccess::CheckIdentity(const NodeRelayLink& link) 
   return FetchAmpRelayIdentity(*transport, link.peer_id, link.relay_id, util::NowUnixMs());
 }
 
-std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, const RelaySendHooks& hooks) {
+std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const OwnerKey&, const AmpRelay& relay,
+                                                         const RelaySendHooks& hooks) {
   const std::string key = NodeRelayKey(relay.relay_id);
   std::shared_ptr<IRelayLink> transport;
   std::string peer_id;
@@ -692,7 +694,7 @@ std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, 
   return client;
 }
 
-std::vector<RelayInbox> NodeRelayAccess::Inboxes() const {
+std::vector<RelayInbox> NodeRelayAccess::Inboxes(const OwnerKey&) const {
   std::lock_guard lock(mu_);
   std::vector<RelayInbox> inboxes;
   for (const Clients& clients : clients_) {
@@ -701,7 +703,7 @@ std::vector<RelayInbox> NodeRelayAccess::Inboxes() const {
   return inboxes;
 }
 
-std::vector<RelayRegistrationsWorkflow::Relay> NodeRelayAccess::Registrations() const {
+std::vector<RelayRegistrationsWorkflow::Relay> NodeRelayAccess::Registrations(const OwnerKey&) const {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   std::lock_guard lock(mu_);
   std::vector<RelayRegistrationsWorkflow::Relay> relays;
@@ -714,7 +716,7 @@ std::vector<RelayRegistrationsWorkflow::Relay> NodeRelayAccess::Registrations() 
   return relays;
 }
 
-std::optional<ProviderRegistrar> NodeRelayAccess::Registrar(const std::string& key) const {
+std::optional<ProviderRegistrar> NodeRelayAccess::Registrar(const OwnerKey&, const std::string& key) const {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   const OurNodeRelay* relay = list.FindKey(key);
   if (relay == nullptr) {
@@ -730,7 +732,7 @@ std::optional<ProviderRegistrar> NodeRelayAccess::Registrar(const std::string& k
   return std::nullopt; // no mesh, or not built yet
 }
 
-void NodeRelayAccess::Record(const std::string& key, const RelayRegistrationRecord& record) {
+void NodeRelayAccess::Record(const OwnerKey&, const std::string& key, const RelayRegistrationRecord& record) {
   if (!store_) {
     return;
   }
@@ -763,7 +765,8 @@ std::vector<RelayId> NodeRelayAccess::OwnedBy(const std::string& account_id) con
   return store_ ? store_->List().OwnedBy(account_id) : std::vector<RelayId>{};
 }
 
-std::optional<NodeRelayAccess::StoreReach> NodeRelayAccess::StoreReachOf(const RelayId& relay_id) const {
+std::optional<NodeRelayAccess::StoreReach> NodeRelayAccess::StoreReachOf(const OwnerKey&,
+                                                                         const RelayId& relay_id) const {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   const auto listed = std::find_if(list.relays.begin(), list.relays.end(),
                                    [&relay_id](const OurNodeRelay& relay) { return relay.relay_id == relay_id; });
@@ -790,7 +793,7 @@ std::vector<RelayId> NodeRelayAccess::StoreRelays() const {
   std::vector<RelayId> out;
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   for (const OurNodeRelay& relay : list.relays) {
-    if (StoreReachOf(relay.relay_id)) {
+    if (StoreReachOf(kOwner, relay.relay_id)) {
       out.push_back(relay.relay_id);
     }
   }

@@ -23,8 +23,9 @@ AiThreadTitle.h
 ProfileStores.h
 # An edit's record (the app's store tells an edit annotation from a message).
 EditMessage.h
-# The facade the app's screens and presenters call.
+# The facade the app's screens and presenters call; paying the owner of a node relay, with its line in the chat.
 hub/ConversationsFacade.h
+hub/RelayOwnerPay.h
 # The ports the app fills (its contacts, screens, client compatibility; its shell's are net_binding's).
 hub/MessagingContactsPorts.h
 hub/MessagingUiPorts.h

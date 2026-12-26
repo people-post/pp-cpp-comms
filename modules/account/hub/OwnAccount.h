@@ -28,6 +28,7 @@
 #include "account/types/Names.h"
 
 namespace pp::delivery {
+struct OwnerKey;
 class RelayAccess;
 } // namespace pp::delivery
 
@@ -120,26 +121,7 @@ public:
 
   ~OwnAccount();
 
-  void SetPorts(Ports ports) { ports_ = std::move(ports); }
-
-  // --- The profile's lifetime (the owner's thread) --------------------------------------
-  /** The profile opens (`profile_data_dir`): our photo's sync from the directory (OwnProfileIconSync). */
-  void Open(const std::string& profile_data_dir);
-  /** Shutdown's: our photo's sync goes (with the contacts' workflows, before the kept cards). */
-  void Close();
-
   // --- Our card ---------------------------------------------------------------------
-  /**
-   * Our card's relay list: our relays, preferred first, each pinned and in force (OwnCards::SetRelays). True when it
-   * changed. The owner's thread.
-   */
-  bool SetCardRelays();
-  /** Our relays' pins settled (an Add, one not matching its address): the main device re-issues a card that changed. */
-  void OnRelayPinsSettled();
-  /** Our card re-issued with what changed, sent to our contacts and siblings, and to our relays. Blocks (a worker). */
-  void ReissueAndAnnounceCard();
-  /** register/finish's extras for this account: its current card, when it has one to give. */
-  RegistrationPublishOpts RegistrationCard();
   /** This device is the account's main one (or the account has no card yet). */
   bool IsMainDevice();
   /**
@@ -147,29 +129,6 @@ public:
    * it (a replaced phone's asks go to the main device). Any thread.
    */
   bool SpeaksFor(const std::string& device);
-  /**
-   * Messaging built: a device just joined our list (we are the master) is announced to our contacts and the locker is
-   * read. The owner's thread.
-   */
-  void WireDeviceJoined();
-  /**
-   * Messaging built: a device without a card of its own gets it back from our relays' directories (our relays,
-   * preferred first, then the org's; a relay not answering to its address is not asked). The owner's thread.
-   */
-  void WireOwnCardRecovery();
-  /** Asks our relays' directories for `account_id`'s stored card (blocks: a worker). */
-  OwnCardAnswers AskOurRelaysForOwnCard(const std::string& account_id) const;
-  /** The network back, the app in front (any thread): a card of ours still to get back is asked for now. */
-  void RetryOwnCardRecoverySoon();
-  /** Our card changed (the orchestrator's hook): our devices' listeners hear; a linked device follows its relays. */
-  void OnOwnCardChanged(const AccountCard& card);
-  /**
-   * What each of our devices can do, on our card (OwnDeviceFeatures): this device's bits are set before the first card
-   * is asked for, a sibling's notice is applied here, and every change of our card is checked.
-   */
-  OwnDeviceFeatures& DeviceFeatures() { return device_features_; }
-  /** Our newest card, as kept, is checked for this device's bits now (at start; later each change checks it). */
-  void CheckDeviceFeaturesSoon();
 
   // --- Our devices --------------------------------------------------------------------
   /** The account's devices as this device knows them; the first is the master. */
@@ -205,24 +164,8 @@ public:
   void SetOnOwnDevicesChanged(std::function<void()> callback);
   /** A second listener to the same change (the Chats page's notice that this device was taken off). Null clears it. */
   void SetDeviceRemovedWatch(std::function<void()> callback);
-  void NotifyOwnDevicesChanged();
-  /** Our newest card to every contact (the control lane's device_list notice): after a restore, a revoke. A worker. */
-  void AnnounceOwnDevicesToContacts();
-  /** After the list changed here: sync the account locker (it brings the contacts), then announce to them. A worker. */
-  void SyncLockerThenAnnounceOwnDevices();
 
   // --- The account locker and a restore ------------------------------------------------
-  /**
-   * Messaging built: the account locker over the profile's identity and address book, on the backend's locker client,
-   * keeping its state in `backend_data_dir`; a write here nudges our other devices.
-   */
-  void OpenLocker(IdentityStore& identity, ContactsStore& contacts, const std::string& backend_data_dir);
-  /** Messaging dropped or Shutdown's (before the identity goes): the locker goes. */
-  void CloseLocker();
-  /** The account locker: publish this account's state; fetch a seed's. Null until messaging is built. */
-  AccountLockerWorkflow* Locker() { return locker_.get(); }
-  /** The backend's clients changed: the locker takes the locker client now in force. The owner's thread. */
-  void UseLockerClient();
   /**
    * Publish the account locker once a burst of changes settles; no-op before messaging or without a seed. Any thread.
    */
@@ -245,14 +188,6 @@ public:
   Roe<void> RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
                                       const std::vector<std::string>& saved_copies = {});
   /**
-   * The restored grants into the grant store (Ports::take_grants, blocking), then, after a restore, each contact hears
-   * this device's card on the control lane, so its next message opens a session with this device instead of going to
-   * the account's earlier device. Both are taken under one lock: a second run finds neither. Worker.
-   */
-  void ApplyRestoredGrantsThenAnnounce();
-  /** Before anything is received: no card older than the newest the locker knew speaks for its account. */
-  void ApplyRestoredCardFloors();
-  /**
    * The account's recovery phrase, once `pin` proves to be this profile's PIN: an unlocked app is not enough, the
    * phrase is the whole account. nullopt when the account has no recovery seed (minted before recovery phrases). A
    * wrong PIN is a Pin-category error; "Messaging is not ready" when no profile is open.
@@ -262,8 +197,6 @@ public:
   bool HasRecoveryPhrase();
   /** The account's state sealed as an exported locker file's text (the user keeps it). Messaging up. */
   Roe<std::string> ExportAccountCopy();
-  /** The groups a restore brought back, taken (a second call finds none): the owner recreates them. */
-  std::vector<AccountStateGroup> TakeRestoredGroups();
 
   // --- Our profile ------------------------------------------------------------------------
   /** Me → Profile projection (no LocalIdentity leak to settings UI). */
@@ -274,8 +207,6 @@ public:
   Roe<void> ClearProfileIcon();
   /** Our own photo's local path when `identity` is our Account ID and messaging is up; empty otherwise. */
   std::string OwnIconLocalPath(const std::string& identity);
-  /** After a locker sync: fetch our own photo when another device of the account set a new one (off the UI thread). */
-  void RefreshOwnProfileIconSoon();
   /** This account's card, text form (`pp-card-v1:`): Account ID, nickname, devices, the preferred relay. */
   Roe<std::string> OwnContactLocator();
   /** The same as a `.ppcard` file, carrying this account's card. */
@@ -304,11 +235,81 @@ public:
    * does not answer now leaves the card to OwnCards' own asking. The key is wiped once the account is here.
    */
   Roe<void> ImportLinkReply(const std::string& scanned_or_pasted, const SecretText& pin);
+
+  // --- The owner's: need the key (delivery/hub/OwnerKey.h), so no page can call them ---------------------------------
+  void SetPorts(const OwnerKey&, Ports ports) { ports_ = std::move(ports); }
+  /** The profile opens (`profile_data_dir`): our photo's sync from the directory (OwnProfileIconSync). */
+  void Open(const OwnerKey&, const std::string& profile_data_dir);
+  /** Shutdown's: our photo's sync goes (with the contacts' workflows, before the kept cards). */
+  void Close(const OwnerKey&);
+  /**
+   * Our card's relay list: our relays, preferred first, each pinned and in force (OwnCards::SetRelays). True when it
+   * changed. The owner's thread.
+   */
+  bool SetCardRelays(const OwnerKey&);
+  /** Our relays' pins settled (an Add, one not matching its address): the main device re-issues a card that changed. */
+  void OnRelayPinsSettled(const OwnerKey&);
+  /** Our card re-issued with what changed, sent to our contacts and siblings, and to our relays. Blocks (a worker). */
+  void ReissueAndAnnounceCard(const OwnerKey&);
+  /** register/finish's extras for this account: its current card, when it has one to give. */
+  RegistrationPublishOpts RegistrationCard(const OwnerKey&);
+  /**
+   * Messaging built: a device just joined our list (we are the master) is announced to our contacts and the locker is
+   * read. The owner's thread.
+   */
+  void WireDeviceJoined(const OwnerKey&);
+  /**
+   * Messaging built: a device without a card of its own gets it back from our relays' directories (our relays,
+   * preferred first, then the org's; a relay not answering to its address is not asked). The owner's thread.
+   */
+  void WireOwnCardRecovery(const OwnerKey&);
+  /** Asks our relays' directories for `account_id`'s stored card (blocks: a worker). */
+  OwnCardAnswers AskOurRelaysForOwnCard(const OwnerKey&, const std::string& account_id) const;
+  /** The network back, the app in front (any thread): a card of ours still to get back is asked for now. */
+  void RetryOwnCardRecoverySoon(const OwnerKey&);
+  /** Our card changed (the orchestrator's hook): our devices' listeners hear; a linked device follows its relays. */
+  void OnOwnCardChanged(const OwnerKey&, const AccountCard& card);
+  /**
+   * What each of our devices can do, on our card (OwnDeviceFeatures): this device's bits are set before the first card
+   * is asked for, a sibling's notice is applied here, and every change of our card is checked.
+   */
+  OwnDeviceFeatures& DeviceFeatures(const OwnerKey&) { return device_features_; }
+  /** Our newest card, as kept, is checked for this device's bits now (at start; later each change checks it). */
+  void CheckDeviceFeaturesSoon(const OwnerKey&);
+  void NotifyOwnDevicesChanged(const OwnerKey&);
+  /** Our newest card to every contact (the control lane's device_list notice): after a restore, a revoke. A worker. */
+  void AnnounceOwnDevicesToContacts(const OwnerKey&);
+  /** After the list changed here: sync the account locker (it brings the contacts), then announce to them. A worker. */
+  void SyncLockerThenAnnounceOwnDevices(const OwnerKey&);
+  /**
+   * Messaging built: the account locker over the profile's identity and address book, on the backend's locker client,
+   * keeping its state in `backend_data_dir`; a write here nudges our other devices.
+   */
+  void OpenLocker(const OwnerKey&, IdentityStore& identity, ContactsStore& contacts,
+                  const std::string& backend_data_dir);
+  /** Messaging dropped or Shutdown's (before the identity goes): the locker goes. */
+  void CloseLocker(const OwnerKey&);
+  /** The account locker: publish this account's state; fetch a seed's. Null until messaging is built. */
+  AccountLockerWorkflow* Locker(const OwnerKey&) { return locker_.get(); }
+  /** The backend's clients changed: the locker takes the locker client now in force. The owner's thread. */
+  void UseLockerClient(const OwnerKey&);
+  /**
+   * The restored grants into the grant store (Ports::take_grants, blocking), then, after a restore, each contact hears
+   * this device's card on the control lane, so its next message opens a session with this device instead of going to
+   * the account's earlier device. Both are taken under one lock: a second run finds neither. Worker.
+   */
+  void ApplyRestoredGrantsThenAnnounce(const OwnerKey&);
+  /** Before anything is received: no card older than the newest the locker knew speaks for its account. */
+  void ApplyRestoredCardFloors(const OwnerKey&);
+  /** The groups a restore brought back, taken (a second call finds none): the owner recreates them. */
+  std::vector<AccountStateGroup> TakeRestoredGroups(const OwnerKey&);
+  /** After a locker sync: fetch our own photo when another device of the account set a new one (off the UI thread). */
+  void RefreshOwnProfileIconSoon(const OwnerKey&);
   /**
    * The master gave out a transfer code valid for `window_ms` from now: a device joining with it is kept (OwnCards;
    * the window runs on the monotonic clock).
    */
-  void ExpectDeviceJoin(int64_t window_ms);
+  void ExpectDeviceJoin(const OwnerKey&, int64_t window_ms);
 
 private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }

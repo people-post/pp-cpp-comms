@@ -6,6 +6,7 @@
 // logs. Its work runs on the test's queues (Runner), one task at a time, on this thread.
 #include "account/hub/KnownPeople.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/AccountKeyResolver.h"
 #include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
@@ -110,26 +111,26 @@ protected:
     keys_ = std::make_unique<AccountKeyResolver>(signing_, kem_, *cards_, no_directory_);
     relays_.Directory().SetBackend(directory_);
     people_.SetRunner(
-        {.running = [this]() { return running_; },
-         .post_background = [this](std::function<void()> task) { background_.push_back(std::move(task)); },
-         .post_ui = [this](std::function<void()> task) { ui_.push_back(std::move(task)); },
-         .run_after = [this](std::chrono::milliseconds delay,
-                             std::function<void()> task) { timers_.push_back({delay, std::move(task)}); },
-         .now = [this]() { return now_; },
-         .fetch_icon = [this](const std::string& profile_dir, const std::string& key,
-                              const core::ProfileIconRef& icon) -> Roe<void> {
-           fetched_.push_back(key);
-           if (!fetch_ok_) {
-             return Error("offline");
-           }
-           return SaveProfileIconCache(profile_dir, {1, 2, 3}, "png",
-                                       ProfileIconCacheMeta{.url = icon.url, .blob_id = icon.blob_id}, key);
-         }});
+        kOwner, {.running = [this]() { return running_; },
+                 .post_background = [this](std::function<void()> task) { background_.push_back(std::move(task)); },
+                 .post_ui = [this](std::function<void()> task) { ui_.push_back(std::move(task)); },
+                 .run_after = [this](std::chrono::milliseconds delay,
+                                     std::function<void()> task) { timers_.push_back({delay, std::move(task)}); },
+                 .now = [this]() { return now_; },
+                 .fetch_icon = [this](const std::string& profile_dir, const std::string& key,
+                                      const core::ProfileIconRef& icon) -> Roe<void> {
+                   fetched_.push_back(key);
+                   if (!fetch_ok_) {
+                     return Error("offline");
+                   }
+                   return SaveProfileIconCache(profile_dir, {1, 2, 3}, "png",
+                                               ProfileIconCacheMeta{.url = icon.url, .blob_id = icon.blob_id}, key);
+                 }});
   }
   void TearDown() override {
-    people_.UnwireCardReaders();
-    people_.Close();
-    people_.SetPorts({}); // nothing of the fixture is reached once it goes
+    people_.UnwireCardReaders(kOwner);
+    people_.Close(kOwner);
+    people_.SetPorts(kOwner, {}); // nothing of the fixture is reached once it goes
     relays_.Directory().SetBackend(nullptr);
     keys_.reset();
     cards_.reset();
@@ -140,13 +141,13 @@ protected:
 
   /** The profile open, as the hub answers once initialized. */
   void Open() {
-    people_.SetPorts({.stopping = [this]() { return stopping_; },
-                      .identity = [this]() { return identity_.get(); },
-                      .contacts = [this]() { return contacts_.get(); },
-                      .account_keys = [this]() { return keys_.get(); },
-                      .directories = [this]() { return directories_; },
-                      .peer_icons_changed = [this]() { ++redraws_; }});
-    people_.Open(*contacts_, *keys_, dir_.string(), false);
+    people_.SetPorts(kOwner, {.stopping = [this]() { return stopping_; },
+                              .identity = [this]() { return identity_.get(); },
+                              .contacts = [this]() { return contacts_.get(); },
+                              .account_keys = [this]() { return keys_.get(); },
+                              .directories = [this]() { return directories_; },
+                              .peer_icons_changed = [this]() { ++redraws_; }});
+    people_.Open(kOwner, *contacts_, *keys_, dir_.string(), false);
   }
 
   /** A contact the address book knows by its Account ID, its last directory answer at `fetched_at`. */
@@ -223,7 +224,7 @@ protected:
 
 TEST_F(KnownPeopleTest, BeforeTheProfileOpensNothingIsThereAndNothingIsAsked) {
   const Contact contact = AddContact("account:ada");
-  EXPECT_EQ(people_.Cards(), nullptr);
+  EXPECT_EQ(people_.Cards(kOwner), nullptr);
   EXPECT_EQ(people_.ContactRelay(contact), ContactRelayView{});
   EXPECT_FALSE(people_.RefreshContact(contact.id, [](const ContactRefreshResult&) {}));
   EXPECT_EQ(people_.KeptCardNickname("account:ada"), "");
@@ -243,15 +244,15 @@ TEST_F(KnownPeopleTest, BeforeTheProfileOpensNothingIsThereAndNothingIsAsked) {
   EXPECT_TRUE(background_.empty()) << "no profile refresh before Open";
 
   Open();
-  ASSERT_NE(people_.Cards(), nullptr);
+  ASSERT_NE(people_.Cards(kOwner), nullptr);
   running_ = false; // the runtime stopped: nothing new is queued
   people_.RefreshStaleContactProfiles();
   people_.RefreshContactProfileIfStale(contact.id);
   EXPECT_FALSE(people_.RefreshContact(contact.id, [](const ContactRefreshResult&) {}));
   EXPECT_TRUE(background_.empty());
 
-  people_.Close();
-  EXPECT_EQ(people_.Cards(), nullptr);
+  people_.Close(kOwner);
+  EXPECT_EQ(people_.Cards(kOwner), nullptr);
 }
 
 TEST_F(KnownPeopleTest, APhotoIsFetchedOnceAtATimeAndAFailedOneWaitsBeforeTheNextTry) {
@@ -343,7 +344,7 @@ TEST_F(KnownPeopleTest, ADirectoryHitNamesAContactThatHasNoneAndItsPhotoIsFetche
   hit.ids = {{core::ContactIdKind::Account, "account:ada", true}};
   hit.icon = core::ProfileIconRef{"https://cdn.example/avatars/ada-2.png", "blob-2", ""};
   fetch_ok_ = true;
-  people_.OnDirectoryHitCached(hit);
+  people_.OnDirectoryHitCached(kOwner, hit);
   EXPECT_EQ((*contacts_->Get(contact.id))->remote.nickname, "Ada");
   ASSERT_TRUE(RunBackground());
   EXPECT_EQ(fetched_.size(), 1u) << "the hit's photo";
@@ -351,7 +352,7 @@ TEST_F(KnownPeopleTest, ADirectoryHitNamesAContactThatHasNoneAndItsPhotoIsFetche
   EXPECT_EQ(redraws_, 1);
 
   hit.nickname = "Someone else";
-  people_.OnDirectoryHitCached(hit);
+  people_.OnDirectoryHitCached(kOwner, hit);
   EXPECT_EQ((*contacts_->Get(contact.id))->remote.nickname, "Ada") << "a name it has is kept";
 }
 
@@ -368,22 +369,22 @@ TEST_F(KnownPeopleTest, CardsAreAskedAtTheHttpDirectoriesTheSettingsNameOnceEach
 
 TEST_F(KnownPeopleTest, OurOwnDirectoryCardIsNotKeptAsAnothersAndAfterUnwireNoneIs) {
   Open();
-  people_.WireCardReaders();
+  people_.WireCardReaders(kOwner);
   auto lines = CapturedLines();
   const std::string own = identity_->Get()->account_id;
   Object card;
   card.set("nickname", std::string(kMarker));
-  relays_.Clients().DirectoryCards().Give(own, card);
+  relays_.Clients(kOwner).DirectoryCards().Give(own, card);
   EXPECT_EQ(lines->Text(), "") << "our own card is OwnCards': not even tried";
 
-  relays_.Clients().DirectoryCards().Give("account:ada", card);
+  relays_.Clients(kOwner).DirectoryCards().Give("account:ada", card);
   EXPECT_NE(lines->Text().find("a directory's card for account:ada not kept"), std::string::npos)
       << "a card that does not verify is not kept";
   EXPECT_EQ(lines->Text().find(kMarker), std::string::npos) << "its nickname never reaches the logs";
 
-  people_.UnwireCardReaders();
+  people_.UnwireCardReaders(kOwner);
   lines->Clear();
-  relays_.Clients().DirectoryCards().Give("account:ada", card);
+  relays_.Clients(kOwner).DirectoryCards().Give("account:ada", card);
   EXPECT_EQ(lines->Text(), "") << "unwired: no card reaches it";
 }
 
@@ -400,7 +401,7 @@ TEST_F(KnownPeopleTest, AContactsNicknameNeverReachesTheLogs) {
   hit.account_id = "account:ada";
   hit.nickname = std::string(kMarker) + " hit";
   hit.ids = {{core::ContactIdKind::Account, "account:ada", true}};
-  people_.OnDirectoryHitCached(hit);
+  people_.OnDirectoryHitCached(kOwner, hit);
   people_.EnsureContactIconCached(**contacts_->Get(contact.id));
   ASSERT_TRUE(RunBackground());
   RunUi();

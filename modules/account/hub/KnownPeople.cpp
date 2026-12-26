@@ -1,5 +1,6 @@
 #include "account/hub/KnownPeople.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/AccountKeyResolver.h"
 #include "account/ContactLocator.h"
 #include "account/hub/ContactProfileRefresh.h"
@@ -24,12 +25,12 @@ namespace pp::account {
 
 KnownPeople::KnownPeople(RelayAccess& relays) : relays_(relays) {
   redirectLogger("KnownPeople");
-  SetRunner({});
+  SetRunner(kOwner, {});
 }
 
 KnownPeople::~KnownPeople() = default;
 
-void KnownPeople::SetRunner(Runner runner) {
+void KnownPeople::SetRunner(const OwnerKey&, Runner runner) {
   if (!runner.running) {
     runner.running = []() { return AppRuntime::IsRunning(); };
   }
@@ -57,8 +58,8 @@ void KnownPeople::SetRunner(Runner runner) {
 
 // --- The profile's lifetime -------------------------------------------------------------
 
-void KnownPeople::Open(ContactsStore& contacts, AccountKeyResolver& keys, const std::string& profile_data_dir,
-                       const bool local_relays_allowed) {
+void KnownPeople::Open(const OwnerKey&, ContactsStore& contacts, AccountKeyResolver& keys,
+                       const std::string& profile_data_dir, const bool local_relays_allowed) {
   data_dir_ = profile_data_dir;
   contact_cards_ = std::make_unique<ContactCardExchange>(contacts, keys);
   contact_cards_->SetLocalRelaysAllowed(local_relays_allowed); // a QR code's relay not on a public host: the lab's
@@ -69,9 +70,9 @@ void KnownPeople::Open(ContactsStore& contacts, AccountKeyResolver& keys, const 
   // refused.
   contact_refresh_->SetIdentityMismatch(
       [this](const std::string& account_id, const std::string& origin, const RelayId& relay_id) {
-        const auto pins = relays_.Pins();
+        const auto pins = relays_.Pins(kOwner);
         return (pins && pins->CheckCardRelay(origin, relay_id) == CardRelayCheck::Mismatch) ||
-               relays_.Clients().Sender().AudienceMismatch(account_id, origin);
+               relays_.Clients(kOwner).Sender().AudienceMismatch(account_id, origin);
       });
   // The orchestrator's, on the owner's thread (Ports::fetch_card); none set: the exchange asks no one.
   if (ports_.fetch_card) {
@@ -79,16 +80,16 @@ void KnownPeople::Open(ContactsStore& contacts, AccountKeyResolver& keys, const 
   }
 }
 
-void KnownPeople::Close() {
+void KnownPeople::Close(const OwnerKey&) {
   contact_refresh_.reset();
   contact_cards_.reset();
   contact_profile_refresh_.reset();
 }
 
-void KnownPeople::WireCardReaders() {
+void KnownPeople::WireCardReaders(const OwnerKey&) {
   // A directory lookup's card is the account's word on its relays and price: kept once it verifies.
   // Not ours: our own card is OwnCards'.
-  relays_.Clients().DirectoryCards().Set([this](const std::string& account_id, const Object& card) {
+  relays_.Clients(kOwner).DirectoryCards().Set([this](const std::string& account_id, const Object& card) {
     IdentityStore* const store = ports_.identity ? ports_.identity() : nullptr;
     auto identity = store != nullptr ? store->Get() : Roe<LocalIdentity>(Error("no identity"));
     AccountKeyResolver* const keys = AccountKeys();
@@ -102,11 +103,11 @@ void KnownPeople::WireCardReaders() {
   });
 }
 
-void KnownPeople::UnwireCardReaders() {
-  relays_.Clients().DirectoryCards().Set(nullptr);
+void KnownPeople::UnwireCardReaders(const OwnerKey&) {
+  relays_.Clients(kOwner).DirectoryCards().Set(nullptr);
 }
 
-void KnownPeople::UseOurRelays() {
+void KnownPeople::UseOurRelays(const OwnerKey&) {
   if (contact_refresh_) {
     contact_refresh_->SetOurRelays(CardDirectories()); // the Refresh asks them after the contact's own relays
   }
@@ -220,7 +221,7 @@ void KnownPeople::ContinueContactProfileSweep(std::shared_ptr<const std::vector<
   });
 }
 
-void KnownPeople::OnDirectoryHitCached(const core::DirectoryHit& hit) {
+void KnownPeople::OnDirectoryHitCached(const OwnerKey&, const core::DirectoryHit& hit) {
   EnsureDirectoryHitIconCached(hit);
   // A contact added from a bare id (a stranger who wrote first) gets the directory's nickname as soon as
   // it is known, so the list shows a name instead of the id. The user's own remark is never touched.
