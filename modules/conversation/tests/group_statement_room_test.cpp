@@ -499,7 +499,7 @@ TEST_F(GroupStatementRoomTest, ALinkWithNoRoomIsRefusedToItsMakerAndLeftOutOfThe
   EXPECT_FALSE(owner.HoldsFoldable());
 }
 
-// What gives way before a link does not keep one from being made: accounts removed past the last 30, and hand-overs that no
+// What gives way before a link does not keep one from being made: accounts removed past those 30, and hand-overs that no
 // statement needs.
 TEST_F(GroupStatementRoomTest, ALinkHasTheRoomThatWhatGoesBeforeItWouldLeave) {
   GroupRosterStatement start = Full(200, 9);
