@@ -196,5 +196,27 @@ TEST(GroupRosterStatementTest, ThePresetAndTheAdminsAreWhatTheOwnerSigned) {
   EXPECT_TRUE(group_roster_statement::Verify(*parsed, alice.Id()));
 }
 
+// Which hand-overs a statement carries (G027), each history written as its owners in turn.
+TEST(GroupKeptChainTest, OnlyTheBeginningThatNoPastOwnerNeedsIsCut) {
+  const auto kept = [](const std::string& owners) {
+    std::vector<GroupOwnerTransfer> chain;
+    for (size_t n = 0; n + 1 < owners.size(); ++n) {
+      chain.push_back(
+          {.from_identity = owners.substr(n, 1), .to_identity = owners.substr(n + 1, 1), .roster_epoch = n + 1});
+    }
+    std::string says;
+    for (const GroupOwnerTransfer& t : group_roster_statement::KeptChain(chain, owners.substr(owners.size() - 1))) {
+      says += t.from_identity + t.to_identity + " ";
+    }
+    return says;
+  };
+  EXPECT_EQ(kept("A"), "");
+  EXPECT_EQ(kept("ABCD"), "AB BC CD ") << "every one of them is needed";
+  EXPECT_EQ(kept("ABCDA"), "BC CD DA ") << "the owner's own is not";
+  EXPECT_EQ(kept("ABABAB"), "AB ") << "two people alone stay at one";
+  EXPECT_EQ(kept("ABACAD"), "BA AC CA AD ") << "one of A's is gone, the later ones are kept";
+  EXPECT_EQ(kept("ABCBCBC"), "AB BC CB BC CB BC ") << "unbroken: A's is needed, so all after it stays";
+}
+
 } // namespace
 } // namespace pp::conversation

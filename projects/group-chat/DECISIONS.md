@@ -521,7 +521,7 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 **Decision:**
 
 1. **The most.** An encoded statement is at most 82,136 bytes: what a relay keeps as one record when our account card has gone ahead of it (MESSAGE_ENCRYPTION), less 9,000 for what goes with it in one message. It is the same for every owner and either way of sending.
-2. **What gives way, in this order,** and only while the statement is over the most:
+2. **What gives way, in this order,** and only while the statement is over the most (G027 has the list as it is now, with more links in it):
    - links of a maker who has more than two, the first to expire first (G021);
    - the names of the changes folded: the change floor goes up to the statement's own epoch. Named are only changes that say a later statement. A change made on an earlier statement and still on its way is then too old: whoever made it has to do it again;
    - accounts removed, until 6 KiB are free for names: the ones in this statement, and those of the next folds. Those the statement before listed go first, then those removed since; of each, by the ids of their removals, the lowest first.
@@ -531,3 +531,27 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 **Which of the older ones go is not by age.** The signed list is sorted by account and does not say who has been out the longest. The ids of the removals serve as the order because every device of the owner's then leaves out the same accounts, and nobody can choose a place in it by choosing an account.
 
 **Alternatives:** the order kept in the statement, as an entry of its extension area (one more signed entry for every app to carry, for a choice among old removals); every removal below the floor goes (that is all of them, whoever was removed a minute ago too: the floor makes old adds too old, and not a new one).
+
+---
+
+## G027 — A group is handed on six times; then to one past owner
+
+**Status:** Accepted (Hongwei, 2026-12-25), for now: a hand-over is to travel beside the statement and not in it, and then this ends.
+
+**Context:** The owner's statement carries the hand-overs, each signed by the owner who gave the group up, so that a device that knew any earlier owner can follow to this one. A hand-over takes 7,216 bytes of a statement's 82,136 (G026) and never gives way. In the app an owner who hands the group on leaves it.
+
+**Decision:**
+
+1. **What a statement carries of the chain:** its shortest unbroken end in which every past owner still hands the group over. The present owner's own older hand-overs are not needed, since a device that knew them as the owner takes their statement as it is. The chain has to be unbroken, so only its beginning is ever cut. Two people who hand a group back and forth stay at one; with an earlier owner before them, theirs add up.
+2. **At most six are carried,** the same for every group. Beside six, a group with 50 members, a full extension area and a title at its most has room for 30 accounts removed, 6 KiB for names, and some links.
+3. **At six the owner can hand the group only to the past owner at the beginning of the chain,** if that person is in the group: they would be the owner, and their own hand-over is then cut. The owner's device refuses anyone else, before it writes anything. The owner can stay, or dissolve the group.
+4. **No one is refused at a join for it.** Links give way instead. While a statement is over the most, in this order (it takes the place of G026's list):
+   - links of a maker who has more than two;
+   - the names of the changes folded (the change floor goes up to the statement);
+   - accounts removed, until 6 KiB are free or 30 are left; in G026's order, so those removed since the statement before are the last to go;
+   - links: first one of each maker's two, the one that expires first, so that nobody loses an only link to another's second; then those that expire first;
+   - names of the changes that say a later statement, when those 6 KiB do not hold them.
+5. **A link left out has ended,** as one its maker revoked. Its maker can make another. Up to three hand-overs all 100 links of a full group fit.
+6. **A device looks before it makes a link** and says that there is no room. That is the maker's own look and no rule of the group: another app may make the link all the same. It counts, and the owner's next statement leaves out what has no room.
+
+**Alternatives:** three, with all links kept (a fourth owner could not leave a group); a number that depends on how full the group is (then a join or a link would be refused for hand-overs nobody sees, or the devices would have to judge by bytes, which apps in use do not).

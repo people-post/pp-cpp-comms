@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -959,8 +960,8 @@ Roe<GroupChange> DraftLinkAdd(IGroupRosterStore& roster, const std::string& grou
   if (!role || !GroupAllows(GroupAction::MakeInviteLink, *role, metadata->policy.preset)) {
     return Error(kGroupLinkNotAllowedError);
   }
-  if (const std::optional<GroupRosterView> view = CurrentView(roster, group_id, cards, now_ms);
-      view && KnownLink(*view, link_id)) {
+  const std::optional<GroupRosterView> view = CurrentView(roster, group_id, cards, now_ms);
+  if (view && KnownLink(*view, link_id)) {
     return Error("That link id is taken");
   } else if (view) {
     const OwnLinks own = OwnLinksIn(roster, *view, local_identity);
@@ -970,6 +971,15 @@ Roe<GroupChange> DraftLinkAdd(IGroupRosterStore& roster, const std::string& grou
     if (own.running + own.expired.size() + own.revoked_by_others >= kMaxLiveLinks) {
       return Error(kGroupLinkPlaceSoonError);
     }
+  }
+  if (const auto held = Held(*metadata); held && view &&
+                                         !HasRoomForALink(*held, *view,
+                                                          {.link_id = link_id,
+                                                           .secret_hash = secret_hash,
+                                                           .maker = local_identity,
+                                                           .expires_at = expires_at,
+                                                           .max_uses = max_uses})) {
+    return Error(kGroupLinkNoRoomError);
   }
   change->link_id = link_id;
   change->secret_hash = secret_hash;
@@ -1188,10 +1198,11 @@ void MakeRoomInLinks(GroupRosterStatement& draft) {
 }
 
 /**
- * `draft`, which names no change yet, leaves accounts removed out until kFreeForNames is free: those `before` lists first,
- * and of the older or of the new ones by their removals' ids. Nothing says which has been out the longest, but every
- * device of the owner's leaves out the same, and no one chooses their place by their account. An add of theirs from
- * before is below the floor by then; what goes with the row is what kept a member from bringing them in again.
+ * `draft`, which names no change yet, leaves accounts removed out until kFreeForNames is free, or kRemovedBeforeLinks are
+ * left: those `before` lists first, and of the older or of the new ones by their removals' ids. Nothing says which has been
+ * out the longest, but every device of the owner's leaves out the same, and no one chooses their place by their account.
+ * An add of theirs from before is below the floor by then; what goes with the row is what kept a member from bringing them
+ * in again.
  */
 void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement& draft) {
   if (Fits(draft, kFreeForNames)) {
@@ -1212,7 +1223,7 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
   };
   // Each row is as long as the next: halve what is left to look at, not one encoding for each of hundreds.
   size_t low = 0;
-  size_t high = all.size();
+  size_t high = all.size() > kRemovedBeforeLinks ? all.size() - kRemovedBeforeLinks : 0;
   while (low < high) {
     const size_t middle = low + ((high - low) / 2);
     without(middle);
@@ -1223,6 +1234,34 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
     }
   }
   without(low);
+}
+
+/**
+ * Still too large, `draft` leaves links out until kFreeForNames is free: first one of each maker's two, the one that expires
+ * first, so that nobody loses an only link to another's second; then those that expire first.
+ */
+void LeaveLinksOut(GroupRosterStatement& draft) {
+  std::vector<GroupInviteLink> all = std::move(draft.links);
+  std::map<std::string, size_t> of;
+  for (const GroupInviteLink& link : all) {
+    ++of[link.maker];
+  }
+  std::sort(all.begin(), all.end(), [](const GroupInviteLink& a, const GroupInviteLink& b) {
+    return std::tie(a.expires_at, a.link_id) < std::tie(b.expires_at, b.link_id);
+  });
+  std::stable_partition(all.begin(), all.end(), [&of](const GroupInviteLink& link) { return of[link.maker]-- > 1; });
+  size_t low = 0; // as for the accounts removed: each link is about as long as the next
+  size_t high = all.size();
+  while (low < high) {
+    const size_t middle = low + ((high - low) / 2);
+    draft.links.assign(all.begin() + static_cast<std::ptrdiff_t>(middle), all.end());
+    if (Fits(draft, kFreeForNames)) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  draft.links.assign(all.begin() + static_cast<std::ptrdiff_t>(low), all.end());
 }
 
 /**
@@ -1274,6 +1313,36 @@ bool SaysTheSame(const GroupRosterStatement& a, const GroupRosterStatement& b) {
 
 } // namespace
 
+GroupHandOver HandOverOf(const GroupMetadata& metadata) {
+  const std::optional<GroupRosterStatement> held = Held(metadata);
+  if (!held) {
+    return {};
+  }
+  // With the hand-over to someone new the chain kept is one longer. The past owner at its beginning would be the owner: their
+  // own transfer is not needed then, and it is no longer than now.
+  const std::vector<GroupOwnerTransfer> kept =
+      group_roster_statement::KeptChain(held->owner_chain, held->owner_identity);
+  if (kept.size() < kMaxHandOversKept) {
+    return {};
+  }
+  return {.to_anyone = false, .only_to = kept.front().from_identity};
+}
+
+bool HasRoomForALink(const GroupRosterStatement& held, const GroupRosterView& view, const GroupInviteLink& link) {
+  GroupRosterStatement with = held;
+  with.owner_chain = group_roster_statement::KeptChain(held.owner_chain, held.owner_identity);
+  with.members.clear();
+  for (const GroupRosterViewMember& m : view.members) {
+    with.members.push_back({.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
+  }
+  with.links = view.links;
+  with.links.push_back(link);
+  with.removed = view.removed;
+  with.removed.resize(std::min(with.removed.size(), kRemovedBeforeLinks));
+  with.folded.clear();
+  return Fits(with, kFreeForNames);
+}
+
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
                                 const std::vector<GroupRosterStatementMember>& rows,
                                 const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
@@ -1321,7 +1390,7 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
       }
     }
   }
-  draft.owner_chain = std::move(chain);
+  draft.owner_chain = group_roster_statement::KeptChain(std::move(chain), owner_identity);
   draft.preset = metadata.policy.preset;
   GroupTitleHeld title{.title = metadata.title, .version = metadata.title_version};
   if (!base.owner_signature_b64.empty()) { // before the first statement there is nothing to compare it with
@@ -1372,6 +1441,10 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
     const std::size_t removed = draft.removed.size();
     MakeRoomInRemoved(base, draft);
     out.removed_for_room = removed - draft.removed.size();
+    if (!Fits(draft, kFreeForNames)) {
+      LeaveLinksOut(draft);
+      out.links_for_room = links - draft.links.size();
+    }
     draft.folded = std::move(names);
     out.names_for_room = MakeRoomInNames(HeldChanges(roster, metadata.group_id), draft);
     if (!base.owner_signature_b64.empty() && SaysTheSame(draft, base)) {
