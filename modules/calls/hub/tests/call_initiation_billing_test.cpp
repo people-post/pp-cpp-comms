@@ -1,126 +1,95 @@
+// The price of a call on its invite and accept: what calls ask the billing, and what they write of its answers.
 #include "calls/hub/CallInitiationBilling.h"
 
-#include "common/Utilities.h"
-#include "pricing/InitiationBillingStore.h"
+#include "calls/testing/FakeCallBilling.h"
 
-#include <filesystem>
 #include <gtest/gtest.h>
+
 #include <memory>
-#include <optional>
 #include <string>
 #include "calls/types/Names.h"
 
 namespace pp::calls {
 namespace {
 
-/** This device's account: an id and the floor a stranger's invite must offer. */
-class FakeAccount final : public ILocalAccount {
-public:
-  Roe<std::string> GetAccountId() const override { return std::string("me"); }
-  Roe<int64_t> InitiationFloor() const override { return floor; }
-  int64_t floor = 0;
-};
-
-// Initiation pricing as the call's invite / accept apply it (payment rails are not live yet).
 class CallInitiationBillingTest : public ::testing::Test {
 protected:
-  void SetUp() override {
-    dir_ = std::filesystem::temp_directory_path() / ("pp_comms_call_billing_" + util::GenerateUuid());
-    store_ = std::make_unique<InitiationBillingStore>(dir_.string());
-    billing_ = std::make_unique<CallInitiationBilling>(account_);
-  }
-  void TearDown() override {
-    billing_.reset();
-    store_.reset();
-    std::error_code ec;
-    std::filesystem::remove_all(dir_, ec);
-  }
-  void SetLocalFloor(int64_t floor) { account_.floor = floor; }
+  void SetUp() override { billing_.SetBilling(book_); }
 
-  std::filesystem::path dir_;
-  FakeAccount account_;
-  std::unique_ptr<InitiationBillingStore> store_;
-  std::unique_ptr<CallInitiationBilling> billing_;
+  std::shared_ptr<testing::FakeCallBilling> book_ = std::make_shared<testing::FakeCallBilling>();
+  CallInitiationBilling billing_;
 };
 
-TEST_F(CallInitiationBillingTest, NoStoreMeansFreeCallsWithNoPricing) {
-  SetLocalFloor(10);
-  EXPECT_TRUE(billing_->CheckCanPlace({"peer"}, "me"));
+TEST(CallNoBillingTest, CallsAreFreeAndCarryNoPrice) {
+  CallInitiationBilling billing;
+  EXPECT_TRUE(billing.CheckCanPlace({"peer"}, "me"));
   CallInviteDetail invite;
-  invite.call_id = "call:1";
-  EXPECT_TRUE(billing_->FillInviteOffer("peer", invite));
+  EXPECT_TRUE(billing.FillInviteOffer("peer", invite));
   EXPECT_EQ(invite.offer_amount_minor, 0);
-  EXPECT_TRUE(billing_->TakeInboundOffer("peer", invite)) << "no store: our floor is not applied";
+  billing.NoteInviteSent("peer", invite);
+  EXPECT_TRUE(billing.TakeInboundOffer("peer", invite));
+  EXPECT_TRUE(billing.CheckCanAccept(CallCharge::TakeAll, 5));
   CallAcceptDetail accept;
-  billing_->FillAccept(5, InitiationChargeDecision::TakeAll, accept);
+  billing.FillAccept(5, CallCharge::TakeAll, accept);
   EXPECT_EQ(accept.offer_amount_minor, 0);
-  EXPECT_EQ(billing_->OfferFrom("peer"), 0);
+  EXPECT_EQ(accept.charge_decision, CallCharge::Waive);
+  billing.NoteAccepted("peer");
+  EXPECT_EQ(billing.OfferFrom("peer"), 0);
 }
 
-TEST_F(CallInitiationBillingTest, OfferDueToAClosedPeerBlocksPlacingUntilOpen) {
-  billing_->SetStore(store_.get());
-  ASSERT_TRUE(store_->SetFloor("paid", 5));
-  EXPECT_TRUE(billing_->CheckCanPlace({"free", "me"}, "me"));
-  EXPECT_FALSE(billing_->CheckCanPlace({"free", "paid"}, "me")) << "an offer is due and cannot be paid";
+TEST_F(CallInitiationBillingTest, PlacingAsksForEachOtherInvitee) {
+  book_->cannot_pay = "paid";
+  EXPECT_TRUE(billing_.CheckCanPlace({"free", "", "me"}, "me"));
+  const auto refused = billing_.CheckCanPlace({"free", "paid"}, "me");
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "cannot pay");
+  EXPECT_TRUE(billing_.CheckCanPlace({"paid"}, "paid")) << "not ourselves";
+}
+
+TEST_F(CallInitiationBillingTest, TheInviteCarriesTheOfferDueAndItIsBookedOnceSent) {
+  const CallOffer due{.amount_minor = 7, .floor_minor = 6, .currency = "pp_credit"};
+  book_->offers["bob"] = due;
   CallInviteDetail invite;
-  EXPECT_FALSE(billing_->FillInviteOffer("paid", invite));
+  ASSERT_TRUE(billing_.FillInviteOffer("bob", invite));
+  EXPECT_EQ(invite.offer_amount_minor, 7);
+  EXPECT_EQ(invite.floor_minor, 6);
+  EXPECT_EQ(invite.currency, "pp_credit");
+  EXPECT_TRUE(book_->offered.empty()) << "not before it went";
+  billing_.NoteInviteSent("bob", invite);
+  EXPECT_EQ(book_->offered.at("bob"), due);
 
-  ASSERT_TRUE(store_->MarkOpen("paid"));
-  EXPECT_TRUE(billing_->CheckCanPlace({"paid"}, "me")) << "an open peer is owed nothing";
-  EXPECT_TRUE(billing_->FillInviteOffer("paid", invite));
-  EXPECT_EQ(invite.offer_amount_minor, 0);
+  CallInviteDetail nothing_due;
+  ASSERT_TRUE(billing_.FillInviteOffer("ann", nothing_due));
+  EXPECT_EQ(nothing_due.offer_amount_minor, 0);
+  billing_.NoteInviteSent("ann", nothing_due);
+  EXPECT_FALSE(book_->offered.contains("ann"));
+
+  book_->cannot_pay = "eve";
+  EXPECT_FALSE(billing_.FillInviteOffer("eve", nothing_due));
 }
 
-TEST_F(CallInitiationBillingTest, TakeAllNeedsPaymentRails) {
-  EXPECT_FALSE(CallInitiationBilling::CheckCanAccept(InitiationChargeDecision::TakeAll, 5));
-  EXPECT_TRUE(CallInitiationBilling::CheckCanAccept(InitiationChargeDecision::TakeAll, 0));
-  EXPECT_TRUE(CallInitiationBilling::CheckCanAccept(InitiationChargeDecision::Waive, 5));
-}
+TEST_F(CallInitiationBillingTest, AnInboundOfferBelowTheFloorIsRefusedAndAnAcceptCarriesTheOther) {
+  book_->floor = 10;
+  CallInviteDetail invite{.call_id = "call:1", .offer_amount_minor = 5};
+  EXPECT_FALSE(billing_.TakeInboundOffer("caller", invite));
+  invite.offer_amount_minor = 10;
+  EXPECT_TRUE(billing_.TakeInboundOffer("caller", invite));
+  EXPECT_EQ(billing_.OfferFrom("caller"), 10);
+  EXPECT_EQ(billing_.OfferFrom(""), 0);
 
-TEST_F(CallInitiationBillingTest, InboundOfferBelowOurFloorIsRefusedElseBooked) {
-  billing_->SetStore(store_.get());
-  SetLocalFloor(10);
-  CallInviteDetail low;
-  low.call_id = "call:low";
-  low.offer_amount_minor = 5;
-  EXPECT_FALSE(billing_->TakeInboundOffer("caller", low));
-  EXPECT_EQ(billing_->OfferFrom("caller"), 0);
-
-  CallInviteDetail enough;
-  enough.call_id = "call:ok";
-  enough.offer_amount_minor = 10;
-  EXPECT_TRUE(billing_->TakeInboundOffer("caller", enough));
-  EXPECT_EQ(billing_->OfferFrom("caller"), 10);
-
+  EXPECT_FALSE(billing_.CheckCanAccept(CallCharge::TakeAll, 10));
+  EXPECT_TRUE(billing_.CheckCanAccept(CallCharge::Waive, 10));
   CallAcceptDetail accept;
-  billing_->FillAccept(10, InitiationChargeDecision::Waive, accept);
+  billing_.FillAccept(10, CallCharge::TakeAll, accept);
   EXPECT_EQ(accept.offer_amount_minor, 10);
-  EXPECT_EQ(accept.charge_decision, InitiationChargeDecision::Waive);
-  billing_->NoteAccepted("caller");
-  EXPECT_TRUE(store_->IsOpen("caller"));
-}
+  EXPECT_EQ(accept.charge_decision, CallCharge::TakeAll);
+  billing_.NoteAccepted("caller");
+  EXPECT_EQ(book_->opened, "caller");
 
-// A stranger's price for a call is its card's, not the directory's entry (which relays no longer fill): a card that
-// charges blocks the call before any invite goes; one that is free lets it ring.
-TEST_F(CallInitiationBillingTest, TheStrangersCardSaysWhetherACallCanBePlaced) {
-  billing_->SetStore(store_.get());
-  int64_t card_floor = 6;
-  store_->SetCardFloors([&card_floor](const std::string& peer) -> std::optional<InitiationCardFloor> {
-    if (peer != "account:stranger") {
-      return std::nullopt;
-    }
-    return InitiationCardFloor{.floor_minor = card_floor, .issued_at = 10};
-  });
-  ASSERT_TRUE(store_->SetFloor("account:stranger", 0)); // the directory hit says free
-  EXPECT_FALSE(billing_->CheckCanPlace({"account:stranger"}, "me")) << "its card charges";
-  CallInviteDetail invite;
-  EXPECT_FALSE(billing_->FillInviteOffer("account:stranger", invite));
-
-  card_floor = 0;
-  EXPECT_TRUE(billing_->CheckCanPlace({"account:stranger"}, "me")) << "its card is free";
-  EXPECT_TRUE(billing_->FillInviteOffer("account:stranger", invite));
-  EXPECT_EQ(invite.offer_amount_minor, 0);
-  EXPECT_EQ(invite.floor_minor, 0);
+  book_->priced = false;
+  CallAcceptDetail plain;
+  billing_.FillAccept(10, CallCharge::TakeAll, plain);
+  EXPECT_EQ(plain.offer_amount_minor, 0) << "nothing has a price: the accept says nothing of one";
 }
 
 } // namespace

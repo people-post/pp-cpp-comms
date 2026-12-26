@@ -1,13 +1,12 @@
 #pragma once
 
+#include "calls/CallTypes.h"
+#include "calls/ICallBilling.h"
 #include "common/Error.h"
 #include "common/Module.h"
-#include "calls/CallTypes.h"
-#include "pricing/IInitiationBillingBook.h"
-#include "core/people/types/ILocalAccount.h"
-#include "pricing/types/PricingTypes.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "calls/types/Names.h"
@@ -15,16 +14,15 @@
 namespace pp::calls {
 
 /**
- * Call-initiation pricing on the call's invite / accept: the offer an invite carries to a peer not yet open, the
- * payable checks (outbound offer, take-all on accept), our floor against an inbound offer, and the per-peer book
- * (offered / open). No store bound: calls are free and carry no pricing. The call session workflow asks at each step.
- * Calls owner.
+ * The price of a call on its invite and accept: asks the billing (ICallBilling) at each step and writes its answers into
+ * the message, or reads them from it. No billing bound: calls are free and carry no price. The call session workflow asks
+ * at each step. Calls owner.
  */
 class CallInitiationBilling : public Module {
 public:
-  explicit CallInitiationBilling(const ILocalAccount& account);
+  CallInitiationBilling();
 
-  void SetStore(IInitiationBillingBook* store) { store_ = store; }
+  void SetBilling(std::shared_ptr<ICallBilling> billing) { billing_ = std::move(billing); }
 
   /** Placing a call to `invitees`: refused when an offer is due and it cannot be paid. */
   Roe<void> CheckCanPlace(const std::vector<std::string>& invitees, const std::string& local_identity) const;
@@ -35,10 +33,10 @@ public:
 
   /** The offer `peer_identity` made us (0: none). */
   int64_t OfferFrom(const std::string& peer_identity) const;
-  /** Accepting with `decision` on `offer_minor`: refused when take-all cannot be collected. */
-  static Roe<void> CheckCanAccept(InitiationChargeDecision decision, int64_t offer_minor);
-  /** Our accept carries the offer and our decision (with a store bound). */
-  void FillAccept(int64_t offer_minor, InitiationChargeDecision decision, CallAcceptDetail& accept) const;
+  /** Accepting with `charge` on `offer_minor`: refused when it cannot be collected. */
+  Roe<void> CheckCanAccept(CallCharge charge, int64_t offer_minor) const;
+  /** Our accept carries the offer and our decision (where calls have a price). */
+  void FillAccept(int64_t offer_minor, CallCharge charge, CallAcceptDetail& accept) const;
   /** Our accept went out: `inviter` is open. */
   void NoteAccepted(const std::string& inviter);
 
@@ -46,8 +44,7 @@ public:
   bool TakeInboundOffer(const std::string& sender_identity, const CallInviteDetail& invite);
 
 private:
-  const ILocalAccount& account_;
-  IInitiationBillingBook* store_ = nullptr;
+  std::shared_ptr<ICallBilling> billing_;
 };
 
 } // namespace pp::calls

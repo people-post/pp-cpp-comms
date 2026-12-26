@@ -91,7 +91,7 @@ std::vector<Row> Rows() {
                                 .listen_multiaddrs = {"/ip4/192.0.2.3/tcp/4001/p2p/12D3KooWBob"},
                                 .libp2p_peer_id = "12D3KooWBob",
                                 .caps = kCaps,
-                                .charge_decision = InitiationChargeDecision::TakeAll,
+                                .charge_decision = CallCharge::TakeAll,
                                 .offer_amount_minor = 250,
                                 .video_allowed = false,
                                 .hop_report = {.planned_hop_ok = true, .reachable_hops = {"12D3KooWHop"}},

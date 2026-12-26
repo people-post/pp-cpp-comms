@@ -7,7 +7,7 @@
 #include "calls/CallGuests.h"
 #include "calls/CallTypes.h"
 #include "calls/ICallSessionReader.h"
-#include "pricing/IInitiationBillingBook.h"
+#include "calls/ICallBilling.h"
 
 #include <cstdint>
 #include <functional>
@@ -28,10 +28,10 @@ class CallReads {
 public:
   /**
    * `conversation`: a group's members and standing; null: neither is checked (every group counts as ours, guests
-   * unchecked). `billing` may be null. Both outlive this.
+   * unchecked), outlives this. `billing` may be null.
    */
   CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const IThreadCatalog& threads,
-            const ILiveSessionConversation* conversation, const IInitiationBillingBook* billing);
+            const ILiveSessionConversation* conversation, std::shared_ptr<const ICallBilling> billing);
 
   /** This device's account id. */
   Roe<std::string> LocalIdentity() const;
@@ -72,7 +72,7 @@ private:
   const ILocalAccount& account_;
   const IThreadCatalog& threads_;
   const ILiveSessionConversation* conversation_;
-  const IInitiationBillingBook* billing_;
+  std::shared_ptr<const ICallBilling> billing_;
   std::function<bool()> dev_fail_active_read_;
 };
 

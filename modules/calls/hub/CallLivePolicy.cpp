@@ -3,7 +3,6 @@
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallParticipantLiveness.h"
 #include "live/LivePairPathLogic.h"
-#include "pricing/InitiationPricing.h"
 
 #include <span>
 
@@ -55,8 +54,13 @@ bool CallLivePolicy::MayMigrate(const LiveSessionId& /*call_id*/, const LiveMigr
 }
 
 LiveQuoteGate CallLivePolicy::QuoteGate(const LiveSessionId& /*call_id*/) const {
-  // Calls take only volunteer / free hops today (pricing: initiation pricing's relay gate).
-  return [](const LiveRelayQuote& quote) -> Roe<void> { return InitiationPricing::CheckRelayQuotePayable(quote.rate); };
+  // The relay's I/O thread runs it: it holds the billing, never this policy.
+  return [billing = billing_](const LiveRelayQuote& quote) -> Roe<void> {
+    if (billing) {
+      return billing->CheckRelayRate(quote.rate);
+    }
+    return quote.rate <= 0 ? Roe<void>() : Roe<void>(Error("payment_unavailable:media_relay"));
+  };
 }
 
 std::chrono::milliseconds CallLivePolicy::AttachWait(const LiveSessionId& /*call_id*/) const {

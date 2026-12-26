@@ -10,6 +10,7 @@ if(NOT PP_HEADLESS)
     SOURCES
       InitiationBillingCodec.cpp
       InitiationBillingStore.cpp
+      InitiationOffers.cpp
       InitiationPricing.cpp
       PaymentPromiseWireCodec.cpp
       PricingControlFamilies.cpp

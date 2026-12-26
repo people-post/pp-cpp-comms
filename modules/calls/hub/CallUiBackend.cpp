@@ -130,7 +130,7 @@ std::size_t CallUiBackend::RemoteVideoCeiling() {
   return media::RemoteVideoCeiling();
 }
 
-void CallUiBackend::SetPendingAcceptChargeDecision(const InitiationChargeDecision decision) {
+void CallUiBackend::SetPendingAcceptChargeDecision(const CallCharge decision) {
   OnOwner([decision](CallSessionManager& calls) { calls.SetPendingAcceptChargeDecision(decision); });
 }
 

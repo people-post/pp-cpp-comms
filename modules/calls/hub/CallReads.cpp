@@ -9,8 +9,12 @@
 namespace pp::calls {
 
 CallReads::CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const IThreadCatalog& threads,
-                     const ILiveSessionConversation* conversation, const IInitiationBillingBook* billing)
-    : sessions_(sessions), account_(account), threads_(threads), conversation_(conversation), billing_(billing) {}
+                     const ILiveSessionConversation* conversation, std::shared_ptr<const ICallBilling> billing)
+    : sessions_(sessions),
+      account_(account),
+      threads_(threads),
+      conversation_(conversation),
+      billing_(std::move(billing)) {}
 
 Roe<std::string> CallReads::LocalIdentity() const {
   auto account = account_.GetAccountId();
@@ -154,7 +158,7 @@ int64_t CallReads::InitiationOfferMinorForPeer(const std::string& peer_identity)
   if (!billing_ || peer_identity.empty()) {
     return 0;
   }
-  return billing_->Get(peer_identity).offer_minor;
+  return billing_->OfferFrom(peer_identity);
 }
 
 } // namespace pp::calls

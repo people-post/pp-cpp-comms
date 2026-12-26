@@ -617,7 +617,7 @@ Roe<void> CallSessionWorkflow::RecordInviteSent(const CallSession& session, cons
   return {};
 }
 
-void CallSessionWorkflow::SetPendingAcceptChargeDecision(const InitiationChargeDecision decision) {
+void CallSessionWorkflow::SetPendingAcceptChargeDecision(const CallCharge decision) {
   pending_accept_charge_ = decision;
   pending_accept_charge_set_ = true;
 }
@@ -626,16 +626,16 @@ void CallSessionWorkflow::SetPendingAcceptVoiceOnly(const bool voice_only) {
   pending_accept_voice_only_ = voice_only;
 }
 
-Roe<void> CallSessionWorkflow::AcceptInvite(const std::string& call_id, InitiationChargeDecision charge_decision) {
+Roe<void> CallSessionWorkflow::AcceptInvite(const std::string& call_id, CallCharge charge_decision) {
   if (pending_accept_charge_set_) {
     charge_decision = pending_accept_charge_;
     pending_accept_charge_set_ = false;
-    pending_accept_charge_ = InitiationChargeDecision::Waive;
+    pending_accept_charge_ = CallCharge::Waive;
   }
   const bool voice_only_accept = pending_accept_voice_only_;
   pending_accept_voice_only_ = false;
   log().info << "AcceptInvite start call_id=" << pp::logging::LogId(call_id)
-             << " charge=" << InitiationChargeDecisionToWire(charge_decision);
+             << " charge=" << CallChargeToWire(charge_decision);
   auto local = host_.wire.local_account_identity();
   if (!local) {
     log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << local.error().message;
@@ -664,7 +664,7 @@ Roe<void> CallSessionWorkflow::AcceptInvite(const std::string& call_id, Initiati
   return accepted;
 }
 
-Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, InitiationChargeDecision charge_decision,
+Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, CallCharge charge_decision,
                                             bool voice_only_accept, const std::string& local_identity) {
   // LeaveCallIfActiveExcept only sees Joined sessions; an Ended prior call can leave the engine
   // running. Stop it before this call's media — never the call we are accepting.
@@ -676,7 +676,7 @@ Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, Initiati
   }
   const std::string inviter = pending->inviter_identity;
   const int64_t offer_minor = billing_.OfferFrom(inviter);
-  if (auto payable = CallInitiationBilling::CheckCanAccept(charge_decision, offer_minor); !payable) {
+  if (auto payable = billing_.CheckCanAccept(charge_decision, offer_minor); !payable) {
     log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=payment_unavailable take_all";
     return payable.error();
   }
@@ -764,8 +764,7 @@ Roe<void> CallSessionWorkflow::CheckAcceptJoinable(const std::string& call_id) {
 
 Roe<CallAcceptDetail> CallSessionWorkflow::SendCallAccept(const std::string& call_id, const std::string& local_identity,
                                                           const std::string& inviter, const bool narrow_to_voice,
-                                                          const int64_t offer_minor,
-                                                          const InitiationChargeDecision charge_decision) {
+                                                          const int64_t offer_minor, const CallCharge charge_decision) {
   CallAcceptDetail accept;
   accept.call_id = call_id;
   accept.identity = local_identity;
@@ -1017,7 +1016,7 @@ Roe<void> CallSessionWorkflow::DeclineInvite(const std::string& call_id) {
 
   // Drop sticky Accept charge/voice-only if Decline wins the race with a pre-set decision.
   pending_accept_charge_set_ = false;
-  pending_accept_charge_ = InitiationChargeDecision::Waive;
+  pending_accept_charge_ = CallCharge::Waive;
   pending_accept_voice_only_ = false;
   if (pending_answerer_kick_call_id_ == call_id) {
     ClearPendingAnswererKick();

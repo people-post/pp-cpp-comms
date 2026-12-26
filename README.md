@@ -16,6 +16,7 @@ The comms modules people-post's apps build their messaging and calls on, on top 
 | `messaging` | chat: the inbox, attachments, history, voice messages, the conversations hub | conversation, account, media |
 | `calls` | 1:1 and group calls: vocabulary, stores, the call stack | conversation, live |
 | `net_binding` | the records' ports bound to Amp and the mesh: transports, peer reach, the hub's records' network | messaging |
+| `calls_binding` | calls' own ports bound to the records: what calls ask of them, in calls' words | calls |
 
 Each module is `modules/<name>/`, included as `"<name>/…"`, in namespace `pp::<name>`
 ([pp-specs cpp-source-layout](https://github.com/people-post/pp-specs) CS001, CS006). Its folders:
@@ -32,7 +33,7 @@ Add this repo at a tag to the app's pins, its `cmake/` to the module path after 
 
 ```cmake
 include(PpComms)
-pp_comms_add_modules(net_binding calls) # each with the modules below it
+pp_comms_add_modules(net_binding calls_binding) # each with the modules below it
 ```
 
 The records reach Amp and the mesh only through `net_binding`, which the app links (`pp_net_binding`): its mesh owner

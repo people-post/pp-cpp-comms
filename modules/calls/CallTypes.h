@@ -1,10 +1,11 @@
 #pragma once
 
+#include "calls/CallCharge.h"
+#include "calls/CallInvitePolicy.h"
 #include "conversation/types/GroupCopyState.h"
-#include "conversation/types/LiveInvitePolicy.h"
+#include "core/payment/PaymentTypes.h"
 #include "live/LiveHopTypes.h"
 #include "live/LiveMobility.h"
-#include "pricing/types/PricingTypes.h"
 
 #include <cstdint>
 #include <optional>
@@ -325,7 +326,7 @@ struct BlockedCallInvite {
   std::string call_id;
   std::string sender_identity;
   /** The setting that dropped it: Contacts or Nobody. */
-  conversation::LiveInvitePolicy policy = conversation::LiveInvitePolicy::Contacts;
+  CallInvitePolicy policy = CallInvitePolicy::Contacts;
   /** The invite names a group (origin_group_id): a group's call. */
   bool from_group = false;
   /** Too old to ring had it been allowed (the stale-invite rule the workflow applies). */
@@ -352,7 +353,7 @@ struct CallAcceptDetail {
   /** Optional capability ads (absent: none). */
   CallPeerCaps caps;
   /** Recipient charge decision for initiation offer; missing on the wire → waive (the free path). */
-  InitiationChargeDecision charge_decision = InitiationChargeDecision::Waive;
+  CallCharge charge_decision = CallCharge::Waive;
   /** Echo of offer amount being waived or taken. */
   int64_t offer_amount_minor = 0;
   /** Callee's answer mode: absent = unchanged (a video answer); false = answered as voice

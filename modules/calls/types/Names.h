@@ -5,7 +5,6 @@
 #include "core/types/CommonNames.h"
 #include "content/types/Names.h"
 #include "delivery/types/Names.h"
-#include "pricing/types/Names.h"
 #include "conversation/types/Names.h"
 #include "media/types/Names.h"
 #include "live/types/Names.h"
@@ -14,7 +13,6 @@ namespace pp::calls {
 using namespace ::pp::core;
 using namespace ::pp::content;
 using namespace ::pp::delivery;
-using namespace ::pp::pricing;
 using namespace ::pp::conversation;
 using namespace ::pp::media;
 using namespace ::pp::live;

@@ -25,10 +25,10 @@ standalone build the link closure.
 
 | Target | What | Links (besides the base) |
 |--------|------|--------------------------|
-| `pp_calls` | the call vocabulary, control codec, store ports, the call's pure hop / migration logic (attach, join, plan, SoftMigrate) | live's types and lib (`pp_live_types`, `pp_live`), delivery's records, the conversation's thread ports, pricing, sodium |
+| `pp_calls` | the call vocabulary, control codec, store ports, the call's pure hop / migration logic (attach, join, plan, SoftMigrate) | live's types and lib (`pp_live_types`, `pp_live`), delivery's records, the conversation's thread ports, core's payment, sodium |
 | `pp_calls_testing` | calls' stores in memory (tests only) | `pp_calls` |
 | `pp_calls_audio` | the ringtone and ringback | media (`pp_media`) |
-| `pp_calls_hub` | sessions, the device, the call stack, the UI backend | media, delivery, pricing, people, `pp_mesh`, live's media legs (`pp_live_transport`) and feature level (`pp_live_hub`) |
+| `pp_calls_hub` | sessions, the device, the call stack, the UI backend | media, delivery, people, `pp_mesh`, live's media legs (`pp_live_transport`) and feature level (`pp_live_hub`) |
 
 ## Build and test it on its own
 
@@ -58,7 +58,7 @@ composition is its calls participant (with its mesh owner and its profile sessio
   `ICallMediaKeyStore`). The app's are SQLite, in its storage; in memory:
   `testing/`.
 - `CallStackDeps`: the chats a call starts from (`IThreadCatalog`), where a summary lands (`IThreadTranscript`), contacts
-  (`IContactBook`), this account (`ILocalAccount`), initiation pricing (`IInitiationBillingBook`), the system-control
+  (`IContactBook`), this account (`ILocalAccount`), what a call costs (`ICallBilling`, a port of calls' own that `calls_binding` answers), the system-control
   registry call control binds into, and the conversation a call belongs to (`ILiveSessionConversation`, the
   conversation's port): the thread an invite lands in, a group's members and standing (an app: the
   conversation's `LiveSessionConversation` over the profile's stores; tests: its `FakeLiveSessionConversation`).

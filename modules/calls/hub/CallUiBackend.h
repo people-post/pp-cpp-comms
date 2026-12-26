@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pricing/types/PricingTypes.h"
+#include "calls/CallCharge.h"
 #include "live/types/LiveHealth.h"
 #include "calls/CallGuests.h"
 #include "calls/CallTypes.h"
@@ -72,7 +72,7 @@ public:
   /** How many remote videos this platform decodes at most (a wish's count is cut to it; media/RemoteVideoLimit.h). */
   static std::size_t RemoteVideoCeiling();
   /** Set before AcceptClicked — consumed by AcceptInvite. */
-  void SetPendingAcceptChargeDecision(InitiationChargeDecision decision);
+  void SetPendingAcceptChargeDecision(CallCharge decision);
   /** Set before AcceptClicked — consumed (and reset to false) by AcceptInvite. */
   void SetPendingAcceptVoiceOnly(bool voice_only);
   /** The pending media error, once per error (the owner clears it). */

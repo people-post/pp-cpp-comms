@@ -158,7 +158,7 @@ void CallStack::NotifyPathPolicyChangedOnOwner(const std::string& call_id) {
   }
 }
 
-void CallStack::SetCallInvitePolicy(const conversation::LiveInvitePolicy policy) {
+void CallStack::SetCallInvitePolicy(const CallInvitePolicy policy) {
   inbound_call_policy_.store(policy, std::memory_order_relaxed);
   executor_.RunAndWait([this, policy]() {
     if (call_sessions_) {
@@ -424,7 +424,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
   deps_ = deps;
   BindNetwork();
   reads_ = std::make_unique<CallReads>(*call_session_store_, *deps_.account, *deps_.threads, deps_.conversation.get(),
-                                       deps_.initiation_billing);
+                                       deps_.billing);
   {
     std::lock_guard lock(dev_fail_call_read_mu_);
     if (dev_fail_call_read_) {
@@ -436,7 +436,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
                                               *call_session_store_, *reads_, *call_media_keys_, deps_.delivery,
                                               deps_.conversation.get(), *live_host_);
   call_sessions_ = std::make_unique<CallSessionManager>(*call_device_);
-  call_device_->SetInitiationBillingStore(deps_.initiation_billing);
+  call_device_->SetBilling(deps_.billing);
   BindSessionOutbox();
   BindCallControlInbound();
   // No manager tracks the calls left open in the store (a previous run, or one reset since).

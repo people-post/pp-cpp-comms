@@ -7,8 +7,7 @@
 #include "calls/ICallSessionStore.h"
 #include "calls/hub/CallReads.h"
 #include "calls/hub/CallNodePorts.h"
-#include "pricing/types/PricingTypes.h"
-#include "pricing/IInitiationBillingBook.h"
+#include "calls/ICallBilling.h"
 #include "conversation/types/IThreadCatalog.h"
 #include "conversation/types/IThreadTranscript.h"
 #include "core/people/IContactBook.h"
@@ -111,8 +110,8 @@ public:
   /** The ports, for a harness that adjusts one of them after the build. */
   CallNodePorts& NodePorts() { return node_; }
   void SetMediaRelayDeps(MediaRelayDeps deps);
-  /** Optional initiation billing (outbound dial gate + inbound offer check). */
-  void SetInitiationBillingStore(IInitiationBillingBook* store);
+  /** What calls cost (the outbound dial gate, the inbound offer, a relay's quote); null: they are free. */
+  void SetBilling(const std::shared_ptr<ICallBilling>& billing);
   /** Hub teardown: drop queued follow-ups (a roster fan-out) before the store and delivery go. */
   void DropFollowUps();
   /** Expose the private CallDirectPathQueries base for the 1:1 path's construction (MSVC-safe). */

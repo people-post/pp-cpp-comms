@@ -14,7 +14,6 @@
 #include "core/crypto/CryptoUtil.h"
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
-#include "delivery/DirectChatTargetFromContact.h"
 #include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
@@ -90,7 +89,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
                                    const std::string& key_id, const ByteVector& key, const CallRemovals& removals) {
                               return control_.SendMediaKey(call_id, peer, epoch, key_id, key, removals);
                             }}),
-      billing_(account),
       reach_signals_(control_),
       workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
@@ -529,8 +527,9 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
       report);
 }
 
-void CallDevice::SetInitiationBillingStore(IInitiationBillingBook* store) {
-  billing_.SetStore(store);
+void CallDevice::SetBilling(const std::shared_ptr<ICallBilling>& billing) {
+  billing_.SetBilling(billing);
+  live_policy_.SetBilling(billing);
 }
 
 void CallDevice::SetMediaRelayDeps(MediaRelayDeps deps) {

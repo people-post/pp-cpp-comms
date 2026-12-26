@@ -233,7 +233,7 @@ public:
    * Accept a pending invite: checks → CallAccept + Joined + media arm. The circuit park is asked for,
    * not waited on. A failed accept leaves the call ringing.
    */
-  Roe<void> AcceptInvite(const std::string& call_id, InitiationChargeDecision charge_decision);
+  Roe<void> AcceptInvite(const std::string& call_id, CallCharge charge_decision);
   Roe<void> DeclineInvite(const std::string& call_id);
   Roe<void> LeaveCall(const std::string& call_id, LiveCallEndReason reason = LiveCallEndReason::LocalLeave);
   Roe<void> LeaveCallIfActiveExcept(const std::string& keep_call_id);
@@ -276,7 +276,7 @@ public:
   void SweepExpiredInvites();
   void AbandonOrphanedCallsAfterRestart();
 
-  void SetPendingAcceptChargeDecision(InitiationChargeDecision decision);
+  void SetPendingAcceptChargeDecision(CallCharge decision);
   /** Set before AcceptClicked — consumed (and reset to false) by AcceptInvite. */
   void SetPendingAcceptVoiceOnly(bool voice_only);
 
@@ -450,7 +450,7 @@ private:
   Roe<void> ApplyRemoteAccept(const CallAcceptDetail& accept, const std::string& identity,
                               const std::string& local_identity, bool implicit);
   /** The accept once the call is marked Accepting: the invite, the charge, the row, CallAccept, media. */
-  Roe<void> CommitAccept(const std::string& call_id, InitiationChargeDecision charge_decision, bool voice_only_accept,
+  Roe<void> CommitAccept(const std::string& call_id, CallCharge charge_decision, bool voice_only_accept,
                          const std::string& local_identity);
   // --- StartCall steps ---
   /** Invitees given, no ring pending, a direct / group thread, payable: the origin thread. */
@@ -534,7 +534,7 @@ private:
   /** Build and send our CallAccept to `inviter` (listen addrs, caps, hop report, pricing). */
   Roe<CallAcceptDetail> SendCallAccept(const std::string& call_id, const std::string& local_identity,
                                        const std::string& inviter, bool narrow_to_voice, int64_t offer_minor,
-                                       InitiationChargeDecision charge_decision);
+                                       CallCharge charge_decision);
   /** Joined in the store and on the LiveCall. */
   Roe<void> CommitLocalJoin(CallSession& row, const std::string& local_identity);
   /** Our relay grant to everyone joined in `call_id` but us (we answered or joined it). */
@@ -597,7 +597,7 @@ private:
                                const std::string& invitee_identity, const std::vector<std::string>& co_invitees);
   /** The peer's join that a pending bye was about is over (it left, or joined again). */
   void SettlePeerBye(const std::string& call_id, const std::string& peer);
-  InitiationChargeDecision pending_accept_charge_ = InitiationChargeDecision::Waive;
+  CallCharge pending_accept_charge_ = CallCharge::Waive;
   bool pending_accept_charge_set_ = false;
   bool pending_accept_voice_only_ = false;
   std::string pending_answerer_kick_call_id_;

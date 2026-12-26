@@ -19,7 +19,8 @@ module's include path, so it compiles just as well.
 The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, but for
 messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own. Calls' includes of
 the records are scripts/check/calls_records_includes.txt, which only shrinks until calls reaches them through its own
-ports; tests are left out of that list.
+ports; tests are left out of that list. calls_binding joins the two: it alone includes both, of calls its vocabulary and
+its ports and never calls/hub/, so that no rule of a call moves there.
 
 Usage: scripts/check/check_module_edges.py [--self-test]
 """
@@ -57,6 +58,8 @@ HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
 
 
 REALTIME = {"media", "live", "calls"}
+# Knows both halves, and is part of neither.
+JOIN = {"calls_binding"}
 # The records' one door to the realtime half: messaging's voice, its tests and their kit, and the module's list of names.
 VOICE = {("messaging", "media")}
 VOICE_FILES = re.compile(r"^modules/messaging/(voice/|testing/voice_|types/Names\.h$)")
@@ -148,7 +151,7 @@ def main() -> int:
     seen: set[tuple[str, str]] = set()
     from_calls = calls_records()
     seen_from_calls: set[tuple[str, str]] = set()
-    records = modules - REALTIME
+    records = modules - REALTIME - JOIN
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
     for rel in files:
@@ -189,6 +192,8 @@ def main() -> int:
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
+                elif own in JOIN and header.startswith("calls/hub/"):
+                    wrong.append(f"{rel}: {own} includes {header} (of calls it takes the vocabulary and the ports alone)")
                 elif own in records and top in REALTIME and not ((own, top) in VOICE and VOICE_FILES.match(rel)):
                     wrong.append(f"{rel}: {own} includes {header} (the records build on nothing of the realtime half; voice alone, on media)")
                 elif own == "calls" and top in records and not re.search(r"/(tests|testing)/", rel):

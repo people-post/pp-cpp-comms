@@ -118,10 +118,12 @@ def self_test(table: dict[str, set[str]]) -> int:
     if names_of([{"filename": "a", "previous_filename": "b"}]) != ["a", "b"]:
         wrong.append("a file that moved: not both names")
     # What DG011 says, in its own words.
-    records = modules - {"live", "media", "calls"}
+    records = modules - {"live", "media", "calls", "calls_binding"}
     expect("records alone", [f"modules/{m}/a.cpp" for m in records], lambda out: out == {"live", "media"})
     expect("live alone", ["modules/live/a.cpp"], lambda out: out >= records)
     expect("calls alone", ["modules/calls/a.cpp"], lambda out: out >= records)
+    expect("either side of the binding", ["modules/calls/a.cpp"], lambda out: "calls_binding" not in out)
+    expect("the other side", ["modules/pricing/a.cpp"], lambda out: "calls_binding" not in out)
     expect("media alone", ["modules/media/a.cpp"], lambda out: "messaging" not in out)
     for line in wrong:
         print(f"FAIL: {line}")
