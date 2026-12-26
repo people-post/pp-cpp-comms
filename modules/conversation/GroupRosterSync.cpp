@@ -11,6 +11,7 @@
 #include "common/ValueJson.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -1241,15 +1242,22 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
  * first, so that nobody loses an only link to another's second; then those that expire first.
  */
 void LeaveLinksOut(GroupRosterStatement& draft) {
-  std::vector<GroupInviteLink> all = std::move(draft.links);
-  std::map<std::string, size_t> of;
-  for (const GroupInviteLink& link : all) {
-    ++of[link.maker];
-  }
-  std::sort(all.begin(), all.end(), [](const GroupInviteLink& a, const GroupInviteLink& b) {
+  std::vector<GroupInviteLink> links = std::move(draft.links);
+  std::sort(links.begin(), links.end(), [](const GroupInviteLink& a, const GroupInviteLink& b) {
     return std::tie(a.expires_at, a.link_id) < std::tie(b.expires_at, b.link_id);
   });
-  std::stable_partition(all.begin(), all.end(), [&of](const GroupInviteLink& link) { return of[link.maker]-- > 1; });
+  std::map<std::string, size_t> of;
+  for (const GroupInviteLink& link : links) {
+    ++of[link.maker];
+  }
+  std::vector<GroupInviteLink> all; // in the order they go
+  std::vector<GroupInviteLink> last;
+  for (GroupInviteLink& link : links) {
+    size_t& more = of[link.maker];
+    (more > 1 ? all : last).push_back(std::move(link));
+    --more;
+  }
+  all.insert(all.end(), std::make_move_iterator(last.begin()), std::make_move_iterator(last.end()));
   size_t low = 0; // as for the accounts removed: each link is about as long as the next
   size_t high = all.size();
   while (low < high) {

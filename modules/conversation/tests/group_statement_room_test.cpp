@@ -423,7 +423,7 @@ TEST_F(GroupStatementRoomTest, AFullGroupHandedOnSixTimesFitsAndLinksGiveWayInTh
   EXPECT_FALSE(owner.HoldsFoldable()) << "and no statement after another for it";
 }
 
-// An owner who had the group before, by a statement of an app that kept every hand-over: the next carries what it needs (G027),
+// An owner who had the group before, and a statement with every hand-over in it: the next carries what it needs (G027),
 // and whoever knew any of the owners takes it.
 TEST_F(GroupStatementRoomTest, TheNextStatementCarriesOnlyTheHandOversItNeeds) {
   GroupRosterStatement start = Full(0, 9);

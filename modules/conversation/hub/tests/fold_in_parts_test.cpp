@@ -30,9 +30,9 @@ protected:
   }
 
   /**
-   * A full group with every link it may have, which apps without the most of G027 handed on nine times, last to Alice,
-   * whose device holds as many titles by a member as there are places for, each made, it says, on a statement far ahead:
-   * no floor settles one. Without all its links the statement is still about at its most.
+   * A full group with every link it may have, handed on nine times, more than G027 lets it be, last to Alice, whose
+   * device holds as many titles by a member as there are places for, each made, it says, on a statement far ahead: no
+   * floor settles one. Without all its links the statement is still about at its most.
    */
   void AliceHolds(const pp::ExtArea& area) {
     GroupRosterStatement s{.group_id = kGroup, .roster_epoch = 20, .title = "Hikers", .title_version = 1, .ext = area};
@@ -105,7 +105,7 @@ TEST_F(FoldInPartsTest, TheStatementForTheRestFollowsWithoutBeingAskedFor) {
   EXPECT_EQ(Held(), 0u);
 }
 
-// Over the most with nothing left to give, as an older app may have left it: no statement after another for ever.
+// Over the most with nothing left to give: no statement after another for ever.
 TEST_F(FoldInPartsTest, OneWithNoRoomForAnyNameIsNotFollowedByAnother) {
   AliceHolds(pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4000, 1)}}).value());
   ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());
