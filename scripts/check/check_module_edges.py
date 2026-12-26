@@ -100,6 +100,17 @@ def below() -> dict[str, set[str]]:
     return table
 
 
+def across_the_halves(table: dict[str, set[str]]) -> list[str]:
+    """What the table may not say: a half on the other half, or any module, a joining one too, on a joining one."""
+    records = set(table) - REALTIME - set(JOIN)
+    wrong = []
+    for one in sorted(table):
+        other = set() if one in JOIN else records if one in REALTIME else REALTIME
+        if on := sorted(table[one] & (other | set(JOIN))):
+            wrong.append(f"{one} is said to build on {', '.join(on)}")
+    return wrong
+
+
 def includes_of(text: str, modules: set[str]) -> list[str]:
     """The includes of `text` the rules hold: every quoted one, and one in <…> whose first folder is one of ours."""
     ours = modules | NETWORK | {"core"}
@@ -122,6 +133,24 @@ def self_test() -> int:
         if got != want:
             print(f"FAIL: {text!r} is held to {got}, not {want}")
             wrong = 1
+    table = below()
+    if across_the_halves(table):
+        print(f"FAIL: the table as it is: {across_the_halves(table)}")
+        wrong = 1
+    joining = sorted(JOIN)
+    for one, on in (
+        ("messaging", "media"),
+        ("net_binding", "live"),
+        ("content", "calls"),
+        ("calls", "content"),
+        ("live", "conversation"),
+        ("media", "delivery"),
+        *((one, on) for one in ("messaging", "calls", "live", "media") for on in joining),
+        *((one, on) for one in joining for on in joining if one != on),
+    ):
+        if across_the_halves(table | {one: table[one] | {on}}) != [f"{one} is said to build on {on}"]:
+            print(f"FAIL: a table that says {one} builds on {on} is let through")
+            wrong = 1
     if not wrong:
         print("module edges self-test: ok")
     return wrong
@@ -132,10 +161,8 @@ def main() -> int:
         return self_test()
     table = below()
     modules = set(table)
-    records = modules - REALTIME - set(JOIN)
-    for one in sorted(modules - set(JOIN)):
-        if across := sorted(table[one] & (records if one in REALTIME else REALTIME | set(JOIN))):
-            sys.exit(f"cmake/PpComms.cmake: {one} is said to build on {', '.join(across)}: neither half builds on the other, and nothing on what joins them")
+    if across := across_the_halves(table):
+        sys.exit("cmake/PpComms.cmake: " + "; ".join(across) + ": neither half builds on the other, and nothing on what joins them")
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()

@@ -21,6 +21,7 @@ struct AndroidVoicePlatform {
  * also while this is called.
  */
 void SetAndroidVoicePlatform(const AndroidVoicePlatform& platform);
+void SetAndroidVoicePlatform(const AndroidVoicePlatform&& platform) = delete; // a temporary does not last
 
 /** What was given; null when nothing was, or nothing is there. */
 JNIEnv* AndroidVoiceJniEnv();
