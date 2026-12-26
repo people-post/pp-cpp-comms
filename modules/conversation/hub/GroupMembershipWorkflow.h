@@ -255,6 +255,8 @@ public:
                          const std::optional<GroupCopyState>& theirs = std::nullopt);
   /** The changes that count now (a member check reply's, a card that arrived): their lines in the group's chat. */
   void OnChangesApplied(const std::string& group_id, const std::vector<GroupChange>& changes);
+  /** Changes a statement settled and the group does not show: this device's own line about those it made. */
+  void OnChangesLost(const std::string& group_id, const std::vector<GroupChange>& lost);
   /** `account`'s card arrived: a change of theirs held without it may count now. */
   void RecheckChangesBy(const std::string& account);
   /** The cards a change is checked against (ours and the ones kept). */

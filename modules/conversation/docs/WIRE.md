@@ -95,6 +95,13 @@ What a group has beside its roster is said by entries of the signed extension ar
 - **The picture's file** is sealed with XChaCha20-Poly1305 under the entry's key and nonce, no associated data, and is the blob the id names: at a relay's store, held for anyone to read (pp-specs STORE.md). A reader asks only a relay the entry names that it uses anyway or that its app comes with, without naming its account.
 - `group_picture_changed` is a device's own chat line, detail `{ group_id, taken_away }`. It is never sent, and refused from the wire.
 
+## Group changes lost
+
+`group_changes_lost` is a device's own chat line too, never sent and refused from the wire: changes made on this device that an owner-signed statement settled (named in `folded`, or below the change floor) and that the group does not show once the statement is taken in (`ChangesLost`). Detail `{ group_id, lost: [{ kind, member?, by_link?, title? }] }`, oldest first, one line for each statement that settles any.
+
+- `kind` is `add` or `remove` (with `member`, the account; `by_link` for one who came by a link), `rename` (with `title`), `link_add` or `link_revoke`. A reader passes a kind it does not know on as such.
+- Only the device that made a change says so, once: a change that a member hands back later is settled already. A leave is not among them, nor a change that carries an entry of the extension area.
+
 ## Group dissolved
 
 G016. `group_dissolved` (owner → each member, a stored DM) `detail`: `{ group_id, roster_statement }` where

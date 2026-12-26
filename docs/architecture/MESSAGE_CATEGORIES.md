@@ -119,6 +119,7 @@ apps out there may still send or drop it by its old meaning. Retired: `relay_inv
 | `group_dissolved_sibling` | group roster | Fact | OwnDevices | OwnAccount | 5 min | none | lane |
 | `group_owner_unreachable` | group membership | LocalLine | OwnDevices | NoOne | — | news | none |
 | `group_forked` | group membership | LocalLine | OwnDevices | NoOne | — | quiet | none |
+| `group_changes_lost` | group membership | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `group_join_request` | group join | Ask | Contact | AnyAccount | 10 min | none | lane |
 | `group_join_preview` | group join | Ask | Contact | AnyAccount | 10 min | none | lane |
 | `group_join_refused` | group join | Ask | Contact | AnyAccount | 10 min | none | lane |

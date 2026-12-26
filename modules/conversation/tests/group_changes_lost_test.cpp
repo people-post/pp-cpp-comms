@@ -1,0 +1,299 @@
+// A change made on this device that a statement settles and the group does not show: which ones they are (ChangesLost),
+// that each is told once (KeepStatement's `settled`), and the line's detail.
+#include "conversation/GroupChangesLost.h"
+#include "conversation/GroupChangeLines.h"
+#include "conversation/GroupMembershipCodec.h"
+#include "conversation/GroupRosterSync.h"
+#include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryGroupStores.h"
+#include "conversation/tests/GroupChangeTestKit.h"
+
+#include "common/ValueJson.h"
+
+#include <gtest/gtest.h>
+
+#include <functional>
+#include "conversation/types/Names.h"
+
+namespace pp::conversation {
+namespace {
+
+using test::kGroupId;
+using test::kNowMs;
+using test::Named;
+using test::Person;
+using test::Row;
+namespace grs = group_roster_sync;
+using Lost = GroupMembershipCodec::LostChange;
+
+/** Carol's device, in the group of Alice (owner), Bob (admin), Carol and Dave (members). */
+class GroupChangesLostTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    for (Person* p : {&alice, &bob, &carol, &dave, &erin}) {
+      book.Hold(p->Card());
+    }
+    ASSERT_TRUE(store.ListThreads());
+    GroupMetadata metadata;
+    metadata.group_id = kGroupId;
+    metadata.owner_identity = alice.Id();
+    metadata.roster_epoch = 5;
+    ASSERT_TRUE(roster.UpsertMetadata(metadata));
+    EXPECT_TRUE(Takes(Statement(5)).empty());
+  }
+
+  /** Alice's statement at `epoch` (the floor at it: every change made before it is settled), with `edit`. */
+  GroupRosterStatement Statement(const uint64_t epoch, const std::function<void(GroupRosterStatement&)>& edit = {}) {
+    GroupRosterStatement draft;
+    draft.roster_epoch = epoch;
+    draft.change_floor_epoch = epoch;
+    draft.members = {Row(alice.Id(), MemberRole::Owner), Row(bob.Id(), MemberRole::Admin), Row(carol.Id()),
+                     Row(dave.Id())};
+    draft.title = "Hikers";
+    draft.title_version = 1;
+    if (edit) {
+      edit(draft);
+    }
+    return test::SignedStatement(alice, draft);
+  }
+
+  void Holds(const GroupChange& change) {
+    ASSERT_TRUE(grs::HoldChange(roster, change, book.Lookup(), kNowMs, true));
+    ASSERT_TRUE(grs::ApplyView(roster, kGroupId, book.Lookup(), kNowMs));
+  }
+
+  /** What the statement, taken in, shows to be lost. */
+  std::vector<GroupChange> Takes(const GroupRosterStatement& statement) {
+    grs::GroupViewApplied applied;
+    const auto kept = grs::KeepAndCatchUp(roster, statement, book.Lookup(), kNowMs, &applied);
+    EXPECT_TRUE(kept && *kept);
+    return applied.lost;
+  }
+
+  static std::vector<GroupChangeKind> Kinds(const std::vector<GroupChange>& changes) {
+    std::vector<GroupChangeKind> kinds;
+    for (const GroupChange& change : changes) {
+      kinds.push_back(change.kind);
+    }
+    return kinds;
+  }
+
+  Person& alice = Named("alice");
+  Person& bob = Named("bob");
+  Person& carol = Named("carol");
+  Person& dave = Named("dave");
+  Person& erin = Named("erin");
+  test::CardBook book;
+  InMemoryConversationStore store;
+  InMemoryGroupRosterStore roster{store};
+};
+
+using Kind = GroupChangeKind;
+
+TEST_F(GroupChangesLostTest, AnAddTheOwnerNeverHadIsLostOnce) {
+  const GroupChange add = carol.Add(erin.Id());
+  Holds(add);
+  EXPECT_EQ(Kinds(Takes(Statement(6))), std::vector<Kind>{Kind::Add});
+  EXPECT_TRUE(roster.ListGroupChanges(kGroupId).value().empty());
+
+  EXPECT_TRUE(Takes(Statement(7)).empty()) << "told once";
+  ASSERT_TRUE(grs::HoldChange(roster, add, book.Lookup(), kNowMs, true)); // a member hands it back
+  EXPECT_TRUE(Takes(Statement(8)).empty()) << "it was settled before";
+}
+
+TEST_F(GroupChangesLostTest, WhatTheStatementTookInIsNotLost) {
+  const GroupChange add = carol.Add(erin.Id());
+  const GroupChange rename = carol.Rename("Walkers", 2);
+  const GroupChange link = carol.LinkAdd("link-1");
+  for (const GroupChange& change : {add, rename, link}) {
+    Holds(change);
+  }
+  EXPECT_TRUE(
+      Takes(Statement(6, [&](GroupRosterStatement& s) {
+        s.members.push_back(Row(erin.Id(), MemberRole::Member, carol.Id()));
+        s.title = "Walkers";
+        s.title_version = 2;
+        s.links = {
+            {.link_id = "link-1", .secret_hash = link.secret_hash, .maker = carol.Id(), .expires_at = link.expires_at}};
+      })).empty());
+}
+
+TEST_F(GroupChangesLostTest, NoneIsLostBeforeAStatementSettlesIt) {
+  Holds(carol.Add(erin.Id()));
+  EXPECT_TRUE(Takes(Statement(6, [](GroupRosterStatement& s) { s.change_floor_epoch = 5; })).empty())
+      << "made against the statement before: it still counts";
+  EXPECT_EQ(roster.ListGroupChanges(kGroupId).value().size(), 1u);
+  EXPECT_EQ(Kinds(Takes(Statement(7))), std::vector<Kind>{Kind::Add});
+}
+
+TEST_F(GroupChangesLostTest, OneNamedAsFoldedThatDidNotCountIsLost) {
+  const GroupChange add = carol.Add(erin.Id());
+  Holds(add);
+  EXPECT_EQ(Kinds(Takes(Statement(6,
+                                  [&](GroupRosterStatement& s) {
+                                    s.change_floor_epoch = 5;
+                                    s.folded = {{.id = group_change::Id(add), .base_epoch = 5}};
+                                  }))),
+            std::vector<Kind>{Kind::Add});
+}
+
+TEST_F(GroupChangesLostTest, AnAddOfSomeoneWhoLeftOrWasRemovedSinceIsNotLost) {
+  const GroupChange add = carol.Add(erin.Id());
+  Holds(add);
+  Holds(erin.Leave({group_change::Id(add)}));
+  EXPECT_TRUE(Takes(Statement(6)).empty()) << "they left";
+
+  GroupChange again = carol.Draft(Kind::Add);
+  again.base_epoch = 6;
+  again.member = erin.Id();
+  again.invite_nonce = "invite-2";
+  Holds(carol.Signed(again));
+  EXPECT_TRUE(Takes(Statement(7,
+                              [&](GroupRosterStatement& s) {
+                                s.removed = {{.identity = erin.Id(), .removal = "removal-1", .removed_by = bob.Id()}};
+                              }))
+                  .empty())
+      << "they were removed";
+}
+
+TEST_F(GroupChangesLostTest, AReAdmitIsLostWhileTheRemovalItLiftsStands) {
+  const auto removed = [&](const std::string& removal) {
+    return [&, removal](GroupRosterStatement& s) {
+      s.removed = {{.identity = erin.Id(), .removal = removal, .removed_by = alice.Id()}};
+    };
+  };
+  EXPECT_TRUE(Takes(Statement(6, removed("removal-1"))).empty());
+  const auto readmit = [&](const uint64_t base) {
+    GroupChange change = bob.Draft(Kind::Add);
+    change.base_epoch = base;
+    change.member = erin.Id();
+    change.invite_nonce = "invite-1";
+    change.readmits = "removal-1";
+    return bob.Signed(change);
+  };
+  Holds(readmit(6));
+  EXPECT_EQ(Kinds(Takes(Statement(7, removed("removal-1")))), std::vector<Kind>{Kind::Add});
+  Holds(readmit(7));
+  EXPECT_TRUE(Takes(Statement(8, removed("removal-2"))).empty()) << "removed again since";
+}
+
+TEST_F(GroupChangesLostTest, ARemovalIsLostWhileItsMemberIsInFromBefore) {
+  Holds(bob.Remove(dave.Id()));
+  EXPECT_EQ(Kinds(Takes(Statement(6))), std::vector<Kind>{Kind::Remove});
+
+  GroupChange again = bob.Draft(Kind::Remove);
+  again.base_epoch = 6;
+  again.member = dave.Id();
+  Holds(bob.Signed(again));
+  EXPECT_TRUE(Takes(Statement(7, [&](GroupRosterStatement& s) { s.members.back().joined_at = kNowMs; })).empty())
+      << "they came in again after it";
+}
+
+TEST_F(GroupChangesLostTest, ARenameIsLostToAnOlderTitleAlone) {
+  Holds(carol.Rename("Walkers", 3));
+  EXPECT_EQ(Kinds(Takes(Statement(6))), std::vector<Kind>{Kind::Rename});
+
+  GroupChange again = carol.Draft(Kind::Rename);
+  again.base_epoch = 6;
+  again.title = "Walkers";
+  again.title_version = 3;
+  Holds(carol.Signed(again));
+  EXPECT_TRUE(Takes(Statement(7,
+                              [](GroupRosterStatement& s) {
+                                s.title = "Climbers";
+                                s.title_version = 4;
+                              }))
+                  .empty())
+      << "someone renamed it after";
+}
+
+TEST_F(GroupChangesLostTest, APictureChangeIsNeverAmongThem) {
+  Holds(carol.SetsPicture(test::PictureAt(1), "Walkers", 3));
+  EXPECT_TRUE(Takes(Statement(6)).empty()) << "a device keeps it until a statement carries it";
+}
+
+TEST_F(GroupChangesLostTest, LinksByWhetherTheyWork) {
+  Holds(carol.LinkAdd("link-1"));
+  Holds(carol.LinkAdd("link-2", kNowMs + 1000));
+  Holds(carol.LinkRevoke("link-2"));
+  EXPECT_EQ(Kinds(Takes(Statement(6))), std::vector<Kind>{Kind::LinkAdd}) << "the other one was taken back";
+
+  const GroupInviteLink works{
+      .link_id = "link-3", .secret_hash = "hash", .maker = carol.Id(), .expires_at = kNowMs + 86'400'000};
+  EXPECT_TRUE(Takes(Statement(7, [&](GroupRosterStatement& s) { s.links = {works}; })).empty());
+  GroupChange revoke = carol.Draft(Kind::LinkRevoke);
+  revoke.base_epoch = 7;
+  revoke.link_id = "link-3";
+  Holds(carol.Signed(revoke));
+  EXPECT_EQ(Kinds(Takes(Statement(8, [&](GroupRosterStatement& s) { s.links = {works}; }))),
+            std::vector<Kind>{Kind::LinkRevoke});
+}
+
+TEST_F(GroupChangesLostTest, ALinkPastItsTimeIsNotLost) {
+  GroupChange link = carol.LinkAdd("link-1", kNowMs);
+  const GroupRosterView view = ComputeRoster(Statement(6), {}, book.Lookup(), kNowMs);
+  const std::string title = "Hikers";
+  EXPECT_TRUE(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).empty());
+  link.expires_at = kNowMs + 1;
+  EXPECT_EQ(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).size(), 1u);
+}
+
+TEST_F(GroupChangesLostTest, SomeoneWhoIsOutLosesNothing) {
+  Holds(carol.Add(erin.Id()));
+  EXPECT_TRUE(Takes(Statement(6, [&](GroupRosterStatement& s) { s.members.erase(s.members.begin() + 2); })).empty());
+}
+
+TEST_F(GroupChangesLostTest, TheOldestComesFirstAndAReplyBringsThemToo) {
+  GroupChange first = carol.Draft(Kind::Rename);
+  first.title = "Walkers";
+  first.title_version = 3;
+  first.at = kNowMs - 5000;
+  Holds(carol.Add(erin.Id()));
+  Holds(carol.Signed(first));
+  auto request = grs::BeginCatchUp(roster, kGroupId, kNowMs);
+  ASSERT_TRUE(request && *request);
+  grs::GroupViewApplied applied;
+  const auto outcome =
+      grs::ApplyReply(roster, {.group_id = kGroupId, .request_id = (*request)->request_id, .statement = Statement(6)},
+                      carol.Id(), bob.Id(), book.Lookup(), kNowMs, nullptr, &applied);
+  ASSERT_TRUE(outcome);
+  EXPECT_EQ(*outcome, grs::ReplyOutcome::Active);
+  EXPECT_EQ(Kinds(applied.lost), (std::vector<Kind>{Kind::Rename, Kind::Add}));
+}
+
+TEST_F(GroupChangesLostTest, TheLineSaysThisDevicesOwnAndNoOthers) {
+  const auto thread = store.FindOrCreateGroupThread(kGroupId, "Hikers", {});
+  ASSERT_TRUE(thread);
+  const std::vector<GroupChange> lost = {
+      carol.Add(erin.Id()),       carol.Add(erin.Id(), "invite-2", "", "2"), dave.Rename("Climbers", 2),
+      carol.Rename("Walkers", 2), carol.AddByLink(erin.Id(), "link-1"),      carol.LinkAdd("link-1")};
+  const std::string device = carol.Device().peer_id;
+  ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, lost, carol.Id(), device));
+  ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, {dave.Rename("Climbers", 2)}, carol.Id(), device));
+  const auto rows = store.GetMessages(thread->id).value();
+  ASSERT_EQ(rows.size(), 1u) << "and no empty line";
+  const auto said = GroupMembershipCodec::DecodeGroupChangesLostFromMessage(rows.front());
+  ASSERT_TRUE(said) << said.error().message;
+  EXPECT_EQ(said->group_id, kGroupId);
+  EXPECT_EQ(said->lost, (std::vector<Lost>{{.kind = Lost::Kind::Add, .member = erin.Id()},
+                                           {.kind = Lost::Kind::Rename, .title = "Walkers"},
+                                           {.kind = Lost::Kind::Add, .member = erin.Id(), .by_link = true},
+                                           {.kind = Lost::Kind::LinkAdd}}));
+}
+
+TEST(GroupChangesLostCodecTest, AKindThisBuildDoesNotKnowIsPassedOn) {
+  const auto line = GroupMembershipCodec::BuildSystemMessage(
+      "thread", GroupMembershipControlType::GroupChangesLost, "x",
+      R"({"group_id":"group:g1","lost":[{"kind":"leave"},{"kind":"remove","member":"account:a"},7]})", "account:me");
+  ASSERT_TRUE(line);
+  const auto said = GroupMembershipCodec::DecodeGroupChangesLostFromMessage(*line);
+  ASSERT_TRUE(said);
+  EXPECT_EQ(said->lost,
+            (std::vector<Lost>{{.kind = Lost::Kind::Other}, {.kind = Lost::Kind::Remove, .member = "account:a"}}));
+  const auto other = GroupMembershipCodec::BuildSystemMessage("thread", GroupMembershipControlType::GroupPictureChanged,
+                                                              "x", "{}", "account:me");
+  EXPECT_FALSE(GroupMembershipCodec::DecodeGroupChangesLostFromMessage(*other));
+}
+
+} // namespace
+} // namespace pp::conversation

@@ -83,6 +83,8 @@ std::string GroupMembershipControlTypeToWire(const GroupMembershipControlType ty
       return "group_change";
     case GroupMembershipControlType::GroupPictureChanged:
       return "group_picture_changed";
+    case GroupMembershipControlType::GroupChangesLost:
+      return "group_changes_lost";
   }
   return "group_invite";
 }
@@ -147,6 +149,9 @@ std::optional<GroupMembershipControlType> GroupMembershipControlTypeFromWire(con
   }
   if (value == "group_picture_changed") {
     return GroupMembershipControlType::GroupPictureChanged;
+  }
+  if (value == "group_changes_lost") {
+    return GroupMembershipControlType::GroupChangesLost;
   }
   return std::nullopt;
 }

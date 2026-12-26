@@ -47,6 +47,13 @@ Roe<void> AppendPicture(IThreadStore& store, const std::string& group_id, const 
 Roe<std::optional<std::string>> AppendRemovedUs(IThreadStore& store, const std::string& group_id, uint64_t epoch,
                                                 const std::string& local_identity, const std::string& told_by);
 
+/**
+ * Of `lost`, the changes this device made (`account`, `device`), as one line of its own in the group's chat
+ * (`group_changes_lost`); nothing when there is none, or the chat is gone.
+ */
+Roe<void> AppendLost(IThreadStore& store, const std::string& group_id, const std::vector<GroupChange>& lost,
+                     const std::string& account, const std::string& device);
+
 /** The group's chat takes the group's shared title (a rename that counts now); its local name stays. */
 Roe<void> FollowTitle(IThreadStore& store, const std::string& group_id, const std::string& title);
 

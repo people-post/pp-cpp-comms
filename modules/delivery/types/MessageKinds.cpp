@@ -115,6 +115,7 @@ constexpr std::array kKinds = {
                 .released = true},
     Local("group_owner_unreachable", "group membership", LocalScope::Device, L::News),
     Local("group_forked", "group membership", LocalScope::Device),
+    Local("group_changes_lost", "group membership", LocalScope::Device),
     // --- Joining a group by its link: a stranger's ask and its answers (lane).
     LinkJoin("group_join_request"),
     LinkJoin("group_join_preview"),

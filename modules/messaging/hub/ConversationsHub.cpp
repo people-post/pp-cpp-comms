@@ -2976,6 +2976,14 @@ void ConversationsHub::BindGroupRosterSyncFamily() {
                   }
                 });
               },
+          .on_lost =
+              [this](std::string group_id, std::vector<GroupChange> lost) {
+                AppRuntime::PostWorkerNormal([this, group_id = std::move(group_id), lost = std::move(lost)]() {
+                  if (group_membership_) {
+                    group_membership_->OnChangesLost(group_id, lost);
+                  }
+                });
+              },
           .ask_more =
               [this](std::string group_id, std::string replier, std::string after) {
                 AppRuntime::PostWorkerNormal(

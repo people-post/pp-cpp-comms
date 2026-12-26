@@ -134,6 +134,54 @@ Roe<std::optional<std::string>> AppendRemovedUs(IThreadStore& store, const std::
   return std::optional<std::string>((*thread)->id);
 }
 
+Roe<void> AppendLost(IThreadStore& store, const std::string& group_id, const std::vector<GroupChange>& lost,
+                     const std::string& account, const std::string& device) {
+  using Lost = GroupMembershipCodec::LostChange;
+  GroupMembershipCodec::GroupChangesLostPayload payload{.group_id = group_id, .lost = {}};
+  for (const GroupChange& change : lost) {
+    if (change.signer != account || change.signer_device != device) {
+      continue; // its maker's device says so
+    }
+    switch (change.kind) {
+      case GroupChangeKind::Add:
+        payload.lost.push_back({.kind = Lost::Kind::Add, .member = change.member, .by_link = !change.link_id.empty()});
+        break;
+      case GroupChangeKind::Remove:
+        payload.lost.push_back({.kind = Lost::Kind::Remove, .member = change.member});
+        break;
+      case GroupChangeKind::Rename:
+        payload.lost.push_back({.kind = Lost::Kind::Rename, .title = change.title});
+        break;
+      case GroupChangeKind::LinkAdd:
+        payload.lost.push_back({.kind = Lost::Kind::LinkAdd});
+        break;
+      case GroupChangeKind::LinkRevoke:
+        payload.lost.push_back({.kind = Lost::Kind::LinkRevoke});
+        break;
+      case GroupChangeKind::Leave:
+        break;
+    }
+  }
+  if (payload.lost.empty()) {
+    return {};
+  }
+  auto thread = store.FindGroupThread(group_id);
+  if (!thread) {
+    return thread.error();
+  }
+  if (!*thread) {
+    return {}; // the chat was deleted here
+  }
+  auto line = GroupMembershipCodec::BuildSystemMessage((*thread)->id, GroupMembershipControlType::GroupChangesLost,
+                                                       "Some of your changes to the group did not go through",
+                                                       GroupMembershipCodec::EncodeGroupChangesLost(payload), account);
+  if (!line) {
+    return line.error();
+  }
+  auto appended = store.AppendMessage(*line);
+  return appended ? Roe<void>() : Roe<void>(appended.error());
+}
+
 Roe<void> FollowTitle(IThreadStore& store, const std::string& group_id, const std::string& title) {
   auto thread = store.FindGroupThread(group_id);
   if (!thread) {

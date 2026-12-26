@@ -59,6 +59,8 @@ enum class GroupMembershipControlType {
   GroupChange,
   /** A device's own line, never sent: the group's picture was set or taken away (G024). Refused from the wire. */
   GroupPictureChanged,
+  /** A device's own line, never sent: changes made on it that the group did not take in. Refused from the wire. */
+  GroupChangesLost,
 };
 
 /** A group has at most this many active members (the owner included; pending invites do not count). */

@@ -35,6 +35,8 @@ struct GroupRosterSyncHooks {
   std::function<void(std::string group_id, std::vector<GroupChange> applied)> on_applied;
   /** Of those, the one that sets the group's picture (its own line, and the picture to fetch). */
   std::function<void(std::string group_id, GroupChange change)> on_picture;
+  /** Changes a reply's statement settled and the group does not show (GroupViewApplied::lost). */
+  std::function<void(std::string group_id, std::vector<GroupChange> lost)> on_lost;
   /** A reply carried only part of the changes (`more`): ask `replier` again for those after `after`. */
   std::function<void(std::string group_id, std::string replier, std::string after)> ask_more;
 };
