@@ -14,7 +14,9 @@
 #include "content/PrivateContent.h"
 #include "messaging/types/AiImageRef.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "content/RelayFile.h"
 #include "content/RelayFileUrl.h"
+#include "core/net/certificate/RelayOrigins.h"
 #include "messaging/voice/AudioFileTags.h"
 #include "messaging/attachments/AttachmentFetch.h"
 #include "common/runtime/AppRuntime.h"
@@ -2324,6 +2326,81 @@ std::vector<ContentRef> AttachmentFetchWorkflow::OurHeldFilesWithRelayCopy(IThre
     });
   }
   return held;
+}
+
+Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore& store, const std::string& relay_base,
+                                                             const std::vector<std::string>& blob_ids,
+                                                             const std::map<std::string, std::string>& placed_again,
+                                                             const int64_t now_ms) {
+  // A share link is `<base>/v1/…`: a file of the same id at another relay of ours is another file.
+  const auto blob_id_here = [&relay_base](const std::string& url) {
+    const size_t version = url.find("/v1/");
+    return version != std::string::npos && SameRelay(url.substr(0, version), relay_base) ? RelayFileUrl::BlobIdOf(url)
+                                                                                         : std::string();
+  };
+  auto threads = store.ListThreads();
+  if (!threads) {
+    return threads.error();
+  }
+  std::map<std::string, RelayFileMessage> by_blob;
+  std::map<std::string, RelayFileMessage> again;
+  for (const Thread& thread : *threads) {
+    const bool read = ForEachMessageNewestFirst(store, thread.id, [&](const ThreadMessage& message) {
+      if (message.sender_contact_id != kLocalSelfContactId || message.content_type != ChatContentType::Attachment) {
+        return;
+      }
+      auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
+      if (!fields) {
+        return;
+      }
+      const RelayFileMessage one{.thread_id = thread.id,
+                                 .message_id = message.id,
+                                 .sent_at_ms = message.timestamp,
+                                 .filename = fields->filename,
+                                 .mime = fields->mime,
+                                 .bytes = fields->byte_length,
+                                 .messages = 1};
+      const auto note = [&one](std::map<std::string, RelayFileMessage>& in, const std::string& blob_id) {
+        if (blob_id.empty()) {
+          return;
+        }
+        RelayFileMessage& kept = in[blob_id];
+        const size_t messages = kept.messages + 1;
+        if (messages == 1 || one.sent_at_ms > kept.sent_at_ms) {
+          kept = one;
+        }
+        kept.messages = messages;
+      };
+      note(by_blob, blob_id_here(fields->url));
+      if (const auto placed = placed_again.find(message.id); placed != placed_again.end()) {
+        note(again, blob_id_here(placed->second));
+      }
+    });
+    if (!read) {
+      return Error("a chat's messages were not read");
+    }
+  }
+  RelayFilesOfOurs ours;
+  for (const std::string& blob_id : blob_ids) {
+    RelayFilesOfOurs::File& file = ours.files.emplace_back();
+    file.blob_id = blob_id;
+    if (const auto named = by_blob.find(blob_id); named != by_blob.end()) {
+      file.message = named->second;
+    } else if (const auto placed = again.find(blob_id); placed != again.end()) {
+      file.message = placed->second;
+      file.placed_again = true;
+    }
+  }
+  for (const auto& [blob_id, message] : by_blob) {
+    if (now_ms - message.sent_at_ms > content::kRelayFileLifetimeMs) {
+      continue;
+    }
+    ++ours.sent;
+    ours.sent_bytes += message.bytes;
+    ours.oldest_sent_at_ms =
+        ours.oldest_sent_at_ms == 0 ? message.sent_at_ms : std::min(ours.oldest_sent_at_ms, message.sent_at_ms);
+  }
+  return ours;
 }
 
 std::vector<StoredAttachmentItem> AttachmentFetchWorkflow::ListStoredAttachments(IThreadStore& store) {

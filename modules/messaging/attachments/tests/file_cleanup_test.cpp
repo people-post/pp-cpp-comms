@@ -12,6 +12,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "messaging/types/Names.h"
@@ -78,14 +79,15 @@ protected:
                                          .now_ms = [] { return kNow; }});
     };
   }
-  void Post(const std::string& id, const ContentRef& fields, const std::string& sender = kLocalSelfContactId) {
+  void Post(const std::string& id, const ContentRef& fields, const std::string& sender = kLocalSelfContactId,
+            const int64_t timestamp = 1000, const std::string& thread_id = "t1") {
     ThreadMessage message;
     message.id = id;
-    message.thread_id = "t1";
+    message.thread_id = thread_id;
     message.sender_contact_id = sender;
     message.content_type = ChatContentType::Attachment;
     message.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(fields);
-    message.timestamp = 1000;
+    message.timestamp = timestamp;
     ASSERT_TRUE(threads_.AppendMessage(message));
   }
 
@@ -128,6 +130,76 @@ TEST_F(FileCleanupTest, TheQuotaRecoveryFindsOurHeldFilesByTheirRelayCopy) {
   EXPECT_EQ(held[0].blob_id, ours.blob_id);
   EXPECT_EQ(held[0].holders, ours.holders);
   EXPECT_TRUE(workflow.OurHeldFilesWithRelayCopy(threads_, "").empty());
+}
+
+// Before a person deletes what the relay lists: which of those files our messages name, and what they say is there.
+TEST_F(FileCleanupTest, WhatTheRelayListsIsHeldAgainstOurOwnMessages) {
+  constexpr int64_t kDay = 24LL * 60 * 60 * 1000;
+  for (const char* id : {"t1", "t2"}) {
+    Thread thread;
+    thread.id = id;
+    thread.kind = ThreadKind::Direct;
+    ASSERT_TRUE(threads_.UpsertThread(thread));
+  }
+  const std::string base = "https://relay.invalid/api/relay";
+  const auto file = [](const std::string& name, const uint64_t bytes, const std::string& url) {
+    ContentRef fields = Version2(Sealed(1), {}, url);
+    fields.filename = name;
+    fields.byte_length = bytes;
+    return fields;
+  };
+  Post("first", file("a.pdf", 100, LinkTo("a")), kLocalSelfContactId, kNow - 6 * kDay);
+  Post("sent-on", file("a.pdf", 100, LinkTo("a")), kLocalSelfContactId, kNow - 2 * kDay, "t2");
+  Post("small", file("b.jpg", 20, LinkTo("b")), kLocalSelfContactId, kNow - kDay);
+  Post("old", file("c.jpg", 3000, LinkTo("c")), kLocalSelfContactId, kNow - 8 * kDay);
+  Post("theirs", file("d.jpg", 5000, LinkTo("d")), "account:peer", kNow - kDay);
+  Post("elsewhere", file("e.jpg", 7000, "https://other.invalid/api/relay/v1/blob/e/download?t=token"),
+       kLocalSelfContactId, kNow - kDay);
+  Post("direct", file("f.jpg", 9000, ""), kLocalSelfContactId, kNow - kDay);
+
+  const auto ours = AttachmentFetchWorkflow::OurRelayFiles(threads_, base, {"b", "nobody", "a", "c", "d", "e", "again"},
+                                                           {{"direct", LinkTo("again")}, {"gone", LinkTo("x")}}, kNow);
+  ASSERT_TRUE(ours) << ours.error().message;
+  ASSERT_EQ(ours->files.size(), 7u);
+  const auto& files = ours->files;
+  EXPECT_EQ(files[0].blob_id, "b");
+  EXPECT_EQ(files[0].message, (RelayFileMessage{.thread_id = "t1",
+                                                .message_id = "small",
+                                                .sent_at_ms = kNow - kDay,
+                                                .filename = "b.jpg",
+                                                .mime = "application/octet-stream",
+                                                .bytes = 20,
+                                                .messages = 1}));
+  EXPECT_FALSE(files[1].message) << "no message of ours names it";
+  ASSERT_TRUE(files[2].message);
+  EXPECT_EQ(files[2].message->message_id, "sent-on") << "the newest of the two";
+  EXPECT_EQ(files[2].message->thread_id, "t2");
+  EXPECT_EQ(files[2].message->messages, 2u);
+  ASSERT_TRUE(files[3].message) << "older than the relay keeps one, and still named";
+  EXPECT_FALSE(files[4].message) << "someone else's file";
+  EXPECT_FALSE(files[5].message) << "the same id at another relay";
+  ASSERT_TRUE(files[6].message);
+  EXPECT_EQ(files[6].message->message_id, "direct");
+  EXPECT_TRUE(files[6].placed_again);
+  EXPECT_FALSE(files[0].placed_again);
+
+  EXPECT_EQ(ours->sent, 2u) << "a (once) and b: within the week, at this relay";
+  EXPECT_EQ(ours->sent_bytes, 120u);
+  EXPECT_EQ(ours->oldest_sent_at_ms, kNow - 2 * kDay) << "a's link was sent last two days ago";
+}
+
+// A chat that cannot be read: an error, and never a file said to be nobody's.
+TEST_F(FileCleanupTest, AChatThatCannotBeReadIsAnErrorAndNotAnUnknownFile) {
+  struct Unreadable : InMemoryConversationStore {
+    Roe<std::vector<ThreadMessage>> GetMessagesPage(const std::string&, std::optional<int64_t>, size_t) const override {
+      return Error("locked");
+    }
+  } store;
+  Thread thread;
+  thread.id = "t1";
+  thread.kind = ThreadKind::Direct;
+  ASSERT_TRUE(store.UpsertThread(thread));
+  EXPECT_FALSE(AttachmentFetchWorkflow::OurRelayFiles(store, "https://relay.invalid/api/relay", {"a"}, {}, kNow));
 }
 
 } // namespace

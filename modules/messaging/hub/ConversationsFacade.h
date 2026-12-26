@@ -532,6 +532,11 @@ public:
   Roe<void> UploadProfileIcon(const PreparedProfileIcon& icon);
   Roe<void> ClearProfileIcon();
   Roe<BlobQuotaRecoveryPlan> PlanRelayQuotaRecovery(const Error& quota_error);
+  /**
+   * What our messages on this device say of a plan's files, and of what else we have on that relay (RelayFilesOfOurs): the
+   * relay's list is its own word. Reads every chat's messages: a worker.
+   */
+  Roe<RelayFilesOfOurs> OurRelayFiles(const std::vector<std::string>& blob_ids);
   Roe<void> DeleteRelayFileById(const std::string& blob_id);
   void RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id);
   /** A tap on a download's ring: it stops and becomes a Download row. */

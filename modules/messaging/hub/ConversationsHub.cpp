@@ -1674,6 +1674,16 @@ void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
   }
 }
 
+Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::string>& blob_ids) {
+  if (!IsInitialized()) {
+    return Error("Messaging hub not initialized");
+  }
+  return AttachmentFetchWorkflow::OurRelayFiles(
+      Store(), relays_.Registration()->BaseUrl(), blob_ids,
+      file_ask_answerer_ ? file_ask_answerer_->PlacedOnHttps() : std::map<std::string, std::string>{},
+      util::NowUnixMs());
+}
+
 Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {
   if (!IsInitialized()) {
     return Error("Messaging hub not initialized");
