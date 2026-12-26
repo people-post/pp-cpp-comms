@@ -153,10 +153,10 @@ Roe<void> AppendLost(IThreadStore& store, const std::string& group_id, const std
         payload.lost.push_back({.kind = Lost::Kind::Rename, .title = change.title});
         break;
       case GroupChangeKind::LinkAdd:
-        payload.lost.push_back({.kind = Lost::Kind::LinkAdd});
+        payload.lost.push_back({.kind = Lost::Kind::LinkAdd, .link_id = change.link_id});
         break;
       case GroupChangeKind::LinkRevoke:
-        payload.lost.push_back({.kind = Lost::Kind::LinkRevoke});
+        payload.lost.push_back({.kind = Lost::Kind::LinkRevoke, .link_id = change.link_id});
         break;
       case GroupChangeKind::Leave:
         break;
@@ -173,7 +173,7 @@ Roe<void> AppendLost(IThreadStore& store, const std::string& group_id, const std
     return {}; // the chat was deleted here
   }
   auto line = GroupMembershipCodec::BuildSystemMessage((*thread)->id, GroupMembershipControlType::GroupChangesLost,
-                                                       "Some of your changes to the group did not go through",
+                                                       "Some of your changes aren't in the group",
                                                        GroupMembershipCodec::EncodeGroupChangesLost(payload), account);
   if (!line) {
     return line.error();

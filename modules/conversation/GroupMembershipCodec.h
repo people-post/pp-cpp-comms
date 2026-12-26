@@ -158,6 +158,8 @@ public:
     bool by_link = false;
     /** A rename's title. */
     std::string title;
+    /** The link that was made or taken back. */
+    std::string link_id;
     bool operator==(const LostChange&) const = default;
   };
   /**

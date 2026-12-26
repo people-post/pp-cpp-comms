@@ -274,7 +274,8 @@ TEST_F(GroupChangesLostTest, TheLineSaysThisDevicesOwnAndNoOthers) {
   ASSERT_TRUE(thread);
   const std::vector<GroupChange> lost = {
       carol.Add(erin.Id()),       carol.Add(erin.Id(), "invite-2", "", "2"), dave.Rename("Climbers", 2),
-      carol.Rename("Walkers", 2), carol.AddByLink(erin.Id(), "link-1"),      carol.LinkAdd("link-1")};
+      carol.Rename("Walkers", 2), carol.AddByLink(erin.Id(), "link-1"),      carol.LinkAdd("link-1"),
+      carol.LinkRevoke("link-2")};
   const std::string device = carol.Device().peer_id;
   ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, lost, carol.Id(), device));
   GroupChange another = dave.Rename("Climbers", 2);
@@ -282,13 +283,15 @@ TEST_F(GroupChangesLostTest, TheLineSaysThisDevicesOwnAndNoOthers) {
   ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, {another}, carol.Id(), device));
   const auto rows = store.GetMessages(thread->id).value();
   ASSERT_EQ(rows.size(), 1u) << "and no empty line";
+  EXPECT_EQ(rows.front().text, "Some of your changes aren't in the group");
   const auto said = GroupMembershipCodec::DecodeGroupChangesLostFromMessage(rows.front());
   ASSERT_TRUE(said) << said.error().message;
   EXPECT_EQ(said->group_id, kGroupId);
   EXPECT_EQ(said->lost, (std::vector<Lost>{{.kind = Lost::Kind::Add, .member = erin.Id()},
                                            {.kind = Lost::Kind::Rename, .title = "Walkers"},
                                            {.kind = Lost::Kind::Add, .member = erin.Id(), .by_link = true},
-                                           {.kind = Lost::Kind::LinkAdd}}));
+                                           {.kind = Lost::Kind::LinkAdd, .link_id = "link-1"},
+                                           {.kind = Lost::Kind::LinkRevoke, .link_id = "link-2"}}));
 }
 
 TEST(GroupChangesLostCodecTest, AKindThisBuildDoesNotKnowIsPassedOn) {

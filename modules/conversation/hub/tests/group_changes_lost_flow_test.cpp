@@ -99,7 +99,10 @@ TEST_F(GroupChangesLostFlowTest, TheOwnersOwnThatItsStatementHasNoPlaceForIsTold
                  .expires_at = util::NowUnixMs() + 86'400'000});
   }
   ASSERT_TRUE(alice.groups.SignRoster(kGroup));
-  EXPECT_EQ(Said(alice), (std::vector<Lost>{{.kind = Lost::Kind::LinkAdd}}));
+  const std::vector<Lost> said = Said(alice);
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_EQ(said.front().kind, Lost::Kind::LinkAdd);
+  EXPECT_TRUE(said.front().link_id.starts_with("link-"));
   ASSERT_TRUE(alice.groups.SignRoster(kGroup));
   EXPECT_EQ(Said(alice).size(), 1u);
 }

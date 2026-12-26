@@ -599,6 +599,9 @@ std::string GroupMembershipCodec::EncodeGroupChangesLost(const GroupChangesLostP
     if (!change.title.empty()) {
       entry.set("title", change.title);
     }
+    if (!change.link_id.empty()) {
+      entry.set("link_id", change.link_id);
+    }
     lost.push_back(ObjectValue(std::move(entry)));
   }
   Object json;
@@ -635,6 +638,7 @@ Roe<GroupMembershipCodec::GroupChangesLostPayload> GroupMembershipCodec::DecodeG
       change.member = entry->getString("member").value_or("");
       change.by_link = entry->getIf<bool>("by_link").value_or(false);
       change.title = entry->getString("title").value_or("");
+      change.link_id = entry->getString("link_id").value_or("");
       read.lost.push_back(std::move(change));
     }
   }
