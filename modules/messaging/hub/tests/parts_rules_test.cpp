@@ -25,7 +25,6 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -283,6 +282,8 @@ TEST_F(PartsRulesTest, TheRecoveryPhraseIsGivenForThePinAloneThoughTheAppIsUnloc
   auto expected = EncodeRecoveryPhrase(profile_->identity->RecoverySeed().value().value());
   ASSERT_TRUE(expected);
   EXPECT_EQ((*phrase)->Reveal(), expected->Reveal());
+  secrets_.Lock();
+  EXPECT_FALSE(runtimes_.own_account.HasRecoveryPhrase()) << "locked again";
 }
 
 TEST_F(PartsRulesTest, AnAccountWithoutARecoverySeedHasNoPhraseAndThatIsNoError) {
@@ -449,10 +450,9 @@ TEST_F(PartsRulesTest, ABackendSwitchTakesThePushBindingsAwayAndUndoingItBindsTh
 
 // --- The account's registrations ---------------------------------------------------------------------
 
-TEST_F(PartsRulesTest, ARegistrationIsStoredWithOurCardAndTheOtherRelaysFollow) {
+TEST_F(PartsRulesTest, ARegistrationIsStoredWithOurCard) {
   ASSERT_NO_FATAL_FAILURE(Open());
   ASSERT_NO_FATAL_FAILURE(Unlock());
-  AppRuntime::Initialize(AppRuntimeConfig{});
   auto registered = runtimes_.registrations.FinishAndPersistRegistration("Nick");
   ASSERT_TRUE(registered) << registered.error().message;
   const LocalIdentity ours = Identity();
@@ -460,12 +460,18 @@ TEST_F(PartsRulesTest, ARegistrationIsStoredWithOurCardAndTheOtherRelaysFollow) 
   EXPECT_EQ(ours.registration_id, "r-preferred");
   EXPECT_EQ(ours.registration_expires_at, kExpires);
   EXPECT_GT(ours.registered_card_issued_at, 0) << "our card went with it";
+  EXPECT_EQ(asked_.Take(), (Lines{"preferred /v1/register/start", "preferred /v1/register/finish Nick"}));
+}
+
+TEST_F(PartsRulesTest, OurOtherRelaysFollowARegistrationAtThePreferredOne) {
+  ASSERT_NO_FATAL_FAILURE(OpenRegistered()); // our card is out: nothing else sends us there again
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  runtimes_.registrations.OtherRelayRegistrations()->MakeDue(other_.Origin());
+  ASSERT_TRUE(runtimes_.registrations.FinishAndPersistRegistration("Nick"));
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
-  const Lines asked = asked_.Take();
-  EXPECT_NE(std::find(asked.begin(), asked.end(), "preferred /v1/register/finish Nick"), asked.end());
-  EXPECT_NE(std::find_if(asked.begin(), asked.end(),
-                         [](const std::string& line) { return line.starts_with("other /v1/register/finish"); }),
-            asked.end());
+  EXPECT_TRUE(runtimes_.registrations.RegisteredAt(other_.Origin()));
+  EXPECT_EQ(asked_.Take(), (Lines{"preferred /v1/register/start", "preferred /v1/register/finish Nick",
+                                  "other /v1/register/start", "other /v1/register/finish " + Identity().nickname}));
   hub_->Shutdown();
   AppRuntime::Shutdown();
 }
@@ -509,6 +515,7 @@ TEST_F(PartsRulesTest, ARenewalIsAskedOnlyWhenOneIsDueAndStoresNothingItself) {
   ASSERT_TRUE(due) << due.error().message;
   ASSERT_TRUE(due->has_value());
   EXPECT_EQ((*due)->registration_id, "r-preferred");
+  EXPECT_EQ((*due)->account_card_issued_at, Identity().registered_card_issued_at) << "our card went with it";
   EXPECT_EQ(Identity().registration_id, "r-old") << "stored by PersistRegistrationRenewal, on the UI thread";
 }
 
