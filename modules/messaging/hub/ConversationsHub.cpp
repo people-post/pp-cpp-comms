@@ -1674,14 +1674,32 @@ void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
   }
 }
 
-Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::string>& blob_ids) {
+Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::string>& blob_ids,
+                                                      const Error& quota_error) {
   if (!IsInitialized()) {
     return Error("Messaging hub not initialized");
   }
-  return AttachmentFetchWorkflow::OurRelayFiles(
-      Store(), relays_.Registration()->BaseUrl(), blob_ids,
-      file_ask_answerer_ ? file_ask_answerer_->PlacedOnHttps() : std::map<std::string, std::string>{},
-      util::NowUnixMs());
+  const std::shared_ptr<IBlobClient> blob = BlobClient();
+  const std::string account = OwnAccountId();
+  if (!blob || account.empty()) {
+    return Error("Blob client not configured");
+  }
+  auto listed = blob->FileList(account, "complete");
+  if (!listed) {
+    return listed.error();
+  }
+  RelayFilesAsked asked{.relay_base = relays_.Registration()->BaseUrl(),
+                        .listed = std::move(*listed),
+                        .blob_ids = blob_ids,
+                        .needed_bytes = AttachmentQuotaNeededBytes(quota_error)};
+  if (file_ask_answerer_) {
+    asked.placed_again = file_ask_answerer_->PlacedOnHttps();
+  }
+  asked.holds = [content = Content()](const std::vector<uint8_t>& content_hash) {
+    return content && AttachmentLocalBytes(*content, content_hash) > 0;
+  };
+  asked.speaks_for = [this](const std::string& device) { return own_account_.SpeaksFor(device); };
+  return AttachmentFetchWorkflow::OurRelayFiles(Store(), asked, util::NowUnixMs());
 }
 
 Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {

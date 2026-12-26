@@ -620,10 +620,11 @@ public:
   /** The relay files to offer deleting for a full files relay (the only quota this device can free). */
   Roe<BlobQuotaRecoveryPlan> PlanRelayQuotaRecovery(const Error& quota_error);
   /**
-   * What our messages on this device say of `blob_ids` (a plan's blob_ids_to_delete) and of what else is on our files
-   * relay (RelayFilesOfOurs). Reads every chat's messages: a worker.
+   * What our messages on this device say of `blob_ids` (a plan's blob_ids_to_delete; empty: every file the relay lists) and
+   * of what else is on our files relay, with the relay's own records and what `quota_error` needs (RelayFilesOfOurs). Asks
+   * the relay for its list and reads every chat's messages: a worker.
    */
-  Roe<RelayFilesOfOurs> OurRelayFiles(const std::vector<std::string>& blob_ids);
+  Roe<RelayFilesOfOurs> OurRelayFiles(const std::vector<std::string>& blob_ids, const Error& quota_error);
   /** One file of a confirmed quota recovery (`/blob/delete`). */
   Roe<void> DeleteRelayFileById(const std::string& blob_id);
   void RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id);

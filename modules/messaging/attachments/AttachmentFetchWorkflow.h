@@ -193,14 +193,10 @@ public:
    */
   std::vector<ContentRef> OurHeldFilesWithRelayCopy(IThreadStore& store, const std::string& relay_blob_id);
   /**
-   * The files `blob_ids` of the relay at `relay_base` (its base URL) by our messages, and what those say is there at
-   * `now_ms` (RelayFilesOfOurs). `placed_again`: the message id and share link of each copy placed again for an asker.
-   * Every message of every chat is read, in pages; an error when one could not be, never a file wrongly said to be
-   * unknown. Blocking: call on a worker.
+   * The files of our files relay by our own messages (RelayFilesOfOurs), at `now_ms`. Every message of every chat is read,
+   * in pages; an error when one could not be, never a file wrongly said to be unknown. Blocking: call on a worker.
    */
-  static Roe<RelayFilesOfOurs> OurRelayFiles(const IThreadStore& store, const std::string& relay_base,
-                                             const std::vector<std::string>& blob_ids,
-                                             const std::map<std::string, std::string>& placed_again, int64_t now_ms);
+  static Roe<RelayFilesOfOurs> OurRelayFiles(const IThreadStore& store, const RelayFilesAsked& asked, int64_t now_ms);
   /**
    * Deletes these items from this device, in one go on the calling worker: (1) their hashes are marked as being
    * deleted (downloads asked for meanwhile wait), their downloads and not-started thumbnails are cancelled, and

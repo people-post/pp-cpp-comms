@@ -1302,8 +1302,9 @@ Roe<BlobQuotaRecoveryPlan> ConversationsFacade::PlanRelayQuotaRecovery(const Err
   return hub_.PlanRelayQuotaRecovery(quota_error);
 }
 
-Roe<RelayFilesOfOurs> ConversationsFacade::OurRelayFiles(const std::vector<std::string>& blob_ids) {
-  return hub_.OurRelayFiles(blob_ids);
+Roe<RelayFilesOfOurs> ConversationsFacade::OurRelayFiles(const std::vector<std::string>& blob_ids,
+                                                         const Error& quota_error) {
+  return hub_.OurRelayFiles(blob_ids, quota_error);
 }
 
 Roe<void> ConversationsFacade::DeleteRelayFileById(const std::string& blob_id) {

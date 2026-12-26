@@ -157,8 +157,19 @@ TEST_F(FileCleanupTest, WhatTheRelayListsIsHeldAgainstOurOwnMessages) {
        kLocalSelfContactId, kNow - kDay);
   Post("direct", file("f.jpg", 9000, ""), kLocalSelfContactId, kNow - kDay);
 
-  const auto ours = AttachmentFetchWorkflow::OurRelayFiles(threads_, base, {"b", "nobody", "a", "c", "d", "e", "again"},
-                                                           {{"direct", LinkTo("again")}, {"gone", LinkTo("x")}}, kNow);
+  const auto record = [](const std::string& id, const uint64_t sealed, const std::string& made) {
+    return RelayFileRecord{.blob_id = id, .status = "complete", .byte_length = sealed, .completed_at = made};
+  };
+  RelayFilesAsked asked{.relay_base = base};
+  asked.listed.files = {record("b", 36, "2026-12-24"), record("nobody", 5016, "2026-12-20"),
+                        record("a", 116, "2026-12-19")};
+  asked.listed.usage = {.bytes_used = 9000, .quota_bytes = 10000};
+  asked.blob_ids = {"b", "nobody", "a", "c", "d", "e", "again"};
+  asked.needed_bytes = 1500;
+  asked.placed_again = {{"direct", LinkTo("again")}, {"gone", LinkTo("x")}};
+  asked.holds = [](const std::vector<uint8_t>& hash) { return hash == std::vector<uint8_t>(32, Sealed(1)[0]); };
+  asked.speaks_for = [](const std::string& device) { return device == "unlinked-device"; };
+  const auto ours = AttachmentFetchWorkflow::OurRelayFiles(threads_, asked, kNow);
   ASSERT_TRUE(ours) << ours.error().message;
   ASSERT_EQ(ours->files.size(), 7u);
   const auto& files = ours->files;
@@ -169,23 +180,77 @@ TEST_F(FileCleanupTest, WhatTheRelayListsIsHeldAgainstOurOwnMessages) {
                                                 .filename = "b.jpg",
                                                 .mime = "application/octet-stream",
                                                 .bytes = 20,
-                                                .messages = 1}));
+                                                .messages = 1,
+                                                .sender_device = std::nullopt,
+                                                .content_hash = std::vector<uint8_t>(32, Sealed(1)[0])}));
+  ASSERT_TRUE(files[0].relay);
+  EXPECT_EQ(files[0].relay->byte_length, 36u) << "the relay's word, beside ours";
+  EXPECT_TRUE(files[0].held_here);
+  EXPECT_TRUE(files[0].can_place_again);
   EXPECT_FALSE(files[1].message) << "no message of ours names it";
+  ASSERT_TRUE(files[1].relay);
+  EXPECT_EQ(files[1].relay->completed_at, "2026-12-20") << "and still what the relay says of it";
+  EXPECT_FALSE(files[1].held_here);
   ASSERT_TRUE(files[2].message);
   EXPECT_EQ(files[2].message->message_id, "sent-on") << "the newest of the two";
   EXPECT_EQ(files[2].message->thread_id, "t2");
   EXPECT_EQ(files[2].message->messages, 2u);
   ASSERT_TRUE(files[3].message) << "older than the relay keeps one, and still named";
+  EXPECT_FALSE(files[3].relay) << "the relay does not list it";
   EXPECT_FALSE(files[4].message) << "someone else's file";
   EXPECT_FALSE(files[5].message) << "the same id at another relay";
   ASSERT_TRUE(files[6].message);
   EXPECT_EQ(files[6].message->message_id, "direct");
   EXPECT_TRUE(files[6].placed_again);
   EXPECT_FALSE(files[0].placed_again);
+  EXPECT_EQ(ours->needed_bytes, 1500u);
+  EXPECT_EQ(ours->bytes_to_free, 500u);
 
   EXPECT_EQ(ours->sent, 2u) << "a (once) and b: within the week, at this relay";
   EXPECT_EQ(ours->sent_bytes, 120u);
   EXPECT_EQ(ours->oldest_sent_at_ms, kNow - 2 * kDay) << "a's link was sent last two days ago";
+}
+
+// None asked about: every file the relay lists, the oldest first. Whether a file can be placed again for who asks goes by
+// who holds it and which device of ours the ask comes to.
+TEST_F(FileCleanupTest, EveryFileListedAndWhichCanBePlacedAgain) {
+  Thread thread;
+  thread.id = "t1";
+  thread.kind = ThreadKind::Direct;
+  ASSERT_TRUE(threads_.UpsertThread(thread));
+  const auto post = [this](const std::string& id, const uint8_t seed, const std::optional<std::string>& device) {
+    ThreadMessage message;
+    message.id = id;
+    message.thread_id = "t1";
+    message.sender_contact_id = kLocalSelfContactId;
+    message.content_type = ChatContentType::Attachment;
+    message.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(Version2(Sealed(seed), {}, LinkTo(id)));
+    message.timestamp = kNow;
+    message.sender_device = device;
+    ASSERT_TRUE(threads_.AppendMessage(message));
+  };
+  post("here", 1, std::nullopt);
+  post("not-held", 2, std::nullopt);
+  post("sent-by-another", 1, "another-device");
+  post("sent-by-one-gone", 1, "unlinked-device");
+  RelayFilesAsked asked{.relay_base = "https://relay.invalid/api/relay"};
+  for (const char* id :
+       {"sent-by-one-gone", "sent-by-another", "not-held", "here"}) { // newest first, as the relay lists
+    asked.listed.files.push_back({.blob_id = id,
+                                  .status = "complete",
+                                  .completed_at = "2026-12-2" + std::to_string(9 - asked.listed.files.size())});
+  }
+  asked.holds = [](const std::vector<uint8_t>& hash) { return hash == std::vector<uint8_t>(32, Sealed(1)[0]); };
+  asked.speaks_for = [](const std::string& device) { return device == "unlinked-device"; };
+  const auto ours = AttachmentFetchWorkflow::OurRelayFiles(threads_, asked, kNow);
+  ASSERT_TRUE(ours) << ours.error().message;
+  std::vector<std::string> said;
+  for (const RelayFilesOfOurs::File& file : ours->files) {
+    said.push_back(file.blob_id + (file.held_here ? " held" : "") + (file.can_place_again ? " again" : ""));
+  }
+  EXPECT_EQ(said, (std::vector<std::string>{"here held again", "not-held", "sent-by-another held",
+                                            "sent-by-one-gone held again"}));
+  EXPECT_EQ(ours->bytes_to_free, 0u) << "the relay names no quota";
 }
 
 // A chat that cannot be read: an error, and never a file said to be nobody's.
@@ -199,7 +264,8 @@ TEST_F(FileCleanupTest, AChatThatCannotBeReadIsAnErrorAndNotAnUnknownFile) {
   thread.id = "t1";
   thread.kind = ThreadKind::Direct;
   ASSERT_TRUE(store.UpsertThread(thread));
-  EXPECT_FALSE(AttachmentFetchWorkflow::OurRelayFiles(store, "https://relay.invalid/api/relay", {"a"}, {}, kNow));
+  EXPECT_FALSE(AttachmentFetchWorkflow::OurRelayFiles(
+      store, RelayFilesAsked{.relay_base = "https://relay.invalid/api/relay", .blob_ids = {"a"}}, kNow));
 }
 
 } // namespace

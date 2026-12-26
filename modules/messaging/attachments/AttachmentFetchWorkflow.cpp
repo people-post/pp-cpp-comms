@@ -2328,15 +2328,14 @@ std::vector<ContentRef> AttachmentFetchWorkflow::OurHeldFilesWithRelayCopy(IThre
   return held;
 }
 
-Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore& store, const std::string& relay_base,
-                                                             const std::vector<std::string>& blob_ids,
-                                                             const std::map<std::string, std::string>& placed_again,
+Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore& store, const RelayFilesAsked& asked,
                                                              const int64_t now_ms) {
   // A share link is `<base>/v1/…`: a file of the same id at another relay of ours is another file.
-  const auto blob_id_here = [&relay_base](const std::string& url) {
+  const auto blob_id_here = [&asked](const std::string& url) {
     const size_t version = url.find("/v1/");
-    return version != std::string::npos && SameRelay(url.substr(0, version), relay_base) ? RelayFileUrl::BlobIdOf(url)
-                                                                                         : std::string();
+    return version != std::string::npos && SameRelay(url.substr(0, version), asked.relay_base)
+               ? RelayFileUrl::BlobIdOf(url)
+               : std::string();
   };
   auto threads = store.ListThreads();
   if (!threads) {
@@ -2359,7 +2358,9 @@ Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore&
                                  .filename = fields->filename,
                                  .mime = fields->mime,
                                  .bytes = fields->byte_length,
-                                 .messages = 1};
+                                 .messages = 1,
+                                 .sender_device = message.sender_device,
+                                 .content_hash = fields->content_hash};
       const auto note = [&one](std::map<std::string, RelayFileMessage>& in, const std::string& blob_id) {
         if (blob_id.empty()) {
           return;
@@ -2372,7 +2373,7 @@ Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore&
         kept.messages = messages;
       };
       note(by_blob, blob_id_here(fields->url));
-      if (const auto placed = placed_again.find(message.id); placed != placed_again.end()) {
+      if (const auto placed = asked.placed_again.find(message.id); placed != asked.placed_again.end()) {
         note(again, blob_id_here(placed->second));
       }
     });
@@ -2381,14 +2382,42 @@ Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore&
     }
   }
   RelayFilesOfOurs ours;
+  ours.usage = asked.listed.usage;
+  ours.needed_bytes = asked.needed_bytes;
+  if (const uint64_t wanted = ours.usage.bytes_used + ours.needed_bytes;
+      ours.usage.quota_bytes > 0 && wanted > ours.usage.quota_bytes) {
+    ours.bytes_to_free = wanted - ours.usage.quota_bytes;
+  }
+  std::vector<RelayFileRecord> records = asked.listed.files;
+  const auto made = [](const RelayFileRecord& record) {
+    return record.completed_at.empty() ? record.created_at : record.completed_at;
+  };
+  std::stable_sort(records.begin(), records.end(),
+                   [&made](const RelayFileRecord& a, const RelayFileRecord& b) { return made(a) < made(b); });
+  std::vector<std::string> blob_ids = asked.blob_ids;
+  if (blob_ids.empty()) {
+    for (const RelayFileRecord& record : records) {
+      blob_ids.push_back(record.blob_id);
+    }
+  }
   for (const std::string& blob_id : blob_ids) {
     RelayFilesOfOurs::File& file = ours.files.emplace_back();
     file.blob_id = blob_id;
+    if (const auto record = std::find_if(records.begin(), records.end(),
+                                         [&blob_id](const RelayFileRecord& r) { return r.blob_id == blob_id; });
+        record != records.end()) {
+      file.relay = *record;
+    }
     if (const auto named = by_blob.find(blob_id); named != by_blob.end()) {
       file.message = named->second;
     } else if (const auto placed = again.find(blob_id); placed != again.end()) {
       file.message = placed->second;
       file.placed_again = true;
+    }
+    if (file.message) {
+      const std::optional<std::string>& device = file.message->sender_device; // none: sent from here
+      file.held_here = asked.holds && asked.holds(file.message->content_hash);
+      file.can_place_again = file.held_here && (!device || (asked.speaks_for && asked.speaks_for(*device)));
     }
   }
   for (const auto& [blob_id, message] : by_blob) {
