@@ -13,7 +13,9 @@ into the other's fails its build.
 | Of calls | Answered with |
 |---|---|
 | `ICallBilling`: what a call to or from someone costs | pricing's `InitiationOffers` over the profile's book (`MakeCallBilling`) |
-| `CallCharge`, `CallInvitePolicy` | pricing's `InitiationChargeDecision`, conversation's `LiveInvitePolicy` (`CallWords.h`) |
+| `ICallChats`: the chat a call starts from | the thread catalog (`MakeCallChats`) |
+| `ICallConversation`: where a call lands, a group's members, standing and copy | conversation's `ILiveSessionConversation` (`MakeCallConversation`) |
+| `CallCharge`, `CallInvitePolicy`, `CallChatKind`, `CallGroupCopyOrder` | pricing's and conversation's own words (`CallWords.h`) |
 
 What calls still include of the records themselves is `scripts/check/calls_records_includes.txt`, which only shrinks.
 

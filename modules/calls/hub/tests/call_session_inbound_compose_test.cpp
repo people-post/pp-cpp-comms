@@ -21,7 +21,7 @@
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallTypes.h"
-#include "conversation/testing/FakeLiveSessionConversation.h"
+#include "calls/testing/FakeCallChats.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "common/ValueJson.h"
@@ -254,25 +254,25 @@ protected:
       granted_.insert(granted_.end(), accounts.begin(), accounts.end());
     };
     // The conversation a call belongs to: the pair's "dm:" + peer, a group's "thread:" + its id.
-    conversation_.group_thread = [](const std::string& group_id) -> std::optional<std::string> {
+    conversation_.group_chat = [](const std::string& group_id) -> std::optional<std::string> {
       return "thread:" + group_id;
     };
     if (with_group_standing_) {
       // V062: the group's roster as this device holds it (`holds_roster_` false: a guest's device, none held).
       conversation_.standing = [this](const std::string&,
-                                      const std::string& account) -> std::optional<SessionGroupStanding> {
+                                      const std::string& account) -> std::optional<CallGroupStanding> {
         if (!holds_roster_) {
           return std::nullopt;
         }
         auto it = standings_.find(account);
-        return it == standings_.end() ? SessionGroupStanding{} : it->second;
+        return it == standings_.end() ? CallGroupStanding{} : it->second;
       };
     }
 
-    reads_ = std::make_unique<CallReads>(*sessions_, *identity_, *store_, &conversation_, nullptr);
+    reads_ = std::make_unique<CallReads>(*sessions_, *identity_, *chats_, &conversation_, nullptr);
     host_ = std::make_unique<LiveHost>(LiveHost::Deps{media_port_.get()});
     host_->UseDevice(&live_device_);
-    device_ = std::make_unique<CallDevice>(*store_, *store_, *contacts_, *identity_, *sessions_, *reads_, *keys_,
+    device_ = std::make_unique<CallDevice>(*chats_, *store_, *contacts_, *identity_, *sessions_, *reads_, *keys_,
                                            std::move(delivery), &conversation_, *host_);
     csm_ = std::make_unique<CallSessionManager>(*device_);
     device_->SetOutbox(csm_events_.Get()); // the fixture plays the stack
@@ -490,6 +490,7 @@ protected:
 
   std::filesystem::path data_dir_;
   std::unique_ptr<InMemoryConversationStore> store_;
+  const std::unique_ptr<FakeCallChats> chats_ = std::make_unique<FakeCallChats>();
   /** The in-memory rows; their reads can be made to fail. */
   std::unique_ptr<FailingCallSessionStore> sessions_;
   std::unique_ptr<InMemoryCallMediaKeyStore> keys_;
@@ -504,7 +505,7 @@ protected:
   std::unique_ptr<FakeDialRegistry> dial_;
   std::unique_ptr<FakeCallMediaTransport> transport_;
   /** The conversation calls read (before the reads and the device, which keep it). */
-  FakeLiveSessionConversation conversation_;
+  FakeCallConversation conversation_;
   /** The manager's 1:1 path (owned by csm_). */
   std::unique_ptr<CallReads> reads_;
   std::unique_ptr<CallDevice> device_;
@@ -545,7 +546,7 @@ protected:
   /** V062: bind the group standing port (set before SetUp); the roster it reads; whether one is held here. */
   bool with_group_standing_ = false;
   bool holds_roster_ = true;
-  std::map<std::string, SessionGroupStanding> standings_;
+  std::map<std::string, CallGroupStanding> standings_;
 };
 
 TEST_F(CallSessionInboundComposeTest, InboundInviteCreatesPendingAndRingingSession) {
@@ -744,12 +745,10 @@ TEST_F(CallSessionInboundComposeTest, ADeclineWhoseSendIsRefusedStillClearsTheIn
   EXPECT_EQ((*session)->state, CallSessionState::Ended);
 
   fail_sends_ = false;
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-out";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   EXPECT_TRUE(started) << (started ? "" : started.error().message);
 }
@@ -1843,13 +1842,11 @@ TEST_F(CallSessionInboundComposeTest, InboundSfuAttachFailedDispatched) {
 }
 
 TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) {
-  Thread thread;
+  CallChat thread;
   // Windows: thread id is a directory name under threads/ — no ':' (illegal path char).
   thread.id = "thread-dm-out";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
 
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
@@ -1875,12 +1872,10 @@ std::string DetailOf(const std::string& payload_json) {
 // V070 1: the caller parks at the tap and names where on its 1:1 invite; the park is renewed while the call rings and
 // stops at the ring's end (here the caller's own cancel).
 TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-ring-park";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
   std::atomic<int> parks{0};
   OnCallsOwner([&] {
     device_->NodePorts().parked_relays = ([]() { return std::vector<std::string>{"QmCallerRelay"}; });
@@ -1925,12 +1920,10 @@ TEST_F(CallSessionInboundComposeTest, AnInviteFromAParkedCallerNamesItsRelays) {
 
 // An invite carries the media key itself — its lane copy is sealed for one device of the callee's.
 TEST_F(CallSessionInboundComposeTest, AnInviteCarriesTheKey) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-key-forms";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
   auto key = keys_->LoadEpochKey(started->call_id, 1);
@@ -1965,12 +1958,10 @@ TEST_F(CallSessionInboundComposeTest, AnInvitesKeyIsTakenFromItsLaneCopy) {
 
 // The joiner answers this invite on its own, so it must not ring (or push) the joiner's device.
 TEST_F(CallSessionInboundComposeTest, InviteAnsweringAJoinRequestIsNotUrgent) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-join";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
   ASSERT_EQ(invite_urgent_.size(), 1u);
@@ -1992,12 +1983,10 @@ TEST_F(CallSessionInboundComposeTest, InviteAnsweringAJoinRequestIsNotUrgent) {
 // A new call whose invites cannot go out must leave the current call alone, and must not stay behind ringing.
 TEST_F(CallSessionInboundComposeTest, StartCallThatCannotInviteKeepsTheCurrentCall) {
   for (const char* id : {"thread-dm-a", "thread-dm-b"}) {
-    Thread thread;
+    CallChat thread;
     thread.id = id;
-    thread.kind = ThreadKind::Direct;
-    thread.title = "Peer";
-    thread.updated_at = util::NowUnixMs();
-    ASSERT_TRUE(store_->UpsertThread(thread));
+    thread.kind = CallChatKind::Direct;
+    chats_->Put(thread);
   }
   auto a = OnCallsOwner([&] { return csm_->StartCall("thread-dm-a", false, {"account:peer"}); });
   ASSERT_TRUE(a) << a.error().message;
@@ -2022,17 +2011,15 @@ TEST_F(CallSessionInboundComposeTest, StartCallThatCannotInviteKeepsTheCurrentCa
 
 // V058 2: a group call rings whoever can be invited; one invitee out of reach does not stop the start.
 TEST_F(CallSessionInboundComposeTest, AGroupCallRingsWhoeverCanBeInvited) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-out";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = "group-out";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  chats_->Put(thread);
   unreachable_peer_ = "account:away";
   // We and the three we ring are the group's members (V062: no guest among them).
-  conversation_.standing = [](const std::string&, const std::string&) -> std::optional<SessionGroupStanding> {
-    return SessionGroupStanding{.member = true, .may_bring_guest = true};
+  conversation_.standing = [](const std::string&, const std::string&) -> std::optional<CallGroupStanding> {
+    return CallGroupStanding{.member = true, .may_bring_guest = true};
   };
 
   auto started = OnCallsOwner(
@@ -2046,17 +2033,15 @@ TEST_F(CallSessionInboundComposeTest, AGroupCallRingsWhoeverCanBeInvited) {
 
 // The start fails only when nobody could be invited.
 TEST_F(CallSessionInboundComposeTest, AGroupCallNobodyCanBeInvitedToDoesNotStart) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-none";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = "group-none";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  chats_->Put(thread);
   fail_sends_ = true;
   // We and the two we ring are the group's members: nobody can be invited because every send fails.
-  conversation_.standing = [](const std::string&, const std::string&) -> std::optional<SessionGroupStanding> {
-    return SessionGroupStanding{.member = true, .may_bring_guest = true};
+  conversation_.standing = [](const std::string&, const std::string&) -> std::optional<CallGroupStanding> {
+    return CallGroupStanding{.member = true, .may_bring_guest = true};
   };
 
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer1", "account:peer2"}); });
@@ -2066,12 +2051,10 @@ TEST_F(CallSessionInboundComposeTest, AGroupCallNobodyCanBeInvitedToDoesNotStart
 
 TEST_F(CallSessionInboundComposeTest, SweepExpiredInvitesAutoLeavesOutboundUnanswered) {
   // CALLS: OutboundCalling + no media past TTL → Leave via Sweep (not GUI LeaveClicked).
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-ttl";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
 
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
@@ -2095,12 +2078,10 @@ TEST_F(CallSessionInboundComposeTest, SweepExpiredInvitesAutoLeavesOutboundUnans
 }
 
 TEST_F(CallSessionInboundComposeTest, SweepExpiredInvitesSkipsOutboundBeforeTtl) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dm-ttl-early";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
 
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
@@ -2237,10 +2218,10 @@ protected:
     CallSessionInboundComposeTest::SetUp();
   }
 
-  static SessionGroupStanding OwnerStanding() {
+  static CallGroupStanding OwnerStanding() {
     return {.member = true, .may_bring_guest = true, .may_remove_guest = true, .may_invite_to_group = true};
   }
-  static SessionGroupStanding MemberStanding(const bool may_bring_guest) {
+  static CallGroupStanding MemberStanding(const bool may_bring_guest) {
     return {.member = true, .may_bring_guest = may_bring_guest};
   }
 
@@ -2796,7 +2777,7 @@ TEST_F(CallKeyGateTest, AMemberOutOfTheGroupGetsNoKey) {
   const std::string call_id = "call:gate-out-of-group";
   SeedMemberWhoDeclined(call_id);
   const std::string cara = "account:~cara";
-  standings_[cara] = SessionGroupStanding{}; // taken off the group
+  standings_[cara] = CallGroupStanding{}; // taken off the group
 
   ASSERT_TRUE(ReceiveJoinRequest(call_id, cara));
   EXPECT_EQ(InvitesTo(cara), 0u);

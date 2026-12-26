@@ -1,18 +1,17 @@
 #include "calls/hub/CallReads.h"
 
 #include "common/Utilities.h"
-#include "conversation/types/ThreadRecordTypes.h"
 #include "calls/CallSessionLogic.h"
 #include "calls/CallSessionQueries.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
 
-CallReads::CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const IThreadCatalog& threads,
-                     const ILiveSessionConversation* conversation, std::shared_ptr<const ICallBilling> billing)
+CallReads::CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const ICallChats& chats,
+                     const ICallConversation* conversation, std::shared_ptr<const ICallBilling> billing)
     : sessions_(sessions),
       account_(account),
-      threads_(threads),
+      chats_(chats),
       conversation_(conversation),
       billing_(std::move(billing)) {}
 
@@ -75,14 +74,15 @@ std::optional<CallSession> CallReads::JoinableCallInThread(const std::string& th
   if (!local) {
     return std::nullopt;
   }
-  auto thread = threads_.GetThread(thread_id);
-  if (!thread || !*thread || (*thread)->kind != ThreadKind::Group || !(*thread)->group_id) {
+  const auto chat = chats_.ChatOf(thread_id);
+  const std::string* group = chat && *chat ? (*chat)->Group() : nullptr;
+  if (!group) {
     return std::nullopt;
   }
-  if (!InGroup(*(*thread)->group_id, *local)) {
+  if (!InGroup(*group, *local)) {
     return std::nullopt;
   }
-  return call_queries::JoinableGroupCall(sessions_, *(*thread)->group_id, *local, util::NowUnixMs());
+  return call_queries::JoinableGroupCall(sessions_, *group, *local, util::NowUnixMs());
 }
 
 bool CallReads::InGroup(const std::string& group_id, const std::string& identity) const {
@@ -101,7 +101,7 @@ std::optional<CallGroupStanding> CallReads::StandingIn(const std::string& group_
   if (!conversation_ || group_id.empty()) {
     return std::nullopt;
   }
-  return CallStandingOf(conversation_->StandingIn(group_id, account));
+  return conversation_->StandingIn(group_id, account);
 }
 
 Roe<std::optional<std::string>> CallReads::PeerIdentityForCall(const std::string& call_id) const {

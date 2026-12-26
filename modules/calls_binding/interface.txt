@@ -8,3 +8,4 @@ CallWords.h
 [composition]
 # What the app's product stack gives the call stack.
 CallBilling.h
+CallChats.h

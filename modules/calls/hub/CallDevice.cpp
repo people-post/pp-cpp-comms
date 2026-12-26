@@ -66,10 +66,10 @@ void NoteCapsForIdentity(CallDevice& sessions, const IContactBook& contacts, con
 
 } // namespace
 
-CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcript, IContactBook& contacts,
+CallDevice::CallDevice(const ICallChats& chats, IThreadTranscript& transcript, IContactBook& contacts,
                        const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
-                       ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery,
-                       ILiveSessionConversation* conversation, LiveHost& host)
+                       ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ICallConversation* conversation,
+                       LiveHost& host)
     : contacts_(contacts),
       sessions_(sessions),
       reads_(reads),
@@ -90,7 +90,7 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
                               return control_.SendMediaKey(call_id, peer, epoch, key_id, key, removals);
                             }}),
       reach_signals_(control_),
-      workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
+      workflow_(chats, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
   BindSeat();
@@ -214,7 +214,7 @@ CallSessionWorkflow::WirePorts CallDevice::MakeWorkflowWirePorts() {
     if (!conversation_) {
       return std::nullopt;
     }
-    auto thread = conversation_->ThreadFor(inviter, group_id);
+    auto thread = conversation_->ChatFor(inviter, group_id);
     if (!thread) {
       log().warning << "no thread for the call from " << pp::logging::LogId(inviter) << ": " << thread.error().message;
       return std::nullopt;
@@ -226,17 +226,16 @@ CallSessionWorkflow::WirePorts CallDevice::MakeWorkflowWirePorts() {
     ports.group_members = [conversation = conversation_](const std::string& group_id) {
       return conversation->GroupMembers(group_id);
     };
-    // V062: the conversation's standing, in the calls' words.
     ports.group_standing = [conversation = conversation_](const std::string& group_id, const std::string& account) {
-      return CallStandingOf(conversation->StandingIn(group_id, account));
+      return conversation->StandingIn(group_id, account);
     };
     // MC002 1/3: the group's copy an invite carries, and the caller's compared (the conversation catches up).
     ports.group_copy_state = [conversation = conversation_](const std::string& group_id) {
-      return conversation->CopyStateOf(group_id);
+      return conversation->CopyOf(group_id);
     };
-    ports.note_group_copy = [conversation = conversation_](const std::string& group_id, const GroupCopyState& theirs,
+    ports.note_group_copy = [conversation = conversation_](const std::string& group_id, const CallGroupCopy& theirs,
                                                            const std::string& peer) {
-      return conversation->NoteCopyState(group_id, theirs, peer);
+      return conversation->NoteCopy(group_id, theirs, peer);
     };
   }
   ports.grant_call_peers = delivery_.grant_call_peers;

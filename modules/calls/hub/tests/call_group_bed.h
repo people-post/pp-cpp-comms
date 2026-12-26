@@ -295,14 +295,12 @@ public:
 
   /** `caller` starts the group's call inviting `invitees`; every device holds the group's thread. */
   std::string StartGroupCall(size_t caller, const std::vector<size_t>& invitees) {
-    Thread thread;
+    CallChat thread;
     thread.id = kThreadId;
-    thread.kind = ThreadKind::Group;
-    thread.title = "Group";
+    thread.kind = CallChatKind::Group;
     thread.group_id = kGroupId;
-    thread.updated_at = util::NowUnixMs();
     for (test::StackSide& side : sides_) {
-      EXPECT_TRUE(side.store->UpsertThread(thread));
+      side.chats->Put(thread);
     }
     std::vector<std::string> ids;
     for (size_t i : invitees) {
@@ -527,14 +525,22 @@ private:
         *side.store, *side.contacts, [rosters]() { return rosters; },
         [this, i](const std::string& /*group_id*/, const std::string& peer) { AskCatchUp(i, peer); });
     conversations_.push_back(real);
-    FakeLiveSessionConversation& fake = *side.conversation; // the stack holds it: its answers become the real ones
+    FakeCallConversation& fake = *side.conversation; // the stack holds it: its answers become the real ones
     fake.group_members = [real](const std::string& group_id) { return real->GroupMembers(group_id); };
-    fake.standing = [real](const std::string& group_id, const std::string& account) {
-      return real->StandingIn(group_id, account);
+    fake.standing = [real](const std::string& group_id,
+                           const std::string& account) -> std::optional<CallGroupStanding> {
+      const auto standing = real->StandingIn(group_id, account);
+      return standing ? std::optional<CallGroupStanding>({standing->member, standing->may_bring_guest,
+                                                          standing->may_remove_guest, standing->may_invite_to_group})
+                      : std::nullopt;
     };
-    fake.copy_state = [real](const std::string& group_id) { return real->CopyStateOf(group_id); };
-    fake.compare = [real](const std::string& group_id, const GroupCopyState& theirs, const std::string& peer) {
-      return real->NoteCopyState(group_id, theirs, peer);
+    fake.copy = [real](const std::string& group_id) -> std::optional<CallGroupCopy> {
+      const auto copy = real->CopyStateOf(group_id);
+      return copy ? std::optional<CallGroupCopy>({copy->statement_epoch, copy->changes_hash}) : std::nullopt;
+    };
+    fake.compare = [real](const std::string& group_id, const CallGroupCopy& theirs, const std::string& peer) {
+      return static_cast<CallGroupCopyOrder>(real->NoteCopyState(
+          group_id, {.statement_epoch = theirs.statement_epoch, .changes_hash = theirs.changes_hash}, peer));
     };
   }
 

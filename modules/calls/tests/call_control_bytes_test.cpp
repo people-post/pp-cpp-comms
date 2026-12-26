@@ -66,7 +66,7 @@ std::vector<Row> Rows() {
       .origin_group_id = "group:g1",
       .guest = true,
       .brought_by = "account:ann",
-      .group_copy = GroupCopyState{.statement_epoch = 7, .changes_hash = "abcd"},
+      .group_copy = CallGroupCopy{.statement_epoch = 7, .changes_hash = "abcd"},
       .sfu_hint = "12D3KooWHint",
       .planned_hop = CallPlannedHop{"12D3KooWHop", "/ip4/192.0.2.1/tcp/4001/p2p/12D3KooWHop"},
       .expires_at = 1700000060000,

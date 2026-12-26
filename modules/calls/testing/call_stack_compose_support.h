@@ -13,7 +13,7 @@
 #include "live/types/ILiveTransport.h"
 #include "calls/CallTypes.h"
 #include "delivery/OutboundMessage.h"
-#include "conversation/testing/FakeLiveSessionConversation.h"
+#include "calls/testing/FakeCallChats.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
@@ -186,6 +186,7 @@ struct StackSide {
   SystemControlRegistry controls;
   std::filesystem::path data_dir;
   std::unique_ptr<InMemoryConversationStore> store;
+  std::shared_ptr<FakeCallChats> chats = std::make_shared<FakeCallChats>();
   std::unique_ptr<ContactsStore> contacts;
   std::unique_ptr<IdentityStore> identity;
   /** The device's mesh, outliving the stack; its disclosure gate judges when the side was built with a policy. */
@@ -207,7 +208,7 @@ struct StackSide {
   /** What the stack was built with (a test may build its sessions again). */
   CallStackDeps deps;
   /** The conversation the stack reads (a group's thread, a person's standing); a test may set its answers. */
-  std::shared_ptr<FakeLiveSessionConversation> conversation;
+  std::shared_ptr<FakeCallConversation> conversation;
 
   /** Deliver call control to this side, as the receive path does: to the family that owns it. */
   Roe<void> Deliver(ThreadMessage msg, const std::string& sender) const {
@@ -276,7 +277,7 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   side.ui = std::make_unique<CallUiBackend>(*side.stack);
 
   CallStackDeps deps;
-  deps.threads = side.store.get();
+  deps.chats = side.chats;
   deps.transcript = side.store.get();
   deps.contacts = side.contacts.get();
   deps.account = side.identity.get();
@@ -301,33 +302,24 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
     side.summary_wakes.push_back(RaisesWakePush(msg, send_options));
     return msg;
   };
-  // The conversation a call belongs to: the pair's "dm:" + peer, a group's thread in the side's store, its roster.
-  auto conversation = std::make_shared<FakeLiveSessionConversation>();
-  conversation->group_thread = [&side](const std::string& group_id) -> std::optional<std::string> {
-    if (auto threads = side.store->ListThreads()) {
-      for (const Thread& thread : *threads) {
-        if (thread.kind == ThreadKind::Group && thread.group_id == group_id) {
-          return thread.id;
-        }
-      }
-    }
-    return std::nullopt;
-  };
+  // The conversation a call belongs to: the pair's "dm:" + peer, a group's among the side's chats, its roster.
+  auto conversation = std::make_shared<FakeCallConversation>();
+  conversation->group_chat = [chats = side.chats](const std::string& group_id) { return chats->GroupChat(group_id); };
   conversation->group_members = options.group_members;
   if (options.group_members) {
     // Standing follows the roster, as the conversation reads it: none when none is held; a member of an Open group
     // (may bring guests) when listed; else not in the group.
     conversation->standing = [members = options.group_members](
                                  const std::string& group_id,
-                                 const std::string& account) -> std::optional<SessionGroupStanding> {
+                                 const std::string& account) -> std::optional<CallGroupStanding> {
       const std::optional<std::set<std::string>> held = members(group_id);
       if (!held) {
         return std::nullopt;
       }
       if (!held->contains(account)) {
-        return SessionGroupStanding{};
+        return CallGroupStanding{};
       }
-      return SessionGroupStanding{.member = true, .may_bring_guest = true};
+      return CallGroupStanding{.member = true, .may_bring_guest = true};
     };
   }
   side.conversation = conversation;

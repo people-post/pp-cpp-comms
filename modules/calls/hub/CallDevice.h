@@ -8,14 +8,13 @@
 #include "calls/hub/CallReads.h"
 #include "calls/hub/CallNodePorts.h"
 #include "calls/ICallBilling.h"
-#include "conversation/types/IThreadCatalog.h"
 #include "conversation/types/IThreadTranscript.h"
 #include "core/people/IContactBook.h"
 #include "core/people/types/ILocalAccount.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/hub/CallControlClient.h"
 #include "calls/hub/CallDeliveryPorts.h"
-#include "conversation/types/ILiveSessionConversation.h"
+#include "calls/ICallChats.h"
 #include "core/people/PeerAccountBook.h"
 #include "calls/hub/CallInitiationBilling.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -64,9 +63,9 @@ public:
   using RingChangedFn = std::function<void()>;
   using MediaRelayDeps = CallHopPath::MediaRelayDeps;
 
-  CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcript, IContactBook& contacts,
+  CallDevice(const ICallChats& chats, IThreadTranscript& transcript, IContactBook& contacts,
              const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
-             ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ILiveSessionConversation* conversation,
+             ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ICallConversation* conversation,
              LiveHost& host);
   ~CallDevice() override;
 
@@ -287,7 +286,7 @@ private:
   ICallMediaKeyStore& media_keys_;
   CallDeliveryPorts delivery_;
   /** The conversation a call belongs to (the stack's; null: no thread resolved, groups not checked). */
-  ILiveSessionConversation* conversation_;
+  ICallConversation* conversation_;
   /** Live's host (live-products LP001): the engine, the device's live side, the doorway's routing; the stack's. */
   LiveHost& host_;
   IMediaSessionEngine& media_;

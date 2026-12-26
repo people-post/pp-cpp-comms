@@ -279,8 +279,8 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.brought_by = ReadBroughtBy(*json);
   detail.guest = !detail.brought_by.empty();
   if (auto copy = json->getObject("group_copy")) {
-    detail.group_copy = GroupCopyState{.statement_epoch = copy->getNonNegInt("statement_epoch").value_or(0),
-                                       .changes_hash = copy->getString("changes_hash").value_or("")};
+    detail.group_copy = CallGroupCopy{.statement_epoch = copy->getNonNegInt("statement_epoch").value_or(0),
+                                      .changes_hash = copy->getString("changes_hash").value_or("")};
   }
   detail.sfu_hint = json->getString("sfu_hint");
   if (auto planned = json->getString("planned_hop"); planned && !planned->empty()) {

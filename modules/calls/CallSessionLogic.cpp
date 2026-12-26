@@ -161,24 +161,19 @@ std::vector<std::string> SelectCallFanoutIdentities(const std::vector<CallPartic
   return out;
 }
 
-bool ThreadMatchesActiveCall(const Thread& thread, const CallSession& session,
-                             const std::vector<CallParticipant>& joined_participants) {
-  if (session.origin_thread_id && *session.origin_thread_id == thread.id) {
+bool ChatMatchesActiveCall(const CallChat& chat, const CallSession& session,
+                           const std::vector<CallParticipant>& joined_participants) {
+  if (session.origin_thread_id && *session.origin_thread_id == chat.id) {
     return true;
   }
-  if (thread.kind == ThreadKind::Group && thread.group_id && session.origin_group_id &&
-      *thread.group_id == *session.origin_group_id) {
-    return true;
+  if (const std::string* group = chat.Group()) {
+    return session.origin_group_id && *group == *session.origin_group_id;
   }
-  if (thread.kind == ThreadKind::Direct && !thread.peer_identity_value.empty()) {
-    for (const CallParticipant& row : joined_participants) {
-      // Callers typically pass ListJoinedParticipants (Joined-only); ignore other states.
-      if (row.identity == thread.peer_identity_value && row.state == CallParticipantState::Joined) {
-        return true;
-      }
-    }
-  }
-  return false;
+  // Callers typically pass ListJoinedParticipants (Joined-only); ignore other states.
+  return chat.kind == CallChatKind::Direct && !chat.peer.empty() &&
+         std::any_of(joined_participants.begin(), joined_participants.end(), [&chat](const CallParticipant& row) {
+           return row.identity == chat.peer && row.state == CallParticipantState::Joined;
+         });
 }
 
 std::optional<int64_t> CallSessionLogic::RosterJoinStamp(const std::vector<CallRosterEntry>& participants,

@@ -4,7 +4,7 @@ Audio / video calls: the call vocabulary and its store ports, the call sounds (`
 
 **Paths** (`modules/calls/`, included as `"calls/…"`, namespace `pp::calls`; cpp-source-layout CS006): [`calls/`](../) — the call vocabulary, control codec, stores' ports and pure logic; [`audio/`](../audio/) — the ringtone and ringback; [`hub/`](../hub/) — the sessions, the device, the call stack and the UI backend; [`testing/`](../testing/) — the stores in memory. Its targets are in [`CMakeLists.txt`](../CMakeLists.txt); its tests carry the CTest label `capability:calls`.
 
-**Below it:** people, net, content, delivery, pricing, the conversation (the threads a call starts from and writes its summary to; the conversation a call belongs to — the thread an invite lands in, a group's members and standing — through its `ILiveSessionConversation`), media, live and the base.
+**Below it:** people, net, content, delivery, pricing, the conversation (its message, which carries call control and a call's line in a chat; the chats, the groups and the price of a call are asked through ports of calls' own, which [calls_binding](../../calls_binding/docs/README.md) answers), media, live and the base.
 
 ## Docs about it
 
