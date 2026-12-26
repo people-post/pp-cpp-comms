@@ -322,7 +322,7 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
     }
     if (!every && outcome == Try::Answer && refused_grant != nullptr) {
       pass.result = std::move(sent);
-      break; // this one's answer, unless the one before takes it as a stranger's
+      break; // the pass ends here, as it does with an answer; the stranger's try below gives the send's own
     }
     if (!every && (outcome == Try::Sent || outcome == Try::Answer)) {
       return Pass{.result = std::move(sent), .against_the_card = against_the_card};

@@ -69,6 +69,8 @@ public:
    * its place to be ended (FD010). Any thread.
    */
   std::optional<FileOffer> Forget(const std::string& message_id);
+  /** The share link of each re-share on our HTTPS relay, by its message's id. Any thread. */
+  std::map<std::string, std::string> PlacedOnHttps() const;
 
 private:
   /** The answer for `ask` about `fields`: a re-share made now, reused, or why there is none. */
@@ -84,7 +86,7 @@ private:
   /** One answer at a time. */
   std::mutex answer_mu_;
   /** Guards the re-shares and the day's spend (an answer's upload runs outside it). */
-  std::mutex state_mu_;
+  mutable std::mutex state_mu_;
   /** Re-shares by message id: the offer that placed the file. */
   std::map<std::string, FileOffer> reshares_;
   /** The day's re-shares: when, and how many bytes. */

@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -157,6 +158,7 @@ TEST_F(FileAskAnswererTest, ANodeTheAskerReachesHoldsItAndTheReShareIsReused) {
   EXPECT_TRUE(relay_->Holds(kUs, v2_.blob_id));
   EXPECT_TRUE(relay_->HasWhole(v2_.blob_id));
   EXPECT_EQ(https_uploads_, 0);
+  EXPECT_TRUE(answerer.PlacedOnHttps().empty()) << "at a node: nothing on our files relay";
   EXPECT_TRUE(std::filesystem::is_empty(dir_)) << "the sealed copy is removed";
 
   // The lane brings the ask again, or another member asks: the same re-share, nothing sealed again.
@@ -170,11 +172,13 @@ TEST_F(FileAskAnswererTest, ANodeTheAskerReachesHoldsItAndTheReShareIsReused) {
   ASSERT_EQ(offers_.size(), 3u);
   EXPECT_EQ(offers_[2].result, FileOfferResult::Url);
   EXPECT_EQ(https_uploads_, 1);
+  EXPECT_EQ(answerer.PlacedOnHttps(), (std::map<std::string, std::string>{{"m1", offers_[2].url}}));
 
   // Deleted for everyone: the re-share is handed back for its place to end, and not answered with again.
   std::optional<FileOffer> forgotten = answerer.Forget("m1");
   ASSERT_TRUE(forgotten);
   EXPECT_EQ(*forgotten, offers_[2]);
+  EXPECT_TRUE(answerer.PlacedOnHttps().empty());
   EXPECT_FALSE(answerer.Forget("m1"));
 }
 

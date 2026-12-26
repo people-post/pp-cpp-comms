@@ -9,6 +9,7 @@
 #include "core/crypto/IDekConsumer.h"
 #include "messaging/AttachmentDownloadPolicy.h"
 #include "content/LargeTransferLane.h"
+#include "messaging/attachments/RelayFilesOfOurs.h"
 #include "messaging/attachments/StoredAttachments.h"
 #include "messaging/AttachmentLimits.h"
 #include "messaging/AttachmentSuppressionStore.h"
@@ -191,6 +192,11 @@ public:
    * pages. Blocking: call on a worker.
    */
   std::vector<ContentRef> OurHeldFilesWithRelayCopy(IThreadStore& store, const std::string& relay_blob_id);
+  /**
+   * The files of our files relay by our own messages (RelayFilesOfOurs), at `now_ms`. Every message of every chat is read,
+   * in pages; an error when one could not be, never a file wrongly said to be unknown. Blocking: call on a worker.
+   */
+  static Roe<RelayFilesOfOurs> OurRelayFiles(const IThreadStore& store, const RelayFilesAsked& asked, int64_t now_ms);
   /**
    * Deletes these items from this device, in one go on the calling worker: (1) their hashes are marked as being
    * deleted (downloads asked for meanwhile wait), their downloads and not-started thumbnails are cancelled, and

@@ -103,6 +103,17 @@ std::optional<FileOffer> FileAskAnswerer::Forget(const std::string& message_id) 
   return reshare;
 }
 
+std::map<std::string, std::string> FileAskAnswerer::PlacedOnHttps() const {
+  const std::lock_guard lock(state_mu_);
+  std::map<std::string, std::string> links;
+  for (const auto& [message_id, offer] : reshares_) {
+    if (!offer.url.empty()) {
+      links.emplace(message_id, offer.url);
+    }
+  }
+  return links;
+}
+
 std::optional<FileOffer> FileAskAnswerer::Reuse(const FileAsk& ask, const int64_t now_ms) const {
   auto found = reshares_.find(ask.message_id);
   if (found == reshares_.end()) {
