@@ -446,6 +446,11 @@ bool RelayStrangerQuota(const Error& failure) {
          static_cast<Err::Auth>(failure.code) == Err::Auth::StrangerQuota;
 }
 
+bool RelayGrantRefused(const Error& failure) {
+  return AppError::CategoryOf(failure) == ErrorCategory::Auth &&
+         static_cast<Err::Auth>(failure.code) == Err::Auth::Forbidden;
+}
+
 std::chrono::milliseconds StrangerQuotaRetryAfter(const int attempts) {
   const int doublings = std::clamp(attempts - 1, 0, 4);
   return std::chrono::minutes(1) * (1 << doublings);

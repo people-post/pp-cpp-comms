@@ -28,8 +28,8 @@ struct RelaySendHooks {
   /** The recipient's grant to us, attached to the send; none: a stranger's send. Never asked for a self-send. */
   std::function<std::optional<RelayGrant>(const std::string& recipient_account_id)> grant_for;
   /**
-   * The relay refused the grant we attached (`grant_expired` / `invalid_grant`): drop it and ask the recipient for a
-   * new one. The send goes once more without it, as a stranger's.
+   * The relay refused the grant we attached (`grant_expired` / `invalid_grant`): the recipient is asked for a new one.
+   * The send's error says so (RelayGrantRefused).
    */
   std::function<void(const std::string& recipient_account_id)> grant_refused;
   /**
@@ -42,8 +42,8 @@ struct RelaySendHooks {
 /**
  * The relay's mailbox calls over a transport (HTTPS or Amp, RelayTransport.h): send, inbox poll / ack / clear, stream
  * history (signed per call by our account for the relay its audience names; every party an Account ID). A send carries
- * the recipient's grant when we hold one, and goes again once with our key when the relay asks for it, or without the
- * grant when the relay refuses it. Its refusals come back by code: `recipient_not_registered`
+ * the recipient's grant when we hold one (RelayEnvelope::relay_as_stranger: without it), and goes again once with our key
+ * when the relay asks for it. Its refusals come back by code: the grant's (RelayGrantRefused), `recipient_not_registered`
  * (Err::Network::RecipientNotRegistered), `payment_required` (PaymentRequired, with the floor),
  * `stranger_quota_exceeded` (Err::Auth::StrangerQuota), a rate limit, `wrong_audience` (Err::Auth::WrongAudience; the
  * audience hears it, as `not_registered`).
@@ -75,7 +75,7 @@ public:
 
 private:
   /** Why the relay refused a send, by its `code`; what to change before sending it again, if anything. */
-  enum class SendRetry { None, WithKey, WithoutGrant };
+  enum class SendRetry { None, WithKey };
 
   /** Signs a call for our audience at `timestamp`; `build` makes its bytes for the PeerId. */
   Roe<SignedRelayCommand> Sign(int64_t timestamp, const RelayCommandBytes& build) const;

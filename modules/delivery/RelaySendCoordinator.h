@@ -67,6 +67,11 @@ struct RelayRoutes {
  * senders; another relay gets a client of its own (made by the factory, at most kMaxForeignClients), where the relay
  * asks for our key (HttpRelayClient). Grants are per recipient, the same on every relay.
  *
+ * A relay that refuses the grant the send carried speaks against what the recipient signed: the next relay gets the send
+ * with the grant, and the recipient's card is fetched again for later. Only when no relay takes it with the grant does it
+ * go once as a stranger's, to the first that refused the grant; a price asked for it there is no answer (we are not a
+ * stranger to them): the send is held as one over the stranger quota is, and goes when a new grant comes.
+ *
  * Each send into a recipient's relay is signed for the PeerId its card names. A card entry our pins disagree with
  * (SetCardRelayCheck: our pin for that origin is another PeerId, or that PeerId is pinned to another origin) is
  * skipped, logged once per entry; a relay that answers `wrong_audience` is skipped for this send and counts like
@@ -159,7 +164,7 @@ private:
      * the recipient's list is stale.
      */
     bool not_registered_everywhere = false;
-    /** A relay asked for payment for one whose kept card asks for none. */
+    /** A relay spoke against the kept card (a price it does not have) or the grant: a newer card may say why. */
     bool against_the_card = false;
   };
   /** How one relay's try ended, for the pass. */
@@ -171,6 +176,8 @@ private:
     Skipped,
     /** It asks for payment for one whose card asks for none, or whose grant we hold (RelayRoutes::free_by_card). */
     AgainstWhatTheySigned,
+    /** It refused the recipient's grant (RelayGrantRefused). */
+    GrantRefused,
   };
 
   std::vector<AccountCardRelay> ListFor(const std::string& recipient, bool to_self);
@@ -185,6 +192,8 @@ private:
   bool Unusable(const std::string& recipient, const AccountCardRelay& relay);
   /** Sends into one relay; what came of it (`result` holds the send's answer). */
   Try TryRelay(const AccountCardRelay& relay, const RelayEnvelope& envelope, Roe<void>& result);
+  /** Once without the grant, at a relay that refused it, when no relay took the send with it. */
+  Roe<void> SendAsAStranger(const AccountCardRelay& relay, const RelayEnvelope& envelope);
   bool FreeByCard(const std::string& recipient) const;
   /**
    * Has the recipient's newest card fetched for the sends after this one (RelayRoutes::refresh_later), at most once per

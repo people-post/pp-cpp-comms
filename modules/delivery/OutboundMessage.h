@@ -194,6 +194,11 @@ bool RelayPaymentRequired(const Error& failure);
 int64_t RelayPaymentRequiredFloor(const Error& failure);
 /** The relay answered a send `stranger_quota_exceeded`: sent again later, after a backoff. */
 bool RelayStrangerQuota(const Error& failure);
+/**
+ * The relay refused the grant the send carried (`grant_expired`, `invalid_grant`). That is the relay's word: the grant is
+ * the recipient's, signed (RelayGrantCoordinator::GrantRefused).
+ */
+bool RelayGrantRefused(const Error& failure);
 /** How long a send refused for the stranger quota waits before its next try (`attempts` so far): 1 min, doubling to 16. */
 std::chrono::milliseconds StrangerQuotaRetryAfter(int attempts);
 /** A send refused for the stranger quota is tried at most this many times (about two hours of backoff). */
