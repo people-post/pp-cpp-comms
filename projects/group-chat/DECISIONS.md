@@ -536,7 +536,7 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 
 ## G027 — A group is handed on six times; then to one past owner
 
-**Status:** Accepted (Hongwei, 2026-12-25), for now: a hand-over is to travel beside the statement and not in it, and then this ends.
+**Status:** Accepted (Hongwei, 2026-12-25). Confirmed 2026-12-26: the limit stays, and is taken up again only if real groups meet it.
 
 **Context:** The owner's statement carries the hand-overs, each signed by the owner who gave the group up, so that a device that knew any earlier owner can follow to this one. A hand-over takes 7,216 bytes of a statement's 82,136 (G026) and never gives way. In the app an owner who hands the group on leaves it.
 
@@ -554,4 +554,4 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 5. **A link left out has ended,** as one its maker revoked. Its maker can make another. Up to three hand-overs all 100 links of a full group fit.
 6. **A device looks before it makes a link** and says that there is no room. That is the maker's own look and no rule of the group: another app may make the link all the same. It counts, and the owner's next statement leaves out what has no room.
 
-**Alternatives:** three, with all links kept (a fourth owner could not leave a group); a number that depends on how full the group is (then a join or a link would be refused for hand-overs nobody sees, or the devices would have to judge by bytes, which apps in use do not).
+**Alternatives:** three, with all links kept (a fourth owner could not leave a group); a number that depends on how full the group is (then a join or a link would be refused for hand-overs nobody sees, or the devices would have to judge by bytes, which apps in use do not); the older hand-overs beside the statement, kept by the members and sent to a device that asks for them (every member's app has to know how to ask, and what a group gains is a seventh different owner).
