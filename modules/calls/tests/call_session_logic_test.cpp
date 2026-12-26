@@ -644,6 +644,26 @@ TEST(CallSessionLogicTest, MatchesGroupOrigin) {
   group.kind = CallChatKind::Group;
   group.group_id = "group:1";
   EXPECT_TRUE(ChatMatchesActiveCall(group, session, {}));
+  group.group_id = "group:2";
+  EXPECT_FALSE(ChatMatchesActiveCall(group, session, {}));
+}
+
+TEST(CallSessionLogicTest, AChatHasAGroupOrAPeerByItsKind) {
+  CallChat chat{.id = "t", .kind = CallChatKind::Group, .peer = "account:bob", .group_id = "group:1"};
+  ASSERT_NE(chat.Group(), nullptr);
+  EXPECT_EQ(*chat.Group(), "group:1");
+  chat.kind = CallChatKind::Direct;
+  EXPECT_EQ(chat.Group(), nullptr) << "a chat with one person is no group's";
+  chat.kind = CallChatKind::Group;
+  chat.group_id.reset();
+  EXPECT_EQ(chat.Group(), nullptr) << "a group chat that names none";
+
+  CallSession session;
+  session.call_id = "call:1";
+  const std::vector<CallParticipant> joined = {{.identity = "account:bob", .state = CallParticipantState::Joined}};
+  EXPECT_FALSE(ChatMatchesActiveCall(chat, session, joined)) << "its peer is no one's";
+  chat.kind = CallChatKind::Direct;
+  EXPECT_TRUE(ChatMatchesActiveCall(chat, session, joined));
 }
 
 // V021 / V050: a join is stamped after every join the device holds, so "joined first" is never a tie of one millisecond

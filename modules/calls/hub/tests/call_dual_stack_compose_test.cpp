@@ -1065,6 +1065,17 @@ TEST_F(CallDualStackComposeTest, AReleasedCalleeThatDoesNotDialIsReachedOnItsAcc
   FinishAnswerLeaveExpectBothIdle(call_id);
 }
 
+TEST_F(CallDualStackComposeTest, ACallStartsFromAChatWithAPersonOrAGroupAlone) {
+  offer_.chats->Put({.id = "thread-assistant", .kind = CallChatKind::Other});
+  const auto from_other = StartCallNow(*offer_.ui, "thread-assistant", false, {answer_.local_identity});
+  ASSERT_FALSE(from_other);
+  EXPECT_EQ(from_other.error().message, "Calls require a direct or group thread");
+  const auto from_none = StartCallNow(*offer_.ui, "thread-nobody-has", false, {answer_.local_identity});
+  ASSERT_FALSE(from_none);
+  EXPECT_EQ(from_none.error().message, "Origin thread not found");
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::Idle);
+}
+
 TEST_F(CallDualStackComposeTest, OfferInviteAnswerDeclineClearsOfferer) {
   // CALLS: answer Decline → CallDecline on wire → offerer Idle (no LeaveClicked / TTL).
   CallChat thread;

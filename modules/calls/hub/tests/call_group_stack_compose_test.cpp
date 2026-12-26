@@ -2028,6 +2028,7 @@ TEST_F(CallGroupStackComposeTest, ADissolvedGroupCannotStartACall) {
   sides_[kA].chats->Put(thread);
   auto started = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   ASSERT_FALSE(started);
+  EXPECT_EQ(started.error().message, "You are no longer in this group");
   EXPECT_EQ(sides_[kA].ui->Phase(), CallPhase::Idle);
   PumpWire();
   EXPECT_FALSE(sides_[kB].ui->TopPendingInvite().value().has_value()) << "nothing rang";
