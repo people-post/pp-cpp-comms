@@ -144,6 +144,7 @@ public:
     });
     relay_->Register(id);
     keys_local_.account_id = [this]() -> Roe<std::string> { return id; };
+    keys_local_.device_peer_id = [this]() { return own_.DevicePeerId(); };
     pictures = std::make_unique<GroupAssets>(
         assets, GroupAssets::Ports{
                     .relays = []() { return std::vector<GroupAssets::Relay>{{TheRelay(), true}}; },
@@ -252,6 +253,20 @@ public:
     }
     const std::string key = identity_.Get().value().account_signing_public_key_b64;
     return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
+  }
+  /** `draft` signed by this device and held here, whatever the workflow would say of it. */
+  void Makes(GroupChange draft) {
+    draft.group_id = kGroup;
+    draft.base_epoch = Metadata().roster_epoch;
+    draft.signer = id;
+    draft.signer_device = own_.DevicePeerId().value();
+    draft.at = util::NowUnixMs();
+    const auto made = group_change::Sign(std::move(draft),
+                                         [this](const ByteVector& bytes) { return identity_.SignDeviceBytes(bytes); });
+    ASSERT_TRUE(made) << made.error().message;
+    const auto held = group_roster_sync::HoldChange(
+        roster, *made, [this](const std::string& account) { return CardOf(account); }, util::NowUnixMs(), true);
+    ASSERT_TRUE(held && *held == group_roster_sync::ChangeHeld::Proved);
   }
   void Hears(const GroupRosterStatement& statement) {
     ASSERT_TRUE(group_roster_sync::KeepAndCatchUp(roster, statement, {}, util::NowUnixMs()));

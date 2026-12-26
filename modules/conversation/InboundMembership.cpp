@@ -90,6 +90,13 @@ void InboundMembership::FinishView(const std::string& group_id, group_roster_syn
       outcome->picture_group_id = group_id;
     }
   }
+  if (!applied.lost.empty() && local_keys_.device_peer_id) {
+    if (auto device = local_keys_.device_peer_id()) {
+      if (auto line = group_change_lines::AppendLost(store_, group_id, applied.lost, local_account, *device); !line) {
+        log().warning << "lost changes line not written group_id=" << group_id << ": " << line.error().message;
+      }
+    }
+  }
   const bool we_left = !local_account.empty() &&
                        std::find(applied.gone.begin(), applied.gone.end(), local_account) != applied.gone.end();
   if (we_left) {
@@ -744,8 +751,8 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
     return !*is_member; // true => ignore
   };
 
-  if (kind == GroupMembershipControlType::GroupPictureChanged) {
-    return Error("group_picture_changed is a device's own line, never sent");
+  if (kind == GroupMembershipControlType::GroupPictureChanged || kind == GroupMembershipControlType::GroupChangesLost) {
+    return Error(GroupMembershipControlTypeToWire(*kind) + " is a device's own line, never sent");
   }
 
   if (kind == GroupMembershipControlType::GroupInviteRefused) {

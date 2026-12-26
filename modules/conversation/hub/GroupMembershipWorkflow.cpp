@@ -2378,13 +2378,17 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
       return saved.error();
     }
   }
-  if (auto kept = group_roster_sync::KeepStatement(roster_, *statement); !kept) {
+  std::vector<GroupChange> settled;
+  if (auto kept = group_roster_sync::KeepStatement(roster_, *statement, &settled); !kept) {
     return kept.error();
   }
   // What it folded is dropped here too; the rows are what it says.
-  if (auto applied = Recompute(group_id); !applied) {
+  auto applied = Recompute(group_id);
+  if (!applied) {
     return applied.error();
   }
+  group_roster_sync::NoteLost(roster_, group_id, settled, now_ms, *applied);
+  OnChangesLost(group_id, applied->lost);
   if (left_out.names_for_room > 0 && !statement->folded.empty()) {
     ScheduleFold(group_id); // for the rest; one that had no room for any name would be followed by the same for ever
   }
@@ -2590,6 +2594,17 @@ void GroupMembershipWorkflow::OnChangesApplied(const std::string& group_id, cons
   }
   if ((*metadata)->owner_identity == *local) {
     ScheduleFold(group_id);
+  }
+}
+
+void GroupMembershipWorkflow::OnChangesLost(const std::string& group_id, const std::vector<GroupChange>& lost) {
+  auto local = LocalAccountIdentity();
+  auto device = OwnDevice();
+  if (lost.empty() || !local || !device) {
+    return;
+  }
+  if (auto line = group_change_lines::AppendLost(store_, group_id, lost, *local, *device); !line) {
+    log().warning << "lost changes line not written group=" << group_id << ": " << line.error().message;
   }
 }
 

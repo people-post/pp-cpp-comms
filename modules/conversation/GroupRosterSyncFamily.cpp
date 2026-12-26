@@ -75,6 +75,9 @@ Roe<void> ApplyReply(IGroupRosterStore& roster, const std::string& local_account
     if (view.picture_change && hooks.on_picture) {
       hooks.on_picture(reply->group_id, std::move(*view.picture_change));
     }
+    if (!view.lost.empty() && hooks.on_lost) {
+      hooks.on_lost(reply->group_id, std::move(view.lost));
+    }
     if (reply->more && !reply->changes.empty() && hooks.ask_more) {
       hooks.ask_more(reply->group_id, replier, group_change::Id(reply->changes.back()));
     }

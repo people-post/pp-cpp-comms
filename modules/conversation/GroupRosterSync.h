@@ -47,6 +47,11 @@ struct GroupViewApplied {
   std::optional<std::string> new_title;
   /** A change that sets or takes away the picture counts now and had no line yet (now marked as having one). */
   std::optional<GroupChange> picture_change;
+  /**
+   * Changes this device held that the statement just taken in settles, and that the group does not show (ChangesLost),
+   * whoever made them: each once, since only the statement that is the first to settle it brings it here.
+   */
+  std::vector<GroupChange> lost;
 };
 
 /**
@@ -423,9 +428,15 @@ group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const 
 
 /**
  * Keep `statement` as the group's latest when it is valid for the owner we know and wins over the one
- * held (Pick: a former owner cannot outbid its successor, then the highest epoch). True when kept.
+ * held (Pick: a former owner cannot outbid its successor, then the highest epoch). True when kept; `settled` gets the
+ * changes held that it settles and the one before it did not (a change that comes back later is not among them).
  */
-Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement);
+Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement,
+                        std::vector<GroupChange>* settled = nullptr);
+
+/** Of `settled` (KeepStatement's), those lost on the roster as `applied` (ApplyView's, after it) left it: its `lost`. */
+void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const std::vector<GroupChange>& settled,
+              int64_t now_ms, GroupViewApplied& applied);
 
 /**
  * A statement from the owner (`group_roster_statement`, or one a roster event carries): kept when it wins, then the

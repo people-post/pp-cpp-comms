@@ -568,6 +568,83 @@ Roe<GroupMembershipCodec::GroupPictureChangedPayload> GroupMembershipCodec::Deco
                                     .taken_away = json->getIf<bool>("taken_away").value_or(false)};
 }
 
+namespace {
+
+using LostKind = GroupMembershipCodec::LostChange::Kind;
+
+constexpr std::pair<LostKind, const char*> kLostKinds[] = {{LostKind::Add, "add"},
+                                                           {LostKind::Remove, "remove"},
+                                                           {LostKind::Rename, "rename"},
+                                                           {LostKind::LinkAdd, "link_add"},
+                                                           {LostKind::LinkRevoke, "link_revoke"}};
+
+} // namespace
+
+std::string GroupMembershipCodec::EncodeGroupChangesLost(const GroupChangesLostPayload& payload) {
+  std::vector<Value> lost;
+  lost.reserve(payload.lost.size());
+  for (const LostChange& change : payload.lost) {
+    Object entry;
+    for (const auto& [kind, name] : kLostKinds) {
+      if (kind == change.kind) {
+        entry.set("kind", name);
+      }
+    }
+    if (!change.member.empty()) {
+      entry.set("member", change.member);
+    }
+    if (change.by_link) {
+      entry.set("by_link", true);
+    }
+    if (!change.title.empty()) {
+      entry.set("title", change.title);
+    }
+    if (!change.link_id.empty()) {
+      entry.set("link_id", change.link_id);
+    }
+    lost.push_back(ObjectValue(std::move(entry)));
+  }
+  Object json;
+  json.set("group_id", payload.group_id);
+  json.set("lost", ArrayValue(std::move(lost)));
+  return DumpJson(json);
+}
+
+Roe<GroupMembershipCodec::GroupChangesLostPayload> GroupMembershipCodec::DecodeGroupChangesLostFromMessage(
+    const ThreadMessage& message) {
+  if (ControlTypeFromMessage(message) != GroupMembershipControlType::GroupChangesLost) {
+    return Error("Not a group_changes_lost line");
+  }
+  const auto payload = TryParseObject(message.payload_json);
+  const auto detail = payload ? payload->getString("detail") : std::nullopt;
+  const auto json = detail ? TryParseObject(*detail) : std::nullopt;
+  if (!json) {
+    return Error("Invalid group_changes_lost detail");
+  }
+  GroupChangesLostPayload read{.group_id = json->getString("group_id").value_or(""), .lost = {}};
+  if (const Array* entries = json->getArray("lost")) {
+    for (const Value& value : entries->elements) {
+      const Object* entry = asObject(value);
+      if (!entry) {
+        continue;
+      }
+      LostChange change;
+      const std::string kind_name = entry->getString("kind").value_or("");
+      for (const auto& [kind, name] : kLostKinds) {
+        if (kind_name == name) {
+          change.kind = kind;
+        }
+      }
+      change.member = entry->getString("member").value_or("");
+      change.by_link = entry->getIf<bool>("by_link").value_or(false);
+      change.title = entry->getString("title").value_or("");
+      change.link_id = entry->getString("link_id").value_or("");
+      read.lost.push_back(std::move(change));
+    }
+  }
+  return read;
+}
+
 Roe<std::string> GroupMembershipCodec::EncodeGroupForked(const GroupForkPayload& payload) {
   Object json;
   json.set("source_group_id", payload.source_group_id);

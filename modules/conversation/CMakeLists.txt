@@ -32,6 +32,7 @@ if(NOT PP_HEADLESS)
       GroupLinkJoinFamily.cpp
       GroupMembershipApply.cpp
       GroupChangePlaces.cpp
+      GroupChangesLost.cpp
       GroupMembershipCodec.cpp
       GroupMissedMemory.cpp
       GroupPermissions.cpp

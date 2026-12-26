@@ -147,6 +147,31 @@ public:
   };
   static std::string EncodeGroupPictureChanged(const GroupPictureChangedPayload& payload);
   static Roe<GroupPictureChangedPayload> DecodeGroupPictureChangedFromMessage(const ThreadMessage& message);
+  /** One change of a device's own `group_changes_lost` line. */
+  struct LostChange {
+    /** `Other`: of a kind this build does not know. */
+    enum class Kind { Other, Add, Remove, Rename, LinkAdd, LinkRevoke };
+    Kind kind = Kind::Other;
+    /** The account an add or a removal is about. */
+    std::string member;
+    /** An add of someone who came by a link of ours: nobody added them by hand. */
+    bool by_link = false;
+    /** A rename's title. */
+    std::string title;
+    /** The link that was made or taken back. */
+    std::string link_id;
+    bool operator==(const LostChange&) const = default;
+  };
+  /**
+   * The detail of a device's own `group_changes_lost` line: changes made on this device that the owner's roster settled
+   * and that the group does not show (ChangesLost), oldest first. Each is told once.
+   */
+  struct GroupChangesLostPayload {
+    std::string group_id;
+    std::vector<LostChange> lost;
+  };
+  static std::string EncodeGroupChangesLost(const GroupChangesLostPayload& payload);
+  static Roe<GroupChangesLostPayload> DecodeGroupChangesLostFromMessage(const ThreadMessage& message);
   static Roe<std::string> EncodeGroupForked(const GroupForkPayload& payload);
   /**
    * The group's own "dissolved" line: `{ group_id, owner }`, no signature. The wire form is the owner-signed roster
