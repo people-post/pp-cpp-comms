@@ -264,8 +264,10 @@ TEST(CallControlBytesTest, AMessagesPayloadIsTheTypeAndTheDetailAsAString) {
     expected.set("detail", row.bytes);
     EXPECT_EQ(Payload(row), DumpJson(expected));
   }
-  EXPECT_EQ(Payload({Type::CallLeave, "", R"({"call_id":"call:1"})", {}}),
-            R"({"control_type":"call_leave","detail":"{\"call_id\":\"call:1\"}"})");
+  // Outside the macro: MSVC reads the escapes of a raw string in a macro's argument.
+  const Row leave{Type::CallLeave, "", R"({"call_id":"call:1"})", {}};
+  const std::string payload = R"({"control_type":"call_leave","detail":"{\"call_id\":\"call:1\"}"})";
+  EXPECT_EQ(Payload(leave), payload);
 }
 
 TEST(CallControlBytesTest, OnlyASystemMessageOfAKnownTypeIsACalls) {
