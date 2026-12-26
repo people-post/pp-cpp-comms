@@ -1078,6 +1078,50 @@ TEST_F(CallGroupStackComposeTest, AHopRefusalCountsFromTheCallsOwner) {
   EXPECT_EQ(sides_[kC].ui->Phase(), CallPhase::Idle) << "B is the owner now";
 }
 
+// Four in a call, one leaves, and the two others beside the one who makes the new key do not get it: each of them
+// hears the other, and not the one who made it. Their lines say so, the call goes on, and the key ends it.
+TEST_F(CallGroupStackComposeTest, TwoWhoMissedTheKeyReadReconnectingUntilItComes) {
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  InviteAndAcceptD(call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return sides_[kD].ui->Phase() == CallPhase::InCall;
+  });
+  std::vector<size_t> remaining = {kB, kC, kD}; // the lowest identity makes the key
+  std::sort(remaining.begin(), remaining.end(),
+            [this](const size_t a, const size_t b) { return sides_[a].local_identity < sides_[b].local_identity; });
+  const std::vector<size_t> without = {remaining[1], remaining[2]};
+  hold_ = [&](const size_t to, const Envelope& env) {
+    return (to == without[0] || to == without[1]) &&
+           CallControlCodec::ControlTypeFromMessage(env.msg) == CallControlType::CallMediaKey;
+  };
+  sides_[kA].ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  const auto both_read = [&](const CallRecovery recovery) {
+    return sides_[without[0]].ui->Recovery() == recovery && sides_[without[1]].ui->Recovery() == recovery;
+  };
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return both_read(CallRecovery::BehindKey);
+      },
+      25'000);
+  EXPECT_TRUE(both_read(CallRecovery::BehindKey)) << Describe(call_id);
+  EXPECT_NE(sides_[remaining[0]].ui->Recovery(), CallRecovery::BehindKey) << "it hears neither, and is cut off";
+  for (const size_t side : without) {
+    EXPECT_EQ(sides_[side].ui->Phase(), CallPhase::InCall) << "the call goes on";
+  }
+
+  hold_ = nullptr; // the key goes again with the roster
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return both_read(CallRecovery::None);
+      },
+      45'000);
+  EXPECT_TRUE(both_read(CallRecovery::None)) << Describe(call_id);
+}
+
 // C has not heard that the owner left, so the next owner's refusal does not count for it. B has put it out all the same,
 // and moved the key on: C does not stay in a call of its own. It hears nobody and asks back in; with the hop out of its
 // reach, its attach wait then ends its part.

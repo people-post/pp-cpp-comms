@@ -55,6 +55,13 @@ struct CutOff {
   /** Heard again with this device's side carrying the session (else its own recovery owns what the user reads). */
   bool carrying = false;
 };
+/**
+ * As many of the others send what no key held here opens as send what one does (`on`), or no longer (`!on`): this device
+ * may be behind the session's key (ParticipantLivenessWatch::Behind). For what the screen says alone.
+ */
+struct Behind {
+  bool on = false;
+};
 /** Cut off long enough that the others took this device as gone: the product asks to be let back in. */
 struct TakenAsGone {};
 /** Live gave up on the session for this device (`code`): the product leaves it, in its own words. */
@@ -100,9 +107,9 @@ struct Work {
 };
 } // namespace live_event
 
-using LiveEvent =
-    std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone, live_event::GaveUp,
-                 live_event::DataMessage, live_event::DataLost, live_event::DataWake, live_event::Signal,
-                 live_event::JoinAsked, live_event::JoinRefused, live_event::Work, live_event::Heard>;
+using LiveEvent = std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::Behind,
+                               live_event::TakenAsGone, live_event::GaveUp, live_event::DataMessage,
+                               live_event::DataLost, live_event::DataWake, live_event::Signal, live_event::JoinAsked,
+                               live_event::JoinRefused, live_event::Work, live_event::Heard>;
 
 } // namespace pp::live

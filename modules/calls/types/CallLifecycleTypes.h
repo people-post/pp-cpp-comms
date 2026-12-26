@@ -34,8 +34,14 @@ enum class CallRecovery {
   Reattaching,
   /** A guest's lost hop transport: attempts made, none in flight, nothing flows. */
   HopLost,
+  /**
+   * The hop carries the call, but as many of the others send what no key held here opens as send what one does: this
+   * device may be behind the call's key ("Reconnecting…"). The line alone: sending, hearing and every other decision go
+   * on as without it.
+   */
+  BehindKey,
 };
-/** A recovery is in progress (Migrating / WaitingForHop / Reattaching): not HopLost or None. */
+/** A recovery is in progress (Migrating / WaitingForHop / Reattaching): not HopLost, BehindKey or None. */
 inline bool RecoveryInFlight(const CallRecovery r) {
   return r == CallRecovery::Migrating || r == CallRecovery::WaitingForHop || r == CallRecovery::Reattaching;
 }

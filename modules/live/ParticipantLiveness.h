@@ -167,6 +167,12 @@ struct ParticipantLivenessStep {
    */
   bool cut_off = false;
   bool cut_off_changed = false;
+  /**
+   * For the quiet window and the shut-out window, as many of the others sent what no key we hold opens as sent what one
+   * does: we may be behind the session's key. For the screen alone ("Reconnecting…"); nothing else goes by it.
+   */
+  bool behind = false;
+  bool behind_changed = false;
   /** Cut off long enough that the others have taken us as gone (or shown it: the key moved on): ask to rejoin. */
   bool rejoin = false;
   /** Shut out and the asks to rejoin went unanswered: leave ("You were disconnected"; the group's Join is there). */
@@ -190,6 +196,8 @@ public:
   /** Our part of the call is over (media stopped): the session's side starts over (each clock is the caller's). */
   void Reset();
   const LiveLivenessWindows& Windows() const { return windows_; }
+  /** The last step's `behind`. */
+  bool Behind() const { return behind_; }
 
 private:
   /** Clocks paused (our side not live, or asleep): nobody is quiet, everything counts from `now_ms` on. */
@@ -210,8 +218,8 @@ private:
   /**
    * As many of the others send what no key we hold opens as send what one does, for the shut-out window: we may be left
    * out together with those we hear (MC008), so we ask back in. Only that: a frame that does not open is nobody's word
-   * (anyone at the relay may send one in another's name), so nobody is dimmed for it, and we never leave for it. Two
-   * asks at most, a while apart, then none for a longer while.
+   * (anyone at the relay may send one in another's name), so nobody is dimmed for it, and we never leave for it. The
+   * call's line says it meanwhile (`behind`). Two asks at most, a while apart, then none for a longer while.
    */
   void StepOutvoted(const ParticipantLivenessSample& sample, ParticipantLivenessStep& step);
   /** Two or more others (heard, not taken as gone) whose last frames came within kParticipantsQuietTogetherMs. */
@@ -233,6 +241,7 @@ private:
   int64_t outvoted_since_ms_ = 0;
   int64_t outvoted_asked_ms_ = 0;
   int outvoted_asks_ = 0;
+  bool behind_ = false;
   /** When we last asked to rejoin (0: not asked since frames last opened), and how often. */
   int64_t rejoin_asked_ms_ = 0;
   int rejoin_asks_ = 0;

@@ -390,7 +390,7 @@ CallMedia::View CallMedia::PathsView() const {
   if (hop_) {
     view.hop_attached = hop_->IsSfuAttached();
     view.hop_in_flight = hop_->IsAwaitingSfuRecovery();
-    view.recovery = hop_->Recovery();
+    view.recovery = hop_->ShownRecovery();
     if (view.hop_attached) {
       view.hop_health = hop_->HopHealth();
     }

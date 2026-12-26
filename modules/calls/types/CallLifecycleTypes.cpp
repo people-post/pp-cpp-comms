@@ -35,6 +35,8 @@ const char* CallRecoveryName(const CallRecovery recovery) {
       return "Reattaching";
     case CallRecovery::HopLost:
       return "HopLost";
+    case CallRecovery::BehindKey:
+      return "BehindKey";
   }
   return "?";
 }
