@@ -68,9 +68,10 @@ struct RelayRoutes {
  * asks for our key (HttpRelayClient). Grants are per recipient, the same on every relay.
  *
  * A relay that refuses the grant the send carried speaks against what the recipient signed: the next relay gets the send
- * with the grant, and the recipient's card is fetched again for later. Only when no relay takes it with the grant does it
- * go once as a stranger's, to the first that refused the grant; a price asked for it there is no answer (we are not a
- * stranger to them): the send is held as one over the stranger quota is, and goes when a new grant comes.
+ * with the grant, and the recipient's card is fetched again for later. A pass that ends with none of its relays having
+ * taken the send with the grant (the last asked, or one that answered otherwise) goes once as a stranger's to the first
+ * that refused the grant. A price asked for it there is no answer (we are not a stranger to them): the send is held as one
+ * over the stranger quota is, and goes when a new grant comes. The list's pass and the Amp relays' each decide alone.
  *
  * Each send into a recipient's relay is signed for the PeerId its card names. A card entry our pins disagree with
  * (SetCardRelayCheck: our pin for that origin is another PeerId, or that PeerId is pinned to another origin) is
@@ -192,7 +193,7 @@ private:
   bool Unusable(const std::string& recipient, const AccountCardRelay& relay);
   /** Sends into one relay; what came of it (`result` holds the send's answer). */
   Try TryRelay(const AccountCardRelay& relay, const RelayEnvelope& envelope, Roe<void>& result);
-  /** Once without the grant, at a relay that refused it, when no relay took the send with it. */
+  /** Once without the grant, at a relay that refused it, when no relay of this pass took the send with it. */
   Roe<void> SendAsAStranger(const AccountCardRelay& relay, const RelayEnvelope& envelope);
   bool FreeByCard(const std::string& recipient) const;
   /**
