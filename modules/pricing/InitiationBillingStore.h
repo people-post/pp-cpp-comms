@@ -19,9 +19,8 @@ namespace pp::pricing {
  * (or a peer id where no account is known). Schema 2, also its floor: an older, unversioned or newer file is refused
  * (release 1 starts clean).
  *
- * A peer's floor is read from its newest kept account card when one is known (CardFloors), the relay's
- * `payment_required` over a card it came after, and the directory's / `charge_required`'s only without a card
- * (PeerInitiationFloor): Get gives that one.
+ * A peer's floor is read from its newest kept account card when one is known (CardFloors), and only without one from a
+ * relay's `payment_required`, then the directory's or `charge_required` (PeerInitiationFloor): Get gives that one.
  */
 class InitiationBillingStore : public Module, public IInitiationBillingBook {
 public:
@@ -48,10 +47,11 @@ public:
   /** Directory / lookup refresh, `charge_required` — does not open the relationship. Used while no card is known. */
   Roe<void> SetFloor(const std::string& peer_identity, int64_t floor_minor);
   /**
-   * The relay refused our send to the peer with `floor_minor` (`payment_required`): the relay's word, until a newer card
-   * of the peer is kept. True when the kept card says another price or none is known: the card is worth refreshing.
+   * A relay refused our send to the peer with `floor_minor` (`payment_required`), and the peer's card has been fetched
+   * again since. The pair closes when the peer charges: by its card, whatever the relay said, or, with no card known, by the
+   * relay's word, kept until one is. A card that asks for nothing leaves the pair as it is.
    */
-  Roe<bool> SetRelayFloor(const std::string& peer_identity, int64_t floor_minor);
+  Roe<void> RelayAsksPayment(const std::string& peer_identity, int64_t floor_minor);
 
   Roe<void> MarkOffered(const std::string& peer_identity, int64_t offer_minor, int64_t floor_minor) override;
   Roe<void> MarkOpen(const std::string& peer_identity) override;

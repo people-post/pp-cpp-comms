@@ -5,6 +5,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include "common/Utilities.h"
+
 #include <gtest/gtest.h>
 #include <iterator>
 #include <map>
@@ -77,8 +79,7 @@ TEST(InitiationBillingCodecTest, AcceptDecisionWire) {
 }
 
 TEST(InitiationBillingStoreTest, MarkClosedRelocks) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_closed_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_closed_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   InitiationBillingStore store(dir.string());
@@ -91,8 +92,7 @@ TEST(InitiationBillingStoreTest, MarkClosedRelocks) {
 }
 
 TEST(InitiationBillingStoreTest, PersistsState) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   {
@@ -117,8 +117,7 @@ TEST(InitiationBillingStoreTest, PersistsState) {
 // initiation_billing.json's floor is release 1's schema, 2: a version 1 file, an unversioned one and the flat form
 // before `peers` are refused, not read.
 TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_v1_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_v1_" + util::GenerateUuid());
   for (const char* text : {R"({"schema_version":1,"peers":{"account:ann":{"state":"open","floor_minor":4}}})",
                            R"({"peers":{"account:ann":{"state":"open","floor_minor":4}}})",
                            R"({"account:ann":{"state":"open","floor_minor":4}})"}) {
@@ -138,8 +137,7 @@ TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
 // A file the store could not read — a newer app's here — is never written over: this run's rows live in memory, every
 // save is refused, and the file stays as it was.
 TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_newer_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_newer_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   const std::string newer = R"({"schema_version":3,"peers":{"account:ann":{"state":"open"}},"later":true})";
@@ -160,15 +158,12 @@ TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
   std::filesystem::remove_all(dir);
 }
 
-// A stranger's price is its card's: the newest kept card says it; the relay's payment_required speaks over a card it
-// came after; the directory's entry and charge_required count only while no card is known.
+// A stranger's price is its card's: the newest kept card says it. A relay's payment_required, then the directory's entry
+// and charge_required, count only while no card is known.
 class PeerFloorTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    dir_ = std::filesystem::temp_directory_path() /
-           ("pp_initiation_card_floor_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "_" +
-            ::testing::UnitTest::GetInstance()->current_test_info()->name());
-    std::filesystem::remove_all(dir_);
+    dir_ = std::filesystem::temp_directory_path() / ("pp_initiation_card_floor_" + util::GenerateUuid());
     std::filesystem::create_directories(dir_);
     store_ = std::make_unique<InitiationBillingStore>(dir_.string());
     ASSERT_TRUE(store_->Load());
@@ -198,33 +193,38 @@ TEST_F(PeerFloorTest, TheCardsFloorOverTheDirectorysAndChargeRequireds) {
   EXPECT_EQ(store_->Get("account:bob").floor_minor, 0) << "the newest card: free again";
 }
 
-TEST_F(PeerFloorTest, TheRelaysPriceSpeaksUntilANewerCardIsKept) {
+// A relay's price is its own word: against a card that asks for none it changes nothing, the pair stays open.
+TEST_F(PeerFloorTest, TheCardsPriceStandsWhateverARelaySays) {
   cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100};
-  auto refresh = store_->SetRelayFloor("account:bob", 9);
-  ASSERT_TRUE(refresh);
-  EXPECT_TRUE(*refresh) << "the relay says another price than our card: refresh the card";
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "the relay reads the card the peer registered";
+  ASSERT_TRUE(store_->MarkOpen("account:bob"));
+  ASSERT_TRUE(store_->RelayAsksPayment("account:bob", 9));
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 0);
+  EXPECT_TRUE(store_->IsOpen("account:bob"));
 
-  cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100}; // the refresh found no newer card
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9);
-  cards_["account:bob"] = {.floor_minor = 9, .issued_at = 150};
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "the newer card agrees";
-  cards_["account:bob"] = {.floor_minor = 4, .issued_at = 300};
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 4) << "a card newer than the relay's answer speaks over it";
+  cards_["account:bob"] = {.floor_minor = 4, .issued_at = 300}; // the card fetched again: they do charge
+  ASSERT_TRUE(store_->RelayAsksPayment("account:bob", 9));
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 4) << "their price, not the relay's";
+  EXPECT_FALSE(store_->IsOpen("account:bob"));
+}
 
-  refresh = store_->SetRelayFloor("account:bob", 4);
-  ASSERT_TRUE(refresh);
-  EXPECT_FALSE(*refresh) << "the relay agrees with our card: nothing to refresh";
+// What an app before this kept: a relay's price over a card.
+TEST_F(PeerFloorTest, ARelaysPriceKeptOverACardGivesWayToTheCard) {
+  std::ofstream(dir_ / "initiation_billing.json")
+      << R"({"schema_version":2,"peers":{"account:bob":{"state":"closed","floor_minor":0,"offer_minor":0,)"
+      << R"("currency":"pp_credit","relay_floor_minor":9,"relay_floor_card_issued_at":100}}})";
+  ASSERT_TRUE(store_->Load());
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "no card known";
+  cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100};
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 0);
 }
 
 TEST_F(PeerFloorTest, WithNoCardTheRelaysPriceOverTheDirectorysAndItIsKept) {
   ASSERT_TRUE(store_->SetFloor("account:carol", 0));
-  auto refresh = store_->SetRelayFloor("account:carol", 5);
-  ASSERT_TRUE(refresh);
-  EXPECT_TRUE(*refresh) << "no card known: worth fetching";
+  ASSERT_TRUE(store_->RelayAsksPayment("account:carol", 5));
   EXPECT_EQ(store_->Get("account:carol").floor_minor, 5);
+  EXPECT_FALSE(store_->IsOpen("account:carol"));
   ASSERT_TRUE(store_->SetFloor("account:carol", 0)); // the directory's entry again
-  EXPECT_EQ(store_->Get("account:carol").floor_minor, 5) << "the relay's answer is the authority";
+  EXPECT_EQ(store_->Get("account:carol").floor_minor, 5) << "it answered later";
 
   InitiationBillingStore reopened(dir_.string());
   ASSERT_TRUE(reopened.Load());
@@ -234,7 +234,7 @@ TEST_F(PeerFloorTest, WithNoCardTheRelaysPriceOverTheDirectorysAndItIsKept) {
     const auto found = cards_.find(peer);
     return found == cards_.end() ? std::nullopt : std::optional<InitiationCardFloor>(found->second);
   });
-  EXPECT_EQ(reopened.Get("account:carol").floor_minor, 2) << "any card kept after the relay's answer is newer";
+  EXPECT_EQ(reopened.Get("account:carol").floor_minor, 2) << "a card, once known";
 }
 
 } // namespace

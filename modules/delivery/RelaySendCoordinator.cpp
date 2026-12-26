@@ -231,6 +231,19 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   if (IsNetworkCode(failure, Err::Network::RecipientNotRegistered)) {
     return Try::Stale;
   }
+  if (IsNetworkCode(failure, Err::Network::PaymentRequired)) {
+    const std::string recipient = envelope.recipient_account_id.value_or("");
+    std::function<bool(const std::string&)> grant_held;
+    {
+      std::lock_guard lock(mutex_);
+      grant_held = routes_.grant_held;
+    }
+    if (FreeByCard(recipient) || (grant_held && grant_held(recipient))) {
+      log().warning << "relay send: " << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin))
+                    << " asks for payment, against what the recipient signed; the next relay of the list";
+      return Try::AgainstWhatTheySigned; // not unhealthy: it may know a newer card than ours
+    }
+  }
   return Try::Answer; // the relay's answer for this recipient (a price, a quota, a refusal)
 }
 
@@ -247,6 +260,7 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
   size_t tried = 0;
   size_t stale = 0;
   bool failed_itself = false;
+  bool against_the_card = false;
   CopyAcceptedFn on_accepted;
   {
     std::lock_guard lock(mutex_);
@@ -271,7 +285,7 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
       on_accepted(envelope, RelayOriginKey(relay->origin));
     }
     if (!every && (outcome == Try::Sent || outcome == Try::Answer)) {
-      return Pass{.result = std::move(sent)};
+      return Pass{.result = std::move(sent), .against_the_card = against_the_card};
     }
     if (outcome == Try::Sent) {
       if (!accepted) {
@@ -294,18 +308,57 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
       continue;
     }
     ++tried;
-    if (outcome == Try::FailedItself) {
+    if (outcome == Try::AgainstWhatTheySigned) {
+      against_the_card = against_the_card || FreeByCard(recipient);
+      if (!failed_itself) {
+        pass.result = std::move(sent); // the answer when no other takes it
+      }
+    } else if (outcome == Try::FailedItself) {
       failed_itself = true;
       pass.result = std::move(sent);
     } else if (++stale == tried) {
       pass.result = std::move(sent); // a relay that failed itself is the better answer: it may carry it later
     }
   }
+  pass.against_the_card = against_the_card;
   if (accepted) {
-    return Pass{.result = Roe<void>{}};
+    pass.result = Roe<void>{};
+    return pass;
   }
   pass.not_registered_everywhere = tried > 0 && tried == stale;
   return pass;
+}
+
+bool RelaySendCoordinator::FreeByCard(const std::string& recipient) const {
+  std::function<bool(const std::string&)> free_by_card;
+  {
+    std::lock_guard lock(mutex_);
+    free_by_card = routes_.free_by_card;
+  }
+  return free_by_card && free_by_card(recipient);
+}
+
+void RelaySendCoordinator::FetchCardForLater(const std::string& recipient) {
+  std::function<void(const std::string&)> refresh_later;
+  {
+    std::lock_guard lock(mutex_);
+    const auto fetched = refreshed_at_.find(recipient);
+    if (!routes_.refresh_later || refreshing_.contains(recipient) ||
+        (fetched != refreshed_at_.end() && Now() - fetched->second < kRefreshAgainAfterMs)) {
+      return; // on its way, or fetched a moment ago
+    }
+    NoteRefresh(recipient);
+    refresh_later = routes_.refresh_later;
+  }
+  refresh_later(recipient);
+}
+
+void RelaySendCoordinator::NoteRefresh(const std::string& recipient) {
+  const int64_t now_ms = Now();
+  if (refreshed_at_.size() >= 256) {
+    std::erase_if(refreshed_at_, [now_ms](const auto& entry) { return now_ms - entry.second >= kRefreshAgainAfterMs; });
+  }
+  refreshed_at_[recipient] = now_ms;
 }
 
 std::vector<AccountCardRelay> RelaySendCoordinator::NewestListOf(const std::string& recipient) {
@@ -323,12 +376,7 @@ std::vector<AccountCardRelay> RelaySendCoordinator::NewestListOf(const std::stri
       refresh = nullptr; // fetched a moment ago: the card we keep is that fetch's
     }
     if (refresh) {
-      const int64_t now_ms = Now();
-      if (refreshed_at_.size() >= 256) {
-        std::erase_if(refreshed_at_,
-                      [now_ms](const auto& entry) { return now_ms - entry.second >= kRefreshAgainAfterMs; });
-      }
-      refreshed_at_[recipient] = now_ms;
+      NoteRefresh(recipient);
       refreshing_.insert(recipient);
     }
   }
@@ -361,6 +409,9 @@ Roe<void> RelaySendCoordinator::Send(const RelayEnvelope& envelope) {
   Pass first = SendAlong(tried, envelope, every);
   if (copies) {
     SendAmpCopies(recipient, mode, envelope);
+  }
+  if (first.against_the_card && !to_self) {
+    FetchCardForLater(recipient); // whichever way it ended: they may charge now, and another relay not know it yet
   }
   if (!first.not_registered_everywhere || to_self || recipient.empty()) {
     return std::move(first.result);

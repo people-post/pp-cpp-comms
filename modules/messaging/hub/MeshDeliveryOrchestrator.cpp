@@ -284,24 +284,31 @@ void MeshDeliveryOrchestrator::NotePaymentRequired(const std::string& recipient,
   if (!initiation_billing_ || recipient.empty()) {
     return;
   }
-  // The relay refused a stranger's send to a recipient that charges: its price, as a charge_required would say it —
-  // the chat shows it, and the outbound gate holds sends while no payment can be made.
-  // The relay's answer is the authority (it reads the card the recipient registered): when our kept card says another
-  // price, or we keep none, the card is fetched again — its devices, then the directories (RecipientRelays).
+  // What the person charges is on the card they signed; the refusal is the relay's word. So the card is fetched again, its
+  // devices first, then the directories, and what it says holds the next sends or lets them go. With no card to be had, the
+  // relay's word does.
   log().info << "relay refused a stranger's send: " << pp::logging::LogId(recipient) << " charges floor=" << floor;
-  auto stale_card = initiation_billing_->SetRelayFloor(recipient, floor);
-  (void)initiation_billing_->MarkClosed(recipient);
-  if (stale_card && *stale_card) {
-    AppRuntime::PostWorkerNormal([this, recipient]() {
-      (void)delivery_.Recipients().Refresh(recipient);
-      if (on_messages_changed_) {
-        AppRuntime::PostUI([this]() { on_messages_changed_(); });
-      }
-    });
-  }
-  if (on_messages_changed_) {
-    AppRuntime::PostUI([this]() { on_messages_changed_(); });
-  }
+  AppRuntime::PostWorkerNormal(copies_lifetime_.Bind([this, recipient, floor]() {
+    delivery_.Recipients().RefreshIfDue(recipient);
+    if (!initiation_billing_ || delivery_.RelayGrants().GrantFor(recipient)) {
+      return; // whose grant we hold does not charge us, whatever their relays say
+    }
+    if (auto noted = initiation_billing_->RelayAsksPayment(recipient, floor); !noted) {
+      log().warning << "a relay's price not noted: " << noted.error().message;
+    }
+    if (on_messages_changed_) {
+      AppRuntime::PostUI(copies_lifetime_.Bind([this]() { on_messages_changed_(); }));
+    }
+  }));
+}
+
+RelayRoutes MeshDeliveryOrchestrator::RecipientRelayRoutes() {
+  RelayRoutes routes = delivery_.RecipientRelayRoutes();
+  routes.refresh_later = [this](const std::string& recipient) {
+    AppRuntime::PostWorkerNormal(
+        copies_lifetime_.Bind([this, recipient]() { delivery_.Recipients().RefreshIfDue(recipient); }));
+  };
+  return routes;
 }
 
 std::optional<Object> MeshDeliveryOrchestrator::OwnCardJson() {
