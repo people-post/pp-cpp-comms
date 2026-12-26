@@ -874,10 +874,17 @@ TEST_F(RelayRecordsTest, ALateCopyThatCannotGoNowGoesAfterTheNextMessageThatDoes
 
   relay_->refuses = nullptr;
   (void)relay_->Take();
-  ASSERT_TRUE(mesh_->SendGroupMessage(chat, "next"));
+  const auto next = mesh_->SendGroupMessage(chat, "next");
+  ASSERT_TRUE(next);
   Settle(3);
   EXPECT_TRUE(missed_.ListFor(far.account.account_id)->empty());
-  EXPECT_EQ(relay_->Take().back().message_id, missed->id);
+  std::vector<std::string> to_far; // the other member's copy of the next one goes beside them, in no order with these
+  for (const RelayEnvelope& record : relay_->Take()) {
+    if (record.recipient_account_id == far.account.account_id) {
+      to_far.push_back(record.message_id);
+    }
+  }
+  EXPECT_EQ(to_far, (std::vector<std::string>{next->id, missed->id}));
 }
 
 // A device that starts again: the rows of its last run.
