@@ -314,7 +314,12 @@ private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }
   bool Initialized() const { return ports_.initialized && ports_.initialized(); }
   bool MessagingReady() const { return ports_.messaging_ready && ports_.messaging_ready(); }
-  /** The identity, which the owner's callers assume open (as the hub's Identity() did). */
+  /**
+   * The identity, which the owner's callers assume open (as the hub's Identity() did). It is there whenever a caller
+   * finds the profile open or our own card: the owner opens it before both and lets go of it after our card, in one
+   * step of its thread with saying it is closed, and a failed opening says neither. A worker's call has ended by then
+   * (a teardown waits for running worker tasks first).
+   */
   IdentityStore& Identity() const { return *ports_.identity(); }
   ContactsStore& Contacts() const { return *ports_.contacts(); }
   ProfileSecretsEngine* Secrets() const { return ports_.secrets ? ports_.secrets() : nullptr; }

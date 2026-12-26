@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -261,6 +262,48 @@ TEST_F(PartsRulesTest, AResetBeforeMessagingIsUpRevokesNothing) {
   ASSERT_FALSE(left);
   EXPECT_EQ(left.error().message, "Messaging is not ready");
   EXPECT_EQ(asked_.Take(), Lines{});
+}
+
+TEST_F(PartsRulesTest, AClosedProfileAndOneThatFailedToOpenGiveNoIdentityToReadAndNothingIsRevoked) {
+  const PhoneWithAToken phone;
+  const auto ask = [this]() {
+    (void)runtimes_.own_account.LeaveRelaysOnReset();
+    EXPECT_FALSE(runtimes_.own_account.HasRecoveryPhrase());
+    auto phrase = runtimes_.own_account.RecoveryPhrase(SecretText(kPin));
+    ASSERT_FALSE(phrase);
+    EXPECT_EQ(phrase.error().message, "Messaging is not ready");
+    EXPECT_FALSE(runtimes_.own_account.ExportAccountCopy());
+    EXPECT_EQ(asked_.Take(), Lines{});
+  };
+  /** Asks at each step of the way down, and refuses the profile when told to. */
+  class Asking : public HubLifecycleListener {
+  public:
+    explicit Asking(std::function<void()> ask) : ask_(std::move(ask)) {}
+    Roe<void> OnStoresOpened() override { return refuse ? Roe<void>(Error("refused")) : Roe<void>(); }
+    void OnShutdown() override { ask_(); }
+    bool refuse = false;
+
+  private:
+    std::function<void()> ask_;
+  };
+  Asking session([this]() {
+    // Our card and our relays' registrations went first: this device's bindings alone, with nothing revoked.
+    (void)runtimes_.own_account.LeaveRelaysOnReset();
+    for (const std::string& line : asked_.Take()) {
+      EXPECT_EQ(line.find("revoke"), std::string::npos) << line;
+    }
+    EXPECT_FALSE(runtimes_.own_account.ExportAccountCopy()) << "the locker went before the identity";
+  });
+  hub_->SetLifecycleListener(&session);
+  ASSERT_NO_FATAL_FAILURE(OpenRegistered());
+  hub_->Shutdown();
+  ask();
+  session.refuse = true;
+  HubSettings settings;
+  settings.relay.base_url = preferred_.Origin();
+  ASSERT_FALSE(hub_->Initialize(settings, *profile_));
+  ask();
+  hub_->SetLifecycleListener(nullptr);
 }
 
 TEST_F(PartsRulesTest, TheRecoveryPhraseIsGivenForThePinAloneThoughTheAppIsUnlocked) {
