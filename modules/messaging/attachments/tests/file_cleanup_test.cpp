@@ -234,6 +234,7 @@ TEST_F(FileCleanupTest, EveryFileListedAndWhichCanBePlacedAgain) {
   post("sent-by-another", 1, "another-device");
   post("sent-by-one-gone", 1, "unlinked-device");
   RelayFilesAsked asked{.relay_base = "https://relay.invalid/api/relay"};
+  asked.listed.usage.bytes_used = 9000;
   for (const char* id :
        {"sent-by-one-gone", "sent-by-another", "not-held", "here"}) { // newest first, as the relay lists
     asked.listed.files.push_back({.blob_id = id,
