@@ -24,7 +24,7 @@ void InitiationOffers::NoteOffered(const std::string& peer, const InitiationOffe
 }
 
 int64_t InitiationOffers::OfferFrom(const std::string& peer) const {
-  return book_ && !peer.empty() ? book_->Get(peer).offer_minor : 0;
+  return book_ ? book_->Get(peer).offer_minor : 0;
 }
 
 bool InitiationOffers::Take(const std::string& peer, const int64_t amount_minor) {
