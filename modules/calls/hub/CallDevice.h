@@ -188,6 +188,8 @@ public:
   bool IsAwaitingSfuRecovery() const;
   /** Why the hop path is being recovered (the screen's status line). */
   CallRecovery Recovery() const;
+  /** The shown call goes on, but this device may be behind its key (CallHopPath::BehindKey). */
+  bool BehindKey() const;
   bool IsDirectConnectInFlight() const;
   std::optional<CallMediaError> TakeLastMediaError();
   /** Non-mutating read (UI snapshot); the GUI takes it through the owner. */

@@ -1684,11 +1684,13 @@ Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::str
   if (!blob || account.empty()) {
     return Error("Blob client not configured");
   }
+  // Read beside the client the list is asked of: another relay may be preferred by the time it answers.
+  const std::string relay_base = relays_.Registration()->BaseUrl();
   auto listed = blob->FileList(account, "complete");
   if (!listed) {
     return listed.error();
   }
-  RelayFilesAsked asked{.relay_base = relays_.Registration()->BaseUrl(),
+  RelayFilesAsked asked{.relay_base = relay_base,
                         .listed = std::move(*listed),
                         .blob_ids = blob_ids,
                         .needed_bytes = AttachmentQuotaNeededBytes(quota_error)};

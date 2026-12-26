@@ -37,6 +37,11 @@ struct CallUiState {
   // Session manager / topology / bridge
   /** Why the hop path is being recovered (one reason; CallHopPath::Recovery). */
   CallRecovery recovery = CallRecovery::None;
+  /**
+   * The call goes on, but this device may be behind its key (CallHopPath::BehindKey): the call's line reads
+   * "Reconnecting…" for it. The status, the recovery and the media status do not say it: nothing else goes by it.
+   */
+  bool behind_key = false;
   std::string media_activity;
   /** Pending media error for the GUI to show once (TakeLastMediaError). */
   std::optional<CallMediaError> last_media_error;

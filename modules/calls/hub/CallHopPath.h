@@ -146,6 +146,11 @@ public:
   bool IsSoftMigrateInFlight() const;
   /** Why the hop path is being recovered, for the screen (one reason; path decisions use the above). */
   CallRecovery Recovery() const;
+  /**
+   * The hop carries the call, but as many of the others send what no key held here opens as send what one does: this
+   * device may be behind the call's key. For the call's line alone ("Reconnecting…"): no decision goes by it.
+   */
+  bool BehindKey() const;
   bool IsSfuAttachWaitActive() const;
 
   void BeginSfuAttachWait(const std::string& call_id);
@@ -526,6 +531,7 @@ private:
   void OnLiveEvent(const live_event::Heard& heard);
   void OnLiveEvent(const live_event::Quiet& quiet);
   void OnLiveEvent(const live_event::CutOff& cut_off);
+  void OnLiveEvent(const live_event::Behind& behind);
   void OnLiveEvent(const live_event::TakenAsGone& taken);
   void OnLiveEvent(const live_event::GaveUp& gave_up);
   /** The data track's events are the call's media's (CallMedia::HandleLiveEvent), never the group path's. */
