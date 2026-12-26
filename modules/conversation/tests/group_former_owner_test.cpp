@@ -105,6 +105,26 @@ TEST_F(GroupFormerOwnerTest, SoIsItWhenOnlyAnEventSaidTheEpoch) {
   Follows(bob, "Bob's", 60);
 }
 
+TEST_F(GroupFormerOwnerTest, AStatementKeptAndNotAppliedYetIsFollowedByTheNextOne) {
+  const GroupOwnerTransfer to_bob = Hands(alice, bob, 10);
+  ASSERT_TRUE(*grs::KeepStatement(roster, Says(bob, 60, "Bob's", {to_bob}))); // and the app ended before ApplyView
+  EXPECT_EQ(Now().owner_identity, bob.Id()) << "the owner known is the held statement's at once";
+  ASSERT_TRUE(Takes(Says(bob, 61, "Bob's second", {to_bob})));
+  Follows(bob, "Bob's second", 61);
+}
+
+TEST_F(GroupFormerOwnerTest, SoIsOneThatWasKeptWithoutItsOwner) {
+  const GroupOwnerTransfer to_bob = Hands(alice, bob, 10);
+  const GroupMetadata before = Now();
+  ASSERT_TRUE(*grs::KeepStatement(roster, Says(bob, 60, "Bob's", {to_bob})));
+  GroupMetadata metadata = Now(); // as a store may have it from an earlier build
+  metadata.owner_identity = before.owner_identity;
+  metadata.roster_epoch = before.roster_epoch;
+  ASSERT_TRUE(roster.UpsertMetadata(metadata));
+  ASSERT_TRUE(Takes(Says(bob, 61, "Bob's second", {to_bob})));
+  Follows(bob, "Bob's second", 61);
+}
+
 TEST_F(GroupFormerOwnerTest, AnOlderStatementOfTheOwnerKnownStillChangesNothing) {
   SaidOnlyTheEpoch(8); // an event of Alice's applied, its statement not kept
   ASSERT_TRUE(Takes(Says(alice, 7, "Between")));

@@ -1720,15 +1720,17 @@ group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const 
 }
 
 Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& statement) {
+  std::string owner = metadata.owner_identity;
   uint64_t since = 0;
   if (const std::optional<GroupRosterStatement> held = Held(metadata)) {
-    if (held->owner_identity != metadata.owner_identity) {
+    if (held->owner_identity != owner && metadata.roster_epoch > held->roster_epoch) {
       since = held->roster_epoch;
-    } else if (!held->owner_chain.empty()) {
-      since = held->owner_chain.back().roster_epoch;
+    } else {
+      owner = held->owner_identity;
+      since = held->owner_chain.empty() ? 0 : held->owner_chain.back().roster_epoch;
     }
   }
-  return group_roster_statement::Verify(statement, metadata.owner_identity, since);
+  return group_roster_statement::Verify(statement, owner, since);
 }
 
 Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement,
@@ -1756,6 +1758,7 @@ Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& s
     metadata->roster_epoch = statement.roster_epoch;
     metadata->title_version = std::min(metadata->title_version, statement.title_version);
   }
+  metadata->owner_identity = statement.owner_identity; // in one write with it: VerifyFor reads the two together
   metadata->roster_statement_json = ToJsonText(statement);
   metadata->policy.preset = statement.preset; // the owner's latest word, also for a newcomer
   if (auto saved = roster.UpsertMetadata(*metadata); !saved) {
