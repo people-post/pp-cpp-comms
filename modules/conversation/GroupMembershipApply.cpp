@@ -367,10 +367,10 @@ Roe<GroupDissolvedApplied> ApplyDissolved(IGroupRosterStore& roster, const Group
     return Error("Dissolve rejected: actor is not the owner who signed it");
   }
   // The owner we know, or one it handed the group to (the chain): the same check as any owner statement.
-  if (auto valid = group_roster_statement::Verify(statement, (*metadata)->owner_identity); !valid) {
+  if (auto valid = group_roster_sync::VerifyFor(**metadata, statement); !valid) {
     return Error("Dissolve rejected: " + valid.error().message);
   }
-  if (statement.roster_epoch < (*metadata)->roster_epoch) {
+  if (statement.owner_identity == (*metadata)->owner_identity && statement.roster_epoch < (*metadata)->roster_epoch) {
     return Error("Dissolve rejected: older than the roster we hold");
   }
   // A former owner, or a stale chain: weighed against every transfer we hold and the statement shows.

@@ -187,9 +187,11 @@ Roe<GroupOwnerTransfer> SignTransfer(IAccountSigningAccess& signer, const std::s
  * `AppError::NewerFormat`); then the terms: the one owner member is its signer, members are unique, the removed are
  * unique and not members, link ids and folded ids are unique, no folded change is below the change floor (nor the floor
  * above the epoch), the chain links each transfer to the next with epochs rising to at most the statement's; and, when
- * `known_owner` is not the statement's owner, the chain moves ownership away from `known_owner`.
+ * `known_owner` is not the statement's owner, the chain moves ownership away from `known_owner`, later than `known_since`:
+ * the epoch the group came to them at, as far as the device knows (group_roster_sync::VerifyFor, which every receiver
+ * calls). What they handed on before that says nothing of now.
  */
-Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known_owner);
+Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known_owner, uint64_t known_since = 0);
 
 /**
  * Whether `candidate`'s owner had already handed the group on by the candidate's epoch, as far as `known` — the

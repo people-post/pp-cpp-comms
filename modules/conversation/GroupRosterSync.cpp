@@ -630,7 +630,7 @@ Roe<void> CheckJoin(IGroupRosterStore& roster, const GroupRosterStatement& state
   if (statement.dissolved) {
     return Error("the group was dissolved");
   }
-  if (auto valid = group_roster_statement::Verify(statement, metadata->owner_identity); !valid) {
+  if (auto valid = VerifyFor(*metadata, statement); !valid) {
     return valid.error();
   }
   std::vector<GroupChange> all = HeldChanges(roster, statement.group_id);
@@ -1719,6 +1719,18 @@ group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const 
   return Carry(*stored, room);
 }
 
+Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& statement) {
+  uint64_t since = 0;
+  if (const std::optional<GroupRosterStatement> held = Held(metadata)) {
+    if (held->owner_identity != metadata.owner_identity) {
+      since = held->roster_epoch;
+    } else if (!held->owner_chain.empty()) {
+      since = held->owner_chain.back().roster_epoch;
+    }
+  }
+  return group_roster_statement::Verify(statement, metadata.owner_identity, since);
+}
+
 Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement,
                         std::vector<GroupChange>* settled) {
   if (statement.dissolved) {
@@ -1732,12 +1744,16 @@ Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& s
   if (metadata->sync_state == GroupSyncState::Dissolved) {
     return false; // an ended group keeps no roster
   }
-  if (auto valid = group_roster_statement::Verify(statement, metadata->owner_identity); !valid) {
+  if (auto valid = VerifyFor(*metadata, statement); !valid) {
     return valid.error();
   }
   const std::optional<GroupRosterStatement> before = Held(*metadata);
   if (!CandidateWins(before, statement)) {
     return false;
+  }
+  if (statement.owner_identity != metadata->owner_identity) {
+    // The group is no longer theirs, whatever epoch the owner before said last: the roster follows this statement.
+    metadata->roster_epoch = std::min(metadata->roster_epoch, statement.roster_epoch);
   }
   metadata->roster_statement_json = ToJsonText(statement);
   metadata->policy.preset = statement.preset; // the owner's latest word, also for a newcomer
@@ -1936,7 +1952,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     }
     return ReplyOutcome::Dissolved;
   }
-  if (auto valid = group_roster_statement::Verify(statement, metadata->owner_identity); !valid) {
+  if (auto valid = VerifyFor(*metadata, statement); !valid) {
     return ignored("its statement does not verify for the owner we know");
   }
   auto listed = TakeReply(roster, reply, local_identity, cards, now_ms, applied);

@@ -427,6 +427,13 @@ group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const 
                                                const std::string& member, size_t room);
 
 /**
+ * `statement` verifies for this device (group_roster_statement::Verify): for the owner it knows, and since when the group
+ * is theirs. The statement held says when: the hand-over that ends its chain, if it is theirs; one of the owner before them
+ * (`owner_transferred` came, their own statement not yet): after it.
+ */
+Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& statement);
+
+/**
  * Keep `statement` as the group's latest when it is valid for the owner we know and wins over the one
  * held (Pick: a former owner cannot outbid its successor, then the highest epoch). True when kept; `settled` gets the
  * changes held that it settles and the one before it did not (a change that comes back later is not among them).

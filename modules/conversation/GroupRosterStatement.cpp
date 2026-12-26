@@ -394,7 +394,7 @@ Roe<GroupOwnerTransfer> SignTransfer(IAccountSigningAccess& signer, const std::s
   return transfer;
 }
 
-Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known_owner) {
+Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known_owner, const uint64_t known_since) {
   // Steps 1–5 of the receiver's order: the statement and every transfer of its chain are signed objects.
   std::optional<SignedBy> owner;
   std::vector<SignedBy> chain;
@@ -484,7 +484,7 @@ Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known
     return {};
   }
   for (const GroupOwnerTransfer& t : statement.owner_chain) {
-    if (t.from_identity == known_owner) {
+    if (t.from_identity == known_owner && t.roster_epoch > known_since) {
       return {};
     }
   }
