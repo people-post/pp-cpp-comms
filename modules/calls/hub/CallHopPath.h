@@ -150,7 +150,6 @@ public:
 
   void BeginSfuAttachWait(const std::string& call_id);
   void ClearSfuAttachWait();
-  void PollPendingSfuAttach();
 
   void OnMediaStopped(const std::string& call_id);
 
@@ -283,7 +282,7 @@ private:
     bool relay_attached = false;
   };
   HopFacts HopFactsFor(const std::string& call_id) const;
-  /** The attach wait's deadline came (its manager's current arm): the planner's expiry, then the poll's word. */
+  /** The attach wait's time is over (its manager's current arm): left, or looked at again (PollSfuAttachWait). */
   void OnAttachWaitTimerFire();
   /** Learn publisher_stream_id from CallSfuAttach even when roster lacks that peer (dogfood). */
   void NoteRemotePublisherFromAttach(const CallSfuAttachDetail& attach);

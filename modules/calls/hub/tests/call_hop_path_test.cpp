@@ -1582,29 +1582,75 @@ TEST_F(CallHopPathTest, TheLivenessTickReappliesAdaptationWhenThePathChanges) {
   AppRuntime::ShutdownUI();
 }
 
-// live-sessions S2: the attach wait counts on the group path's clock (its owner's): on a manual clock, an unattached
-// call gives up exactly kSfuAttachWaitDefaultMs after the wait began, however little real time passed.
-TEST_F(CallHopPathTest, TheAttachWaitEndsOnThePathsClock) {
+// The attach wait is over when its timer comes, and by no other clock: the timer's and the path's may be two of the
+// system's, a millisecond apart.
+TEST_F(CallHopPathTest, TheAttachWaitEndsWhenItsTimerComesWhateverThePathsClockReads) {
   AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
   AppRuntime::InitializeUI();
-  path_clock_ = &manual_clock_;
+  path_clock_ = &manual_clock_; // it stands still: no time has passed by it
   const std::string call_id = "call:attach-wait-clock";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
   host_->local_identity = "account:C";
 
-  OnCallsOwner([&] { topo_->BeginSfuAttachWait(call_id); });
-  manual_clock_.Advance(kSfuAttachWaitDefaultMs - 1);
-  OnCallsOwner([&] { topo_->PollPendingSfuAttach(); });
-  AppRuntime::RunUIAndOwnerTasks();
-  EXPECT_TRUE(topo_->IsSfuAttachWaitActive()) << "1 ms short of the wait";
-  EXPECT_TRUE(host_->leave_calls.empty());
+  uint64_t armed = 0;
+  const auto timer_comes = [&] { // the current arm's, whichever number it has; an earlier one's is nothing
+    OnCallsOwner([&] {
+      for (armed = 1; armed < 32 && topo_->IsSfuAttachWaitActive(); ++armed) {
+        HopPathEvent due{LiveRelayPathEvent{live_relay_path_event::AttachWaitDue{armed}}};
+        topo_->Handle(due);
+      }
+    });
+    AppRuntime::RunUIAndOwnerTasks();
+  };
+  timer_comes();
+  EXPECT_TRUE(host_->leave_calls.empty()) << "no wait";
 
-  manual_clock_.Advance(1);
-  OnCallsOwner([&] { topo_->PollPendingSfuAttach(); });
+  OnCallsOwner([&] { topo_->BeginSfuAttachWait(call_id); });
   AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_TRUE(topo_->IsSfuAttachWaitActive());
+  EXPECT_TRUE(host_->leave_calls.empty());
+  timer_comes();
   EXPECT_FALSE(topo_->IsSfuAttachWaitActive());
   EXPECT_EQ(host_->leave_calls, std::vector<std::string>{call_id}) << "no hop in time: the call is left";
 
+  AppRuntime::Shutdown();
+  AppRuntime::ShutdownUI();
+}
+
+// A take that never comes back does not keep the call for ever: the wait goes on a few times for it, then the call is left.
+TEST_F(CallHopPathTest, TheAttachWaitEndsThoughATakeStaysInFlight) {
+  AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
+  AppRuntime::InitializeUI();
+  AppRuntime::PauseWorkers(); // the attach is asked for and nothing answers
+  const std::string call_id = "call:attach-wait-flight";
+  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+  host_->local_identity = "account:B";
+  CallSfuAttachDetail attach;
+  attach.call_id = call_id;
+  attach.hop_peer_id = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  attach.hop_multiaddr = "/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  dial_->endpoints[attach.hop_peer_id] = attach.hop_multiaddr;
+  dial_->force_dialable[attach.hop_peer_id] = true;
+
+  int went_on = 0;
+  OnCallsOwner([&] {
+    ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach));
+    ASSERT_TRUE(topo_->IsSoftMigrateInFlight());
+    LiveRelayPath* const path = live_sessions_.at(call_id)->RelayPath();
+    ASSERT_NE(path, nullptr);
+    for (uint64_t armed = 1; armed < 64 && topo_->IsSfuAttachWaitActive(); ++armed) { // each arm's timer comes in turn
+      HopPathEvent due{LiveRelayPathEvent{live_relay_path_event::AttachWaitDue{armed}}};
+      topo_->Handle(due);
+      went_on = std::max(went_on, path->AttachWaitExtensions());
+    }
+    EXPECT_TRUE(topo_->IsSoftMigrateInFlight()) << "still";
+  });
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_EQ(went_on, kSfuAttachWaitAgainMax);
+  EXPECT_FALSE(topo_->IsSfuAttachWaitActive());
+  EXPECT_EQ(host_->leave_calls, std::vector<std::string>{call_id});
+
+  AppRuntime::ResumeWorkers();
   AppRuntime::Shutdown();
   AppRuntime::ShutdownUI();
 }

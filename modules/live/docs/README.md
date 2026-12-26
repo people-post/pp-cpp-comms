@@ -175,8 +175,8 @@ field, each ask recorded). Its tests: `live_policy_test`.
 Live-sessions S4 brought the path managers, the mechanism of a session's recovery, which S5b folded into the two
 paths. The relay path's (S4b): the migrate flight (one move at a time; a generation fences every continuation of an
 older one, read on any thread by an attach's still-wanted check) with the relay being attached and attached, a move
-asked while a flight runs (it waits for the flight), the attach wait (the policy's `AttachWait`, its deadline on the
-owner's clock and its timer), and the seat's recovery loop (the policy's `Recovery`: quick attempts, the backoff each
+asked while a flight runs (it waits for the flight), the attach wait (the policy's `AttachWait`, by its timer
+alone), and the seat's recovery loop (the policy's `Recovery`: quick attempts, the backoff each
 failure earns, the steady pace; started over on success and on a network move). Leaving a relay for another, and
 moving onto one from a pair, are asked of the policy (`MayMigrate`). The pair path's (S4c): the upgrade's punches for a
 direct link (whether: the policy's `PathPolicy`, never for a Mobile pair, K013; how often: `Recovery(PairDirect)`), the

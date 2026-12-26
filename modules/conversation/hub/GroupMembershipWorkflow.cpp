@@ -969,6 +969,9 @@ Roe<void> GroupMembershipWorkflow::LeaveAsOwner(const std::string& group_id, con
   if (IsMemberUnreachable(group_id, new_owner_identity)) {
     return Error("Successor is unreachable — dismiss locally or pick someone else");
   }
+  if (!group_roster_sync::HandOverOf(*metadata).Allows(new_owner_identity)) {
+    return Error(kGroupHandOverAtMostError);
+  }
 
   const GroupMembershipCodec::OwnerTransferredPayload transfer{group_id, new_owner_identity, metadata->roster_epoch + 1,
                                                                /*leave_previous=*/true};
@@ -998,6 +1001,14 @@ Roe<void> GroupMembershipWorkflow::LeaveAsOwner(const std::string& group_id, con
                               "Group ownership transferred", *local);
   (void)roster_.ClearGroupTarget(group_id);
   return {};
+}
+
+Roe<group_roster_sync::GroupHandOver> GroupMembershipWorkflow::HandOverOf(const std::string& group_id) const {
+  auto metadata = LoadMetadataOrError(group_id);
+  if (!metadata) {
+    return metadata.error();
+  }
+  return group_roster_sync::HandOverOf(*metadata);
 }
 
 bool GroupMembershipWorkflow::IsDissolved(const std::string& group_id) const {

@@ -165,8 +165,9 @@ public:
   std::optional<ProviderRegistrar> Registrar(const std::string& name);
   /**
    * The provider whose registrar our relay `name` is (as Registrar names it), when that is known: a node relay's owner,
-   * whose invite or own card named the relay when it was added; an https relay's when its certificate names an owner and
-   * `card_of` that owner lists the relay among the ones they own. "" otherwise: a relay's word alone names no provider.
+   * which its certificate named when it was added and which was us or the provider of the invite we held; an https
+   * relay's when its certificate names an owner and `card_of` that owner lists the relay among the ones they own. ""
+   * otherwise: a relay's word alone names no provider.
    */
   std::string ProviderOf(const std::string& name,
                          const std::function<std::optional<AccountCard>(const std::string& account)>& card_of) const;

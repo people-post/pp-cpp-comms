@@ -98,6 +98,10 @@ inline constexpr const char kGroupLinkNotAllowedError[] = "chat.group.err.link_n
 inline constexpr const char kGroupLinksAtMostError[] = "chat.group.err.links_at_most";
 /** Someone else revoked a link of ours, and the owner's statement still has it: its place is ours again soon. */
 inline constexpr const char kGroupLinkPlaceSoonError[] = "chat.group.err.link_place_soon";
+/** The group has no room for one more link: the owner's statement would leave one out for it (G027). */
+inline constexpr const char kGroupLinkNoRoomError[] = "chat.group.err.link_no_room";
+/** The group has been handed on as often as it can be: only the past owner GroupHandOver names may have it (G027). */
+inline constexpr const char kGroupHandOverAtMostError[] = "chat.group.err.hand_over_at_most";
 /** A member's live links in a group, at most. */
 inline constexpr size_t kMaxLiveLinks = 2;
 inline constexpr const char kGroupLinkRevokeNotAllowedError[] = "chat.group.err.link_revoke_not_allowed";

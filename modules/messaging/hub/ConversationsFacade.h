@@ -396,6 +396,8 @@ public:
   bool IsMemberUnreachable(const std::string& group_id, const std::string& member_identity);
   Roe<void> LeaveGroup(const std::string& group_id);
   Roe<void> LeaveAsOwner(const std::string& group_id, const std::string& new_owner_identity);
+  /** To whom the owner may hand the group (LeaveAsOwner refuses the others): anyone, or one past owner alone. */
+  Roe<group_roster_sync::GroupHandOver> GroupHandOverOf(const std::string& group_id);
   Roe<std::string> OwnerIdentity(const std::string& group_id);
   /** The nickname on the account card kept for `account_id` (a member's own, public); empty if none. */
   std::string KeptCardNickname(const std::string& account_id);
