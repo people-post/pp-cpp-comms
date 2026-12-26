@@ -168,6 +168,10 @@ CallRecovery CallHopPath::Recovery() const {
   return CallRecovery::None;
 }
 
+bool CallHopPath::BehindKey() const {
+  return Recovery() == CallRecovery::None && session_.Liveness().Behind();
+}
+
 bool CallHopPath::IsSfuAttachWaitActive() const {
   return path_.AttachWaiting();
 }
@@ -429,6 +433,10 @@ void CallHopPath::OnLiveEvent(const live_event::CutOff& cut_off) {
     StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
   } // else our own recovery owns the line now
   reports_.Emit(hop_report::Changed{call_id_});
+}
+
+void CallHopPath::OnLiveEvent(const live_event::Behind& /*behind*/) {
+  reports_.Emit(hop_report::Changed{call_id_}); // the call's line (BehindKey)
 }
 
 void CallHopPath::OnLiveEvent(const live_event::TakenAsGone& /*taken*/) {

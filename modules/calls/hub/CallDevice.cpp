@@ -993,6 +993,10 @@ CallRecovery CallDevice::Recovery() const {
   return ActivePathsView().recovery;
 }
 
+bool CallDevice::BehindKey() const {
+  return ActivePathsView().behind_key;
+}
+
 void CallDevice::DropFollowUps() {
   // Hub teardown, before the store and delivery go: queued follow-ups (a roster fan-out) must not run.
   workflow_.DropFollowUps();

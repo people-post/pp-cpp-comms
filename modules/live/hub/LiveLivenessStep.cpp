@@ -73,6 +73,12 @@ bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLi
     }
     events.Emit(live_event::CutOff{step.cut_off, sample.our_media_live});
   }
+  if (step.behind_changed) {
+    log.info << (step.behind ? "as many others send what no key here opens as send what one does"
+                             : "the others' frames open again")
+             << " session=" << pp::logging::LogId(session);
+    events.Emit(live_event::Behind{step.behind});
+  }
   if (step.rejoin) {
     log.warning << "cut off long enough that the others took this device as gone session="
                 << pp::logging::LogId(session);

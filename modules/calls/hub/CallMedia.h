@@ -218,6 +218,8 @@ public:
     /** A hop attach / migration / recovery is in flight. */
     bool hop_in_flight = false;
     CallRecovery recovery = CallRecovery::None;
+    /** CallHopPath::BehindKey. */
+    bool behind_key = false;
     LiveRelayHealth hop_health;
   };
   View PathsView() const;

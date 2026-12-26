@@ -368,6 +368,9 @@ struct OutvotedRun {
   int asks = 0;
   bool cut_off = false;
   bool disconnected = false;
+  /** Since the start: when the watch first said we may be behind the key (-1: never), and how often that changed. */
+  int64_t behind_after_ms = -1;
+  int behind_changes = 0;
 };
 
 OutvotedRun RunWith(const int opened, const int unopened, const int64_t ms) {
@@ -389,6 +392,9 @@ OutvotedRun RunWith(const int opened, const int unopened, const int64_t ms) {
     run.asks += step.rejoin ? 1 : 0;
     run.cut_off = run.cut_off || step.cut_off;
     run.disconnected = run.disconnected || step.disconnected;
+    run.behind_after_ms = run.behind_after_ms < 0 && step.behind ? now - kStart : run.behind_after_ms;
+    run.behind_changes += step.behind_changed ? 1 : 0;
+    EXPECT_EQ(watch.Behind(), step.behind);
   }
   return run;
 }
@@ -404,6 +410,86 @@ TEST(ParticipantCutOffTest, HearingNoMoreThanItCannotOpenAsksBackInAndNothingEls
   EXPECT_EQ(long_run.asks, 2) << "a while apart, and no more for a longer while";
   EXPECT_FALSE(long_run.cut_off);
   EXPECT_FALSE(long_run.disconnected);
+}
+
+// The call's line then says "Reconnecting…": after the two windows, once, and only while as many do not open as do.
+TEST(ParticipantCutOffTest, BehindTheKeyIsSaidAfterTheTwoWindowsAndNotBefore) {
+  for (const auto& [opened, unopened] : std::vector<std::pair<int, int>>{{1, 1}, {1, 2}, {2, 3}}) {
+    const OutvotedRun run = RunWith(opened, unopened, 60'000);
+    EXPECT_EQ(run.behind_after_ms, kParticipantQuietMs + kShutOutMs) << opened << " " << unopened;
+    EXPECT_EQ(run.behind_changes, 1);
+  }
+  EXPECT_EQ(RunWith(2, 1, 60'000).behind_after_ms, -1) << "one alone on another key: theirs to notice";
+  EXPECT_EQ(RunWith(3, 0, 60'000).behind_after_ms, -1);
+  const OutvotedRun nothing_opens = RunWith(0, 2, 20'000);
+  EXPECT_EQ(nothing_opens.behind_after_ms, -1) << "cut off says it then";
+  EXPECT_TRUE(nothing_opens.cut_off);
+}
+
+// It ends at the first step where more open again, and when our side stops or sleeps.
+TEST(ParticipantCutOffTest, BehindTheKeyEndsWhenTheOthersOpenAgainOrOurSideStops) {
+  for (const bool our_side_stops : {false, true}) {
+    SCOPED_TRACE(our_side_stops);
+    ParticipantLivenessWatch watch(CallLivenessWindows());
+    Clocks clocks;
+    const auto step_at = [&](const int64_t now, const bool bob_opens, const bool live) {
+      ParticipantLivenessSample sample;
+      sample.now_ms = now;
+      sample.our_media_live = live;
+      sample.peers.push_back({"account:alice", now - 40, clocks["account:alice"], 0});
+      sample.peers.push_back(
+          {"account:bob", bob_opens ? now - 40 : 10'000, clocks["account:bob"], bob_opens ? now - 1'000 : now - 40});
+      sample.last_unopened_ms = now - 40;
+      return StepKeeping(watch, sample, clocks);
+    };
+    int64_t now = 10'000;
+    for (; now <= 20'000; now += kParticipantLivenessStepMs) {
+      (void)step_at(now, false, true);
+    }
+    ASSERT_TRUE(watch.Behind());
+    const ParticipantLivenessStep step = step_at(now, !our_side_stops, !our_side_stops);
+    EXPECT_FALSE(step.behind);
+    EXPECT_TRUE(step.behind_changed);
+  }
+}
+
+// Nothing opens any more: cut off says it in its place. And a stop starts the count over.
+TEST(ParticipantCutOffTest, BehindTheKeyGivesWayToCutOffAndStartsOverAfterAStop) {
+  ParticipantLivenessWatch watch(CallLivenessWindows());
+  Clocks clocks;
+  const auto step_at = [&](const int64_t now, const int64_t bob_opened) {
+    ParticipantLivenessSample sample;
+    sample.now_ms = now;
+    sample.our_media_live = true;
+    sample.peers.push_back({"account:alice", bob_opened, clocks["account:alice"], 0});
+    sample.peers.push_back({"account:bob", 10'000, clocks["account:bob"], now - 40});
+    sample.last_unopened_ms = now - 40;
+    return StepKeeping(watch, sample, clocks);
+  };
+  int64_t now = 10'000;
+  for (; now <= 20'000; now += kParticipantLivenessStepMs) {
+    (void)step_at(now, now - 40);
+  }
+  ASSERT_TRUE(watch.Behind());
+  const int64_t last = now - kParticipantLivenessStepMs - 40; // Alice's last frame
+  bool said_both = false;
+  bool cut_off = false;
+  for (; now <= 26'000; now += kParticipantLivenessStepMs) {
+    const ParticipantLivenessStep step = step_at(now, last);
+    said_both = said_both || (step.behind && step.cut_off);
+    cut_off = step.cut_off;
+  }
+  EXPECT_TRUE(cut_off);
+  EXPECT_FALSE(said_both);
+  EXPECT_FALSE(watch.Behind());
+
+  for (const int64_t end = now + 12'000; now <= end; now += kParticipantLivenessStepMs) {
+    (void)step_at(now, now - 40);
+  }
+  ASSERT_TRUE(watch.Behind());
+  watch.Reset();
+  EXPECT_FALSE(watch.Behind());
+  EXPECT_FALSE(step_at(now, now - 40).behind) << "eight seconds from here, as at first";
 }
 
 TEST(ParticipantCutOffTest, EveryoneStoppingAtOnceIsOurOwnNetworkNotTheirs) {

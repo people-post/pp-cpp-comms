@@ -77,6 +77,10 @@ ParticipantLivenessStep ParticipantLivenessWatch::Step(const ParticipantLiveness
   } else {
     StepLive(sample, step);
   }
+  step.behind = outvoted_since_ms_ > 0 && !step.cut_off && windows_.shut_out_ms > 0 &&
+                now - outvoted_since_ms_ >= windows_.shut_out_ms;
+  step.behind_changed = step.behind != behind_;
+  behind_ = step.behind;
   return step;
 }
 
@@ -312,6 +316,8 @@ void ParticipantLivenessWatch::Reset() {
   live_since_ms_ = 0;
   last_step_ms_ = 0;
   cut_off_ = false;
+  behind_ = false;
+  outvoted_since_ms_ = 0;
   ClearCutOff();
 }
 
