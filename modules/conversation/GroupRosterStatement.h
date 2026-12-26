@@ -200,6 +200,13 @@ Roe<void> Verify(const GroupRosterStatement& statement, const std::string& known
 bool OwnerHandedOn(const std::vector<GroupOwnerTransfer>& known, const GroupRosterStatement& candidate);
 
 /**
+ * Of `chain`, which ends at `owner`, what a statement of `owner`'s has to carry (G027): its shortest unbroken end in which
+ * every past owner still hands the group over. `owner`'s own older transfers are not needed: a device that knew them as the
+ * owner takes their statement as it is. A device follows it from any owner it knew, as it does the whole chain.
+ */
+std::vector<GroupOwnerTransfer> KeptChain(std::vector<GroupOwnerTransfer> chain, const std::string& owner);
+
+/**
  * The statement to adopt among valid ones: drop any signed by an owner a chain shows had already handed the group on at
  * that epoch (a former owner cannot outbid its successor), then the highest roster epoch. Nullopt when none is left.
  */

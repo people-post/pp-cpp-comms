@@ -420,12 +420,24 @@ TEST_F(RelayGrantCoordinatorTest, ALockerSyncChecksGrantsAgainstKeptKeysOnlyARes
   EXPECT_TRUE(grant_store_.Received(bob_.account_id).value()) << "a kept grantor's grant is taken at a sync";
 }
 
-TEST_F(RelayGrantCoordinatorTest, ARefusedGrantIsDroppedAndAskedForAgain) {
+// A relay's word ends no grant its giver signed: it is used until its own end, and a new one is asked for beside it.
+TEST_F(RelayGrantCoordinatorTest, AGrantARelayRefusedStaysAndANewOneIsAskedFor) {
   Grant(bob_.account_id);
-  ASSERT_TRUE(grant_store_.PutReceived(BobsGrant(now_.load())));
+  const RelayGrant held = BobsGrant(now_.load());
+  ASSERT_TRUE(grant_store_.PutReceived(held));
   grants_->GrantRefused(bob_.account_id);
-  EXPECT_FALSE(grant_store_.Received(bob_.account_id).value());
   EXPECT_TRUE(SentTo(bob_.account_id, 1)) << "asked for a new one";
+  EXPECT_EQ(grants_->GrantFor(bob_.account_id), held);
+  grants_->GrantRefused(bob_.account_id);
+  EXPECT_EQ(Settled(bob_.account_id), 1) << "asked at its own pace, however often it is refused";
+
+  Advance(60LL * 1000);
+  const RelayGrant newer = BobsGrant(now_.load());
+  ASSERT_TRUE(static_cast<bool>(
+      grants_->OnNotice(relay_grant::Notice{.kind = relay_grant::NoticeKind::Grant, .grant = newer}, bob_.account_id)));
+  EXPECT_EQ(grants_->GrantFor(bob_.account_id), newer);
+  Advance(newer.expires_at - now_.load());
+  EXPECT_FALSE(grants_->GrantFor(bob_.account_id)) << "its own end ends it";
 }
 
 TEST_F(RelayGrantCoordinatorTest, AnUnconfirmedGrantGoesAgainWhenItsGranteeIsHeardFromAndAnAckSettlesIt) {

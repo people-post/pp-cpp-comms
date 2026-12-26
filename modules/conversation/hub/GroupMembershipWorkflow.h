@@ -88,8 +88,13 @@ public:
    * The owner transfers or dissolves instead.
    */
   Roe<void> LeaveGroup(const std::string& group_id);
-  /** Owner leave with successor: fan-out owner_transferred (leave_previous) then clear local. */
+  /**
+   * Owner leave with successor: fan-out owner_transferred (leave_previous) then clear local. Refused before anything is
+   * written when HandOverOf does not allow them (kGroupHandOverAtMostError).
+   */
   Roe<void> LeaveAsOwner(const std::string& group_id, const std::string& new_owner_identity);
+  /** To whom this device's owner may hand the group: anyone, or one past owner alone. */
+  Roe<group_roster_sync::GroupHandOver> HandOverOf(const std::string& group_id) const;
   /**
    * The owner ends the group for everyone. Signs the dissolve, ends the group here (roster emptied, chat kept read-only
    * with one line), then sends `group_dissolved` to each member — best-effort through the outbox, so a member we cannot

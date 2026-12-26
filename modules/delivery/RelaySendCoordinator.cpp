@@ -3,6 +3,7 @@
 #include "delivery/CardAhead.h"
 
 #include "delivery/OurNodeRelays.h"
+#include "delivery/OutboundMessage.h"
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
@@ -48,6 +49,23 @@ Error NoRelay() {
 }
 
 constexpr size_t kMaxMismatches = 256;
+
+/**
+ * `envelope` into `client`'s relay (`key`) without the recipient's grant, which it refused. We hold that grant, so a price
+ * asked for a stranger is no answer to go by: held like one over the stranger quota, it goes when a new grant comes.
+ */
+Roe<void> LeaveAsAStranger(IRelayClient& client, const RelayEnvelope& envelope, const std::string& key) {
+  auto sent = SendWithAhead(envelope, key, [&client](const RelayEnvelope& record) {
+    RelayEnvelope bare = record;
+    bare.relay_as_stranger = true;
+    return client.Send(bare);
+  });
+  if (!sent && IsNetworkCode(sent.error(), Err::Network::PaymentRequired)) {
+    return AppError::Auth(Err::Auth::StrangerQuota,
+                          "relay send: the relay refused the recipient's grant and asks for payment");
+  }
+  return sent;
+}
 
 } // namespace
 
@@ -231,6 +249,11 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   if (IsNetworkCode(failure, Err::Network::RecipientNotRegistered)) {
     return Try::Stale;
   }
+  if (RelayGrantRefused(failure)) {
+    log().warning << "relay send: " << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin))
+                  << " refused the recipient's grant; the next relay of the list";
+    return Try::GrantRefused; // not unhealthy: its word against what they signed
+  }
   if (IsNetworkCode(failure, Err::Network::PaymentRequired)) {
     const std::string recipient = envelope.recipient_account_id.value_or("");
     std::function<bool(const std::string&)> grant_held;
@@ -247,6 +270,18 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   return Try::Answer; // the relay's answer for this recipient (a price, a quota, a refusal)
 }
 
+Roe<void> RelaySendCoordinator::SendAsAStranger(const AccountCardRelay& relay, const RelayEnvelope& envelope) {
+  std::shared_ptr<IRelayClient> client = ClientFor(relay);
+  if (!client) {
+    return NoRelay();
+  }
+  auto sent = LeaveAsAStranger(*client, envelope, RelayOriginKey(relay.origin));
+  if (sent) {
+    health_.NoteOk(relay.origin);
+  }
+  return sent;
+}
+
 RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<AccountCardRelay>& relays,
                                                            const RelayEnvelope& envelope, const bool every) {
   Pass pass{.result = NoRelay()};
@@ -261,6 +296,7 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
   size_t stale = 0;
   bool failed_itself = false;
   bool against_the_card = false;
+  const AccountCardRelay* refused_grant = nullptr; // the first that refused the recipient's grant
   CopyAcceptedFn on_accepted;
   {
     std::lock_guard lock(mutex_);
@@ -283,6 +319,10 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
     const Try outcome = TryRelay(*relay, copy, sent);
     if (outcome == Try::Sent && on_accepted) {
       on_accepted(envelope, RelayOriginKey(relay->origin));
+    }
+    if (!every && outcome == Try::Answer && refused_grant != nullptr) {
+      pass.result = std::move(sent);
+      break; // this one's answer, unless the one before takes it as a stranger's
     }
     if (!every && (outcome == Try::Sent || outcome == Try::Answer)) {
       return Pass{.result = std::move(sent), .against_the_card = against_the_card};
@@ -308,7 +348,10 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
       continue;
     }
     ++tried;
-    if (outcome == Try::AgainstWhatTheySigned) {
+    if (outcome == Try::GrantRefused) {
+      against_the_card = true;
+      refused_grant = refused_grant != nullptr ? refused_grant : &*relay;
+    } else if (outcome == Try::AgainstWhatTheySigned) {
       against_the_card = against_the_card || FreeByCard(recipient);
       if (!failed_itself) {
         pass.result = std::move(sent); // the answer when no other takes it
@@ -321,6 +364,13 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
     }
   }
   pass.against_the_card = against_the_card;
+  if (!accepted && refused_grant != nullptr) {
+    pass.result = SendAsAStranger(*refused_grant, copy);
+    if (pass.result && on_accepted) {
+      on_accepted(envelope, RelayOriginKey(refused_grant->origin));
+    }
+    return pass;
+  }
   if (accepted) {
     pass.result = Roe<void>{};
     return pass;
@@ -455,6 +505,16 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
     for (const AmpRelay& relay : relays) {
       keys.push_back(NodeRelayKey(relay.relay_id));
     }
+    bool accepted = false;
+    const auto taken_at = [&](const std::string& key) {
+      health->NoteOk(key);
+      accepted = true;
+      if (on_accepted) {
+        on_accepted(copy, key);
+      }
+    };
+    std::shared_ptr<IRelayClient> refused_grant; // the first that did, and its key
+    std::string refused_key;
     for (const std::string& key : health->Order(keys, now_ms)) {
       const auto relay = std::find_if(relays.begin(), relays.end(),
                                       [&key](const AmpRelay& r) { return NodeRelayKey(r.relay_id) == key; });
@@ -463,18 +523,25 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
           client ? SendWithAhead(copy, key, [&client](const RelayEnvelope& record) { return client->Send(record); })
                  : Roe<void>(Error("not reachable over Amp now"));
       if (sent) {
-        health->NoteOk(key);
-        if (on_accepted) {
-          on_accepted(copy, key);
-        }
+        taken_at(key);
         if (mode == DeliveryMode::First) {
           return; // the first healthy Amp relay that takes it
+        }
+        continue;
+      }
+      if (RelayGrantRefused(sent.error())) {
+        if (!refused_grant) {
+          refused_grant = client;
+          refused_key = key;
         }
         continue;
       }
       health->NoteFailed(key, now_ms);
       logging::getLogger("RelaySendCoordinator").info << "Amp copy not left at " << pp::delivery::RelayKeyForLog(key)
                                                       << ": " << sent.error().message;
+    }
+    if (!accepted && refused_grant && LeaveAsAStranger(*refused_grant, copy, refused_key)) {
+      taken_at(refused_key);
     }
   };
   if (post) {

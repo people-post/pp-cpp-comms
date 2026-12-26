@@ -881,6 +881,10 @@ Roe<void> ConversationsFacade::LeaveAsOwner(const std::string& group_id, const s
   return hub_.Groups().LeaveAsOwner(group_id, new_owner_identity);
 }
 
+Roe<group_roster_sync::GroupHandOver> ConversationsFacade::GroupHandOverOf(const std::string& group_id) {
+  return hub_.Groups().HandOverOf(group_id);
+}
+
 Roe<std::string> ConversationsFacade::OwnerIdentity(const std::string& group_id) {
   return hub_.Groups().OwnerIdentity(group_id);
 }

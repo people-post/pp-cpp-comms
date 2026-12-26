@@ -508,6 +508,23 @@ bool OwnerHandedOn(const std::vector<GroupOwnerTransfer>& known, const GroupRost
   return false;
 }
 
+std::vector<GroupOwnerTransfer> KeptChain(std::vector<GroupOwnerTransfer> chain, const std::string& owner) {
+  // From the end back to where the last of the past owners is met: a transfer before that is of one who hands over later too.
+  std::set<std::string> past;
+  for (const GroupOwnerTransfer& t : chain) {
+    if (t.from_identity != owner) {
+      past.insert(t.from_identity);
+    }
+  }
+  auto first = chain.end();
+  while (!past.empty()) {
+    --first;
+    past.erase(first->from_identity);
+  }
+  chain.erase(chain.begin(), first);
+  return chain;
+}
+
 std::optional<GroupRosterStatement> Pick(const std::vector<GroupRosterStatement>& valid) {
   // An owner that handed the group on by epoch e (and did not get it back) is no longer its owner at e.
   std::vector<GroupOwnerTransfer> known;

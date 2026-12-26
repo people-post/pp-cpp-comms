@@ -279,15 +279,8 @@ std::optional<RelayGrant> RelayGrantCoordinator::GrantFor(const std::string& rec
 }
 
 void RelayGrantCoordinator::GrantRefused(const std::string& recipient) {
-  IRelayGrantStore* store = nullptr;
-  {
-    std::lock_guard lock(mutex_);
-    store = store_;
-  }
-  log().info << "relay refused the grant from " << pp::logging::LogId(recipient) << "; asking for a new one";
-  if (store) {
-    (void)store->DropReceived(recipient);
-  }
+  log().info << "a relay refused the grant from " << pp::logging::LogId(recipient)
+             << "; it stays, a new one is asked for";
   Ask(recipient, true);
 }
 
