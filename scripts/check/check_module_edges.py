@@ -17,10 +17,9 @@ brackets is held to the same rules when its first folder is a module, pp-cpp-cor
 module's include path, so it compiles just as well.
 
 The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, but for
-messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own. Calls' includes of
-the records are scripts/check/calls_records_includes.txt, which only shrinks until calls reaches them through its own
-ports; tests are left out of that list. calls_binding joins the two: it alone includes both, of calls its vocabulary and
-its ports and never calls/hub/, so that no rule of a call moves there.
+messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own; and the
+realtime half, calls and its tests with it, on nothing of the records. calls_binding joins the two: it alone includes
+both, of calls its vocabulary and its ports and never calls/hub/ but in its tests, so that no rule of a call moves there.
 
 Usage: scripts/check/check_module_edges.py [--self-test]
 """
@@ -63,20 +62,6 @@ JOIN = {"calls_binding"}
 # The records' one door to the realtime half: messaging's voice, its tests and their kit, and the module's list of names.
 VOICE = {("messaging", "media")}
 VOICE_FILES = re.compile(r"^modules/messaging/(voice/|testing/voice_|types/Names\.h$)")
-CALLS_RECORDS = "scripts/check/calls_records_includes.txt"
-
-
-def calls_records() -> set[tuple[str, str]]:
-    """(file under modules/, include) of the list calls' includes of the records are held to."""
-    entries: set[tuple[str, str]] = set()
-    for n, raw in enumerate((ROOT / CALLS_RECORDS).read_text(encoding="utf-8").splitlines(), 1):
-        parts = raw.split("#", 1)[0].split()
-        if not parts:
-            continue
-        if len(parts) != 2 or (parts[0], parts[1]) in entries:
-            sys.exit(f"{CALLS_RECORDS}:{n}: an entry is '<file under modules/> <include>', once")
-        entries.add((parts[0], parts[1]))
-    return entries
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -147,10 +132,11 @@ def main() -> int:
         return self_test()
     table = below()
     modules = set(table)
+    for half in sorted(REALTIME & modules):
+        if above := sorted(table[half] & (modules - REALTIME)):
+            sys.exit(f"cmake/PpComms.cmake: {half} is said to build on {', '.join(above)}: the realtime half builds on nothing of the records")
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
-    from_calls = calls_records()
-    seen_from_calls: set[tuple[str, str]] = set()
     records = modules - REALTIME - JOIN
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
@@ -192,15 +178,10 @@ def main() -> int:
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
-                elif own in JOIN and header.startswith("calls/hub/"):
+                elif own in JOIN and header.startswith("calls/hub/") and "/tests/" not in rel:
                     wrong.append(f"{rel}: {own} includes {header} (of calls it takes the vocabulary and the ports alone)")
                 elif own in records and top in REALTIME and not ((own, top) in VOICE and VOICE_FILES.match(rel)):
                     wrong.append(f"{rel}: {own} includes {header} (the records build on nothing of the realtime half; voice alone, on media)")
-                elif own == "calls" and top in records and not re.search(r"/(tests|testing)/", rel):
-                    key = (rel[len("modules/"):], header)
-                    if key not in from_calls:
-                        wrong.append(f"{rel}: calls includes {header}, not on {CALLS_RECORDS}, which only shrinks (a port of calls' own)")
-                    seen_from_calls.add(key)
                 continue
             if top == "core":
                 folder = rest.split("/", 1)[0]
@@ -213,8 +194,6 @@ def main() -> int:
     for (file, header), section in sorted(listed.items()):
         if (file, header) not in seen:
             wrong.append(f"scripts/check/network_includes.txt [{section}]: modules/{file} no longer includes {header}: take it off the list")
-    for file, header in sorted(from_calls - seen_from_calls):
-        wrong.append(f"{CALLS_RECORDS}: modules/{file} no longer includes {header}: take it off the list")
     for line in wrong:
         print(f"FAIL: {line}")
     if wrong:

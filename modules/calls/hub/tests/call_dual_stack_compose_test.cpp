@@ -26,8 +26,8 @@ protected:
     AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
     AppRuntime::InitializeUI();
 
-    offer_.on_send = [this](const std::string&, const ThreadMessage& msg) { answer_inbox_.push_back(msg); };
-    answer_.on_send = [this](const std::string&, const ThreadMessage& msg) { offer_inbox_.push_back(msg); };
+    offer_.on_send = [this](const std::string&, const CallControl& msg) { answer_inbox_.push_back(msg); };
+    answer_.on_send = [this](const std::string&, const CallControl& msg) { offer_inbox_.push_back(msg); };
     BuildStackSide(offer_, "offer", 0xa0);
     BuildStackSide(answer_, "answer", 0xb0);
 
@@ -136,9 +136,9 @@ protected:
     for (int r = 0; r < rounds; ++r) {
       bool moved = false;
       while (!answer_inbox_.empty()) {
-        ThreadMessage msg = answer_inbox_.front();
+        CallControl msg = answer_inbox_.front();
         answer_inbox_.pop_front();
-        if (hold_invites_to_answer_ && msg.payload_json.find("call_invite") != std::string::npos) {
+        if (hold_invites_to_answer_ && msg.type == CallControlType::CallInvite) {
           held_invites_to_answer_.push_back(std::move(msg)); // a relay that has not delivered it yet
           continue;
         }
@@ -150,13 +150,13 @@ protected:
         moved = true;
       }
       while (!offer_inbox_.empty()) {
-        ThreadMessage msg = offer_inbox_.front();
+        CallControl msg = offer_inbox_.front();
         offer_inbox_.pop_front();
-        if (hold_invites_to_offer_ && msg.payload_json.find("call_invite") != std::string::npos) {
+        if (hold_invites_to_offer_ && msg.type == CallControlType::CallInvite) {
           held_invites_to_offer_.push_back(std::move(msg));
           continue;
         }
-        if (hold_accepts_to_offer_ && msg.payload_json.find("call_accept") != std::string::npos) {
+        if (hold_accepts_to_offer_ && msg.type == CallControlType::CallAccept) {
           held_to_offer_.push_back(std::move(msg)); // a relay that has not delivered it yet
           continue;
         }
@@ -260,20 +260,20 @@ protected:
 
   StackSide offer_;
   StackSide answer_;
-  std::deque<ThreadMessage> offer_inbox_;
-  std::deque<ThreadMessage> answer_inbox_;
+  std::deque<CallControl> offer_inbox_;
+  std::deque<CallControl> answer_inbox_;
   /** B30: hold CallAccepts on their way to the offerer (late relay). */
   bool hold_accepts_to_offer_ = false;
-  std::deque<ThreadMessage> held_to_offer_;
+  std::deque<CallControl> held_to_offer_;
   bool hold_invites_to_offer_ = false;
   bool hold_invites_to_answer_ = false;
-  std::deque<ThreadMessage> held_invites_to_offer_;
-  std::deque<ThreadMessage> held_invites_to_answer_;
+  std::deque<CallControl> held_invites_to_offer_;
+  std::deque<CallControl> held_invites_to_answer_;
   /** Any message to that side the predicate picks waits (a relay delivering out of order) until Released. */
-  std::function<bool(const ThreadMessage&)> hold_to_offer_;
-  std::function<bool(const ThreadMessage&)> hold_to_answer_;
-  std::deque<ThreadMessage> held_to_offer_any_;
-  std::deque<ThreadMessage> held_to_answer_any_;
+  std::function<bool(const CallControl&)> hold_to_offer_;
+  std::function<bool(const CallControl&)> hold_to_answer_;
+  std::deque<CallControl> held_to_offer_any_;
+  std::deque<CallControl> held_to_answer_any_;
 
   /** What was held goes on its way now, ahead of anything queued since, in the order it was sent. */
   void ReleaseHeld() {
@@ -285,9 +285,8 @@ protected:
     held_to_answer_any_.clear();
   }
 
-  static bool IsCallEnd(const ThreadMessage& msg) {
-    return msg.payload_json.find("call_leave") != std::string::npos ||
-           msg.payload_json.find("call_ended") != std::string::npos;
+  static bool IsCallEnd(const CallControl& msg) {
+    return msg.type == CallControlType::CallLeave || msg.type == CallControlType::CallEnded;
   }
 
   /** The other side's key for `call_id` (the tests' stand-in for the wrapped key). */
@@ -390,16 +389,11 @@ TEST_F(CallDualStackComposeTest, OfferInviteAcceptInCallLeave) {
 }
 
 /** The summary a side wrote, decoded (control type checked). */
-std::optional<CallSummaryDetail> SummaryOf(const ThreadMessage& message) {
-  auto payload = TryParseObject(message.payload_json);
-  if (!payload || payload->getString("control_type") != std::optional<std::string>("call_summary")) {
+std::optional<CallSummaryDetail> SummaryOf(const CallControl& line) {
+  if (line.type != CallControlType::CallSummary) {
     return std::nullopt;
   }
-  auto detail = payload->getString("detail");
-  if (!detail) {
-    return std::nullopt;
-  }
-  auto decoded = CallControlCodec::DecodeSummary(*detail);
+  auto decoded = CallControlCodec::DecodeSummary(line.detail_json);
   return decoded ? std::optional<CallSummaryDetail>(*decoded) : std::nullopt;
 }
 
@@ -411,16 +405,16 @@ TEST_F(CallDualStackComposeTest, TheStarterWritesOneSummaryIntoItsThread) {
 
   const std::string call_id = RunOfferAnswerInCallLeave(thread.id);
   ASSERT_FALSE(call_id.empty());
-  ASSERT_EQ(offer_.summaries.size(), 1u) << "one line per call, by its starter";
-  EXPECT_EQ(offer_.summaries.front().thread_id, thread.id);
-  const auto summary = SummaryOf(offer_.summaries.front());
+  ASSERT_EQ(offer_.lines->Sent().size(), 1u) << "one line per call, by its starter";
+  EXPECT_EQ(offer_.lines->Sent().front().chat_id, thread.id);
+  const auto summary = SummaryOf(offer_.lines->Sent().front().line);
   ASSERT_TRUE(summary);
   EXPECT_EQ(summary->call_id, call_id);
   EXPECT_EQ(summary->outcome, CallOutcome::Completed);
   EXPECT_TRUE(summary->duration_ms.has_value());
   EXPECT_FALSE(summary->group);
-  EXPECT_FALSE(offer_.summary_wakes.front()) << "a call the callee took is no news to it: no push";
-  EXPECT_TRUE(answer_.summaries.empty()) << "the invitee reads the starter's summary";
+  EXPECT_FALSE(offer_.lines->Sent().front().wake) << "a call the callee took is no news to it: no push";
+  EXPECT_TRUE(answer_.lines->Sent().empty()) << "the invitee reads the starter's summary";
 }
 
 TEST_F(CallDualStackComposeTest, TheCalleeFilesTheCallUnderItsOwnDm) {
@@ -450,12 +444,12 @@ TEST_F(CallDualStackComposeTest, HangingUpBeforeAnAnswerIsSummarizedAsCancelled)
     PumpWire();
     return !offer_.stack->HasActiveLocalCall();
   });
-  ASSERT_EQ(offer_.summaries.size(), 1u);
-  const auto summary = SummaryOf(offer_.summaries.front());
+  ASSERT_EQ(offer_.lines->Sent().size(), 1u);
+  const auto summary = SummaryOf(offer_.lines->Sent().front().line);
   ASSERT_TRUE(summary);
   EXPECT_EQ(summary->outcome, CallOutcome::Cancelled) << "rang, nobody answered: the callee missed it";
   EXPECT_FALSE(summary->duration_ms.has_value()) << "ringing is not talk time";
-  EXPECT_TRUE(offer_.summary_wakes.front()) << "a missed call wakes the callee, as its chat counts it news";
+  EXPECT_TRUE(offer_.lines->Sent().front().wake) << "a missed call wakes the callee, as its chat counts it news";
 }
 
 /** A direct thread on `side` for the other side's account. */

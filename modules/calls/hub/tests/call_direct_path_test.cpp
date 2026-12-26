@@ -18,7 +18,6 @@
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallTypes.h"
-#include "conversation/testing/InMemoryConversationStore.h"
 #include "live/types/ILiveTransport.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/runtime/AppRuntime.h"
@@ -439,8 +438,6 @@ protected:
     data_dir_ = std::filesystem::temp_directory_path() / ("pp_bridge_" + util::GenerateUuid());
     std::filesystem::remove_all(data_dir_);
     std::filesystem::create_directories(data_dir_);
-    store_ = std::make_unique<InMemoryConversationStore>();
-    ASSERT_TRUE(store_->ListThreads());
     sessions_ = std::make_unique<InMemoryCallSessionStore>();
     keys_ = std::make_unique<InMemoryCallMediaKeyStore>();
     ASSERT_TRUE(keys_->SetDek(TestDek()));
@@ -507,7 +504,6 @@ protected:
     }
     keys_.reset();
     sessions_.reset();
-    store_.reset();
     std::filesystem::remove_all(data_dir_);
     AppRuntime::ShutdownUI();
   }
@@ -598,7 +594,6 @@ protected:
   }
 
   std::filesystem::path data_dir_;
-  std::unique_ptr<InMemoryConversationStore> store_;
   std::unique_ptr<InMemoryCallSessionStore> sessions_;
   std::unique_ptr<InMemoryCallMediaKeyStore> keys_;
   std::unique_ptr<MediaEngine> media_;

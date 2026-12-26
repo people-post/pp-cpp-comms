@@ -15,9 +15,17 @@ into the other's fails its build.
 | `ICallBilling`: what a call to or from someone costs | pricing's `InitiationOffers` over the profile's book (`MakeCallBilling`) |
 | `ICallChats`: the chat a call starts from | the thread catalog (`MakeCallChats`) |
 | `ICallConversation`: where a call lands, a group's members, standing and copy | conversation's `ILiveSessionConversation` (`MakeCallConversation`) |
+| `CallControl`: one message of a call's control | a system message, `{"control_type":…,"detail":…}` (`CallMessages.h`; its bytes are the wire's) |
+| `CallDeliveryPorts`: control to a peer, to many, to our own other devices | delivery's control lane (`BindCallControlSends`) |
+| `ICallLines`: a call's line in its chat | a send into the chat's stream, or a row of the transcript (`MakeCallLines`) |
+| `CallInboundPort`: the control that comes, and whether a call goes on | delivery's `call` system-control family (`MakeCallInboundPort`) |
 | `CallCharge`, `CallInvitePolicy`, `CallChatKind`, `CallGroupCopyOrder` | pricing's and conversation's own words (`CallWords.h`) |
 
-What calls still include of the records themselves is `scripts/check/calls_records_includes.txt`, which only shrinks.
+**What it refuses on the way in** is what is no message of a call: a type this release does not know is not the family's, and a
+message without a detail goes no further. Whether a detail makes sense, and who may send it, is calls' to say.
+
+Calls include and link nothing of the records, their tests neither (`check_module_edges.py`); what needs both halves to be
+tested is here: the call stack over the records, and the membership bed.
 
 **How it is used:** the app links `pp_calls_binding` beside `pp_calls_hub` and gives the call stack what this module makes.
 Nothing in comms depends on it.

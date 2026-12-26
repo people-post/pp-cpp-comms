@@ -10,10 +10,10 @@
 #include "common/Error.h"
 #include "common/Module.h"
 #include "calls/ICallChats.h"
-#include "conversation/types/IThreadTranscript.h"
+#include "calls/ICallLines.h"
 #include "core/people/IContactBook.h"
 #include "core/people/types/ILocalAccount.h"
-#include "calls/hub/CallDeliveryPorts.h"
+#include "calls/CallDeliveryPorts.h"
 #include "live/LivePathPolicy.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallNodePorts.h"
@@ -29,7 +29,6 @@
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/hub/SharedPorts.h"
 #include "live/hub/LiveHopRelayDeps.h"
-#include "delivery/types/SystemControl.h"
 #include "live/types/ILiveTransport.h"
 
 #include <unordered_map>
@@ -56,13 +55,13 @@ namespace pp::calls {
 struct CallStackDeps {
   /** The chats a call starts from (a call's thread). */
   std::shared_ptr<const ICallChats> chats;
-  /** Where a call's summary lands when it cannot be sent. */
-  IThreadTranscript* transcript = nullptr;
+  /** Where a call's summary goes: its line in a chat. The stack keeps it while its sessions live. */
+  std::shared_ptr<ICallLines> lines;
   IContactBook* contacts = nullptr;
   const ILocalAccount* account = nullptr;
   /** What a call to or from someone costs (`calls_binding`'s, over the profile's book); null: calls are free. */
   std::shared_ptr<ICallBilling> billing;
-  /** Delivery + dial registration; filled from MeshDeliveryOrchestrator without typing it here. */
+  /** What goes out, and what the app does for calls beside it. */
   CallDeliveryPorts delivery;
   /**
    * The conversation a call belongs to: the thread an invite lands in, a group's members and standing (V058 3, V062).
@@ -75,8 +74,8 @@ struct CallStackDeps {
    * probes).
    */
   LiveDevice* live_device = nullptr;
-  /** Where call control is bound as a system-control family (after the session manager is built; unbound with it). */
-  SystemControlRegistry* system_controls = nullptr;
+  /** Where the stack's inbound side is bound (after the session manager is built; unbound with it). Unset: none comes. */
+  CallInboundPort inbound;
 
   /**
    * This node's mesh as live binds it (calls-through-live CT003): made by the mesh's owner, lent to every product on

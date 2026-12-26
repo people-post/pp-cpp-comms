@@ -6,7 +6,7 @@
 #include "calls/CallCharge.h"
 #include "common/Error.h"
 #include "common/Module.h"
-#include "conversation/types/ThreadRecordTypes.h"
+#include "calls/CallControl.h"
 #include "live/hub/LiveSessionView.h"
 
 #include <cstdint>
@@ -88,9 +88,7 @@ public:
   void ClearLastMediaErrorIf(const CallMediaError& seen) { device_.ClearLastMediaErrorIf(seen); }
 
   // --- What the peers send ---------------------------------------------------------------------
-  Roe<void> ApplyInboundControl(ThreadMessage& message, const std::string& sender_identity,
-                                std::optional<int64_t> relay_created_at_ms = std::nullopt,
-                                std::optional<int64_t> relay_server_time_ms = std::nullopt);
+  Roe<void> ApplyInboundControl(const InboundCallControl& received);
   /** Privacy: who may call us; an invite from outside is dropped silently. */
   void SetCallInvitePolicy(CallInvitePolicy policy) { inbound_call_policy_ = policy; }
   /**
@@ -113,18 +111,14 @@ private:
   /** The inbound gate (V057 4): `sender_identity` may send `type` about the detail's call. */
   bool SenderMaySend(CallControlType type, const std::string& detail_json, const std::string& sender_identity) const;
   /** The audience dropped this invite: tell on_invite_blocked_ (an invite that does not decode is only logged). */
-  void ReportBlockedInvite(const std::string& detail_json, const std::string& sender_identity,
-                           const ThreadMessage& message, std::optional<int64_t> relay_created_at_ms,
-                           std::optional<int64_t> relay_server_time_ms);
+  void ReportBlockedInvite(const InboundCallControl& received);
   /** The control's call (its detail's call_id) has `sender_identity` as initiator or current participant. */
   bool SenderIsInCall(const std::string& detail_json, const std::string& sender_identity) const;
   bool SenderIsJoined(const std::string& detail_json, const std::string& sender_identity) const;
   /** V053: the call was offered to the sender (a group call): it may ask to join, or say it ended. */
   bool SenderMayJoin(const std::string& detail_json, const std::string& sender_identity) const;
   // Inbound call-control arms — thin delegates to the workflow and the call's media.
-  Roe<void> HandleInboundInvite(const std::string& detail_json, const std::string& sender_identity,
-                                const ThreadMessage& message, std::optional<int64_t> relay_created_at_ms,
-                                std::optional<int64_t> relay_server_time_ms, const std::string& local_identity);
+  Roe<void> HandleInboundInvite(const InboundCallControl& received, const std::string& local_identity);
   Roe<void> HandleInboundAccept(const std::string& detail_json, const std::string& sender_identity,
                                 const std::string& local_identity);
   Roe<void> HandleInboundDecline(const std::string& detail_json, const std::string& sender_identity);

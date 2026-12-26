@@ -2,12 +2,12 @@
 
 #include "common/Error.h"
 #include "common/Module.h"
-#include "conversation/types/IThreadTranscript.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallSummaryLogic.h"
+#include "calls/ICallLines.h"
 #include "calls/ICallSessionReader.h"
 #include "core/people/types/ILocalAccount.h"
-#include "calls/hub/CallDeliveryPorts.h"
+#include "calls/CallDeliveryPorts.h"
 
 #include <functional>
 #include <optional>
@@ -24,7 +24,7 @@ namespace pp::calls {
  */
 class CallControlClient : public Module {
 public:
-  CallControlClient(IThreadTranscript& transcript, const ILocalAccount& account, const ICallSessionReader& sessions,
+  CallControlClient(ICallLines& lines, const ILocalAccount& account, const ICallSessionReader& sessions,
                     const CallDeliveryPorts& delivery);
 
   Roe<std::string> LocalAccountIdentity() const;
@@ -57,7 +57,7 @@ public:
                          const std::string& media_key_id, const ByteVector& key_bytes, const CallRemovals& removals);
 
 private:
-  IThreadTranscript& transcript_;
+  ICallLines& lines_;
   const ILocalAccount& account_;
   const ICallSessionReader& sessions_;
   const CallDeliveryPorts& delivery_;

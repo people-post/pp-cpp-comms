@@ -22,8 +22,7 @@
 #include "calls/ICallSessionStore.h"
 #include "calls/CallTypes.h"
 #include "calls/testing/FakeCallChats.h"
-#include "conversation/testing/InMemoryConversationStore.h"
-#include "conversation/types/ThreadRecordTypes.h"
+#include "calls/testing/FakeCallMessages.h"
 #include "common/ValueJson.h"
 #include "live/types/ILiveTransport.h"
 #include "core/people/ContactsStore.h"
@@ -148,17 +147,6 @@ public:
   test::InboundHelloFake inbound;
 };
 
-/** Unwrap a sent CallAccept's control-message payload_json ({"control_type":..,"detail":..}) and
- *  decode its detail — mirrors CallSessionManager::SendCallDirectMessage's wire wrapping. */
-Roe<CallAcceptDetail> DecodeSentAccept(const std::string& payload_json) {
-  auto payload = TryParseObject(payload_json);
-  auto detail_json = payload ? payload->getString("detail") : std::nullopt;
-  if (!detail_json) {
-    return Error("sent payload missing detail");
-  }
-  return CallControlCodec::DecodeAccept(*detail_json);
-}
-
 void DrainUntil(const std::function<bool()>& done, int max_ms = 4000) {
   const int slices = std::max(1, max_ms / 10);
   for (int i = 0; i < slices; ++i) {
@@ -182,8 +170,6 @@ protected:
     std::filesystem::remove_all(data_dir_);
     std::filesystem::create_directories(data_dir_);
 
-    store_ = std::make_unique<InMemoryConversationStore>();
-    ASSERT_TRUE(store_->ListThreads());
     sessions_ = std::make_unique<FailingCallSessionStore>();
     keys_ = std::make_unique<InMemoryCallMediaKeyStore>();
     ASSERT_TRUE(keys_->SetDek(TestDek()));
@@ -202,50 +188,43 @@ protected:
     transport_ = std::make_unique<FakeCallMediaTransport>();
 
     CallDeliveryPorts delivery;
-    delivery.send_control = [this](const std::string& peer, const ThreadMessage& control, bool urgent) -> Roe<void> {
+    delivery.send_control = [this](const std::string& peer, const CallControl& control, bool urgent) -> Roe<void> {
       if (fail_sends_ || peer == unreachable_peer_) {
         return Error("offline (test)");
       }
-      const ThreadMessage& msg = control;
       ++sent_control_messages_;
-      last_sent_payload_ = msg.payload_json;
-      if (auto payload = TryParseObject(msg.payload_json); payload) {
-        const auto type = payload->getString("control_type");
-        if (type == "call_accept") {
-          last_sent_accept_payload_ = msg.payload_json;
-        } else if (type == "call_roster") {
+      last_sent_ = control;
+      switch (control.type) {
+        case CallControlType::CallAccept:
+          last_sent_accept_ = control.detail_json;
+          break;
+        case CallControlType::CallRoster:
           ++sent_rosters_;
           rosters_sent_to_.push_back(peer);
-          last_sent_roster_payload_ = msg.payload_json;
-        } else if (type == "call_invite") {
+          last_sent_roster_ = control.detail_json;
+          break;
+        case CallControlType::CallInvite:
           invite_urgent_.push_back(urgent);
-          last_sent_invite_payload_ = msg.payload_json;
+          last_sent_invite_ = control.detail_json;
           invites_sent_to_.push_back(peer);
-        } else if (type == "call_ended") {
+          break;
+        case CallControlType::CallEnded:
           ++sent_ended_;
-        } else if (type == "call_media_key") {
+          break;
+        case CallControlType::CallMediaKey:
           media_keys_sent_to_.push_back(peer);
-          last_sent_key_payload_ = msg.payload_json;
-        } else if (type == "call_remove") {
+          last_sent_key_ = control.detail_json;
+          break;
+        case CallControlType::CallRemove:
           removes_sent_to_.push_back(peer);
-          last_sent_remove_payload_ = msg.payload_json;
-        }
+          last_sent_remove_ = control.detail_json;
+          break;
+        default:
+          break;
       }
       return {};
     };
     delivery.send_control_to_many = ControlSendsOneByOne(delivery.send_control);
-    delivery.send_to_thread = [this](const std::string& thread_id, const std::string& text,
-                                     const SendRelayOptions& options) -> Roe<ThreadMessage> {
-      ThreadMessage msg;
-      msg.id = util::GenerateUuid();
-      msg.thread_id = thread_id;
-      msg.text = text;
-      msg.sender_contact_id = kLocalSelfContactId;
-      msg.content_type = options.content_type.value_or(ChatContentType::System);
-      msg.payload_json = options.payload_json.value_or("");
-      summaries_.push_back(msg);
-      return msg;
-    };
     delivery.sync_inbox_from_wake = [this](bool /*force*/) { ++inbox_syncs_; };
     delivery.note_missed_group_call = [this](const std::string& thread_id, bool video) {
       missed_group_calls_.push_back({thread_id, video});
@@ -272,7 +251,7 @@ protected:
     reads_ = std::make_unique<CallReads>(*sessions_, *identity_, *chats_, &conversation_, nullptr);
     host_ = std::make_unique<LiveHost>(LiveHost::Deps{media_port_.get()});
     host_->UseDevice(&live_device_);
-    device_ = std::make_unique<CallDevice>(*chats_, *store_, *contacts_, *identity_, *sessions_, *reads_, *keys_,
+    device_ = std::make_unique<CallDevice>(*chats_, lines_, *contacts_, *identity_, *sessions_, *reads_, *keys_,
                                            std::move(delivery), &conversation_, *host_);
     csm_ = std::make_unique<CallSessionManager>(*device_);
     device_->SetOutbox(csm_events_.Get()); // the fixture plays the stack
@@ -319,14 +298,13 @@ protected:
     sessions_.reset();
     identity_.reset();
     contacts_.reset();
-    store_.reset();
     AppRuntime::ShutdownUI();
     // Never throw from TearDown — Windows "file in use" must not abort the suite.
     std::error_code ec;
     std::filesystem::remove_all(data_dir_, ec);
   }
 
-  Roe<ThreadMessage> MakeInviteMessage(const std::string& call_id, std::optional<int64_t> expires_at = std::nullopt,
+  InboundCallControl MakeInviteMessage(const std::string& call_id, std::optional<int64_t> expires_at = std::nullopt,
                                        std::optional<bool> video_allowed = std::nullopt,
                                        std::optional<std::string> group_id = std::nullopt,
                                        std::vector<std::string> circuit_parked = {}) {
@@ -348,18 +326,14 @@ protected:
       invite.expires_at = util::NowUnixMs() + kDefaultCallInviteTtlMs;
     }
     auto detail = CallControlCodec::EncodeInvite(invite);
-    if (!detail) {
-      return detail.error();
-    }
-    return CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallInvite, "Incoming call", *detail,
-                                                "account:peer");
+    EXPECT_TRUE(detail);
+    return ControlFrom(CallControlType::CallInvite, detail ? *detail : std::string(), "account:peer");
   }
 
   /** Answerer Invite → AcceptClicked → Leave → Ended. Returns false on assertion failure path. */
   void RunAnswererInviteAcceptLeave(const std::string& call_id) {
-    auto msg = MakeInviteMessage(call_id);
-    ASSERT_TRUE(msg) << msg.error().message;
-    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+    const InboundCallControl msg = MakeInviteMessage(call_id);
+    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
     ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
     OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
@@ -429,11 +403,8 @@ protected:
     if (!detail) {
       return detail.error();
     }
-    auto msg = CallControlCodec::BuildSystemMessage("thread:1", CallControlType::CallLeave, "Left", *detail, who);
-    if (!msg) {
-      return msg.error();
-    }
-    return OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, who); });
+    const InboundCallControl msg = ControlFrom(CallControlType::CallLeave, *detail, who);
+    return OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); });
   }
 
   /** The live call's peers (empty: no live call). */
@@ -489,7 +460,7 @@ protected:
   }
 
   std::filesystem::path data_dir_;
-  std::unique_ptr<InMemoryConversationStore> store_;
+  FakeCallLines lines_;
   const std::unique_ptr<FakeCallChats> chats_ = std::make_unique<FakeCallChats>();
   /** The in-memory rows; their reads can be made to fail. */
   std::unique_ptr<FailingCallSessionStore> sessions_;
@@ -522,25 +493,24 @@ protected:
   /** Sends to this peer fail (no route). */
   std::string unreachable_peer_;
   std::atomic<int> inbox_syncs_{0}; // bumped from the deferred-key poll on workers
-  std::string last_sent_payload_;
+  CallControl last_sent_;
   /** The last CallAccept on the wire (the answerer start may send more after it). */
-  std::string last_sent_accept_payload_;
+  std::string last_sent_accept_;
   int sent_rosters_ = 0;
   std::vector<std::string> media_keys_sent_to_; // who each call_media_key went to, in order
   std::vector<std::string> invites_sent_to_;    // who each call_invite went to, in order
   std::vector<std::string> removes_sent_to_;    // who each call_remove went to, in order
   std::vector<std::string> rosters_sent_to_;    // who each call_roster went to, in order
-  std::string last_sent_roster_payload_;
-  std::string last_sent_key_payload_;
-  std::string last_sent_remove_payload_;
+  std::string last_sent_roster_;
+  std::string last_sent_key_;
+  std::string last_sent_remove_;
   /** Who the calls asked to get our relay grant, in order. */
   std::vector<std::string> granted_;
   /** CallEnded put on the wire. */
   int sent_ended_ = 0;
   /** `urgent` of every CallInvite put on the wire, in order. */
   std::vector<bool> invite_urgent_;
-  std::string last_sent_invite_payload_;
-  std::vector<ThreadMessage> summaries_;
+  std::string last_sent_invite_;
   /** Each group call that rang here unanswered and undeclined, as the device told the app (thread, video). */
   std::vector<std::pair<std::string, bool>> missed_group_calls_;
   /** V062: bind the group standing port (set before SetUp); the roster it reads; whether one is held here. */
@@ -551,10 +521,9 @@ protected:
 
 TEST_F(CallSessionInboundComposeTest, InboundInviteCreatesPendingAndRingingSession) {
   const std::string call_id = "call:invite-1";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg) << msg.error().message;
+  const InboundCallControl msg = MakeInviteMessage(call_id);
 
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); })) << "inbound invite";
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(SentBy(msg, "account:peer")); })) << "inbound invite";
 
   auto pending = reads_->TopPendingInvite();
   ASSERT_TRUE(pending && pending->has_value());
@@ -575,10 +544,9 @@ TEST_F(CallSessionInboundComposeTest, InboundInviteCreatesPendingAndRingingSessi
 // would ring as peer and make peer the call's initiator: it does not ring at all.
 TEST_F(CallSessionInboundComposeTest, AnInviteNamingSomeoneElseAsTheCallerDoesNotRing) {
   const std::string call_id = "call:spoofed-inviter";
-  auto msg = MakeInviteMessage(call_id); // inviter_identity "account:peer"
-  ASSERT_TRUE(msg) << msg.error().message;
+  const InboundCallControl msg = MakeInviteMessage(call_id); // inviter_identity "account:peer"
 
-  (void)OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:mallory"); });
+  (void)OnCallsOwner([&] { return csm_->ApplyInboundControl(SentBy(msg, "account:mallory")); });
 
   auto pending = reads_->TopPendingInvite();
   EXPECT_FALSE(pending && pending->has_value()) << "no ring for a forged caller";
@@ -588,27 +556,46 @@ TEST_F(CallSessionInboundComposeTest, AnInviteNamingSomeoneElseAsTheCallerDoesNo
 
 TEST_F(CallSessionInboundComposeTest, StaleInviteDroppedByRelayAge) {
   const std::string call_id = "call:stale";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
+  const InboundCallControl msg = MakeInviteMessage(call_id);
 
   const int64_t created = 1'000;
   const int64_t relay_now = created + kDefaultCallInviteTtlMs + kCallInviteRelayAgeSlackMs + 1;
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer", created, relay_now); }));
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(Relayed(msg, created, relay_now)); }));
 
   auto pending = reads_->TopPendingInvite();
   ASSERT_TRUE(pending);
   EXPECT_FALSE(pending->has_value());
 }
 
+// A ring is of when its sender says it called; of now when it does not say.
+TEST_F(CallSessionInboundComposeTest, ARingIsOfWhenItsInviteWasSent) {
+  InboundCallControl msg = MakeInviteMessage("call:when");
+  msg.sent_at_ms = 5'000;
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
+  auto pending = sessions_->LoadPendingInvite("call:when", local_identity_);
+  ASSERT_TRUE(pending && pending->has_value());
+  EXPECT_EQ((*pending)->created_at, 5'000);
+  auto session = sessions_->LoadSession("call:when");
+  ASSERT_TRUE(session && session->has_value());
+  EXPECT_EQ((*session)->created_at, 5'000);
+
+  const int64_t before = util::NowUnixMs();
+  msg = MakeInviteMessage("call:when-unsaid");
+  msg.sent_at_ms = 0;
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
+  pending = sessions_->LoadPendingInvite("call:when-unsaid", local_identity_);
+  ASSERT_TRUE(pending && pending->has_value());
+  EXPECT_GE((*pending)->created_at, before);
+}
+
 // An invite read after the call ended here (its leave came first, or a replay) rings nothing.
 TEST_F(CallSessionInboundComposeTest, AReplayedInviteForACallAlreadyEndedRingsNothing) {
   const std::string call_id = "call:over";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->DeclineInvite(call_id); }));
 
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); })); // the replay
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); })); // the replay
   auto pending = reads_->TopPendingInvite();
   ASSERT_TRUE(pending);
   EXPECT_FALSE(pending->has_value());
@@ -630,9 +617,8 @@ TEST_F(CallSessionInboundComposeTest, AReplayedInviteForACallAlreadyEndedRingsNo
 // A group call someone else started rang here and ran out: the chat is told once, however often the sweep runs.
 TEST_F(CallSessionInboundComposeTest, AGroupRingThatRunsOutIsReportedMissedOnce) {
   const std::string call_id = "call:group-ring-out";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPIRE_RING_AND_SWEEP(call_id);
   ASSERT_EQ(missed_group_calls_.size(), 1u);
   EXPECT_EQ(missed_group_calls_[0].first, "thread:g1");
@@ -649,9 +635,8 @@ TEST_F(CallSessionInboundComposeTest, TheMissedGroupRingMemoryIsBounded) {
   const size_t rings = CallSessionWorkflow::kMissedGroupRingsRemembered + 5;
   for (size_t i = 0; i < rings; ++i) {
     const std::string call_id = "call:group-bound-" + std::to_string(i);
-    auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
-    ASSERT_TRUE(msg);
-    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+    const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
+    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
     EXPIRE_RING_AND_SWEEP(call_id);
   }
   EXPECT_EQ(missed_group_calls_.size(), rings) << "each ring was reported once";
@@ -662,57 +647,50 @@ TEST_F(CallSessionInboundComposeTest, TheMissedGroupRingMemoryIsBounded) {
 
 TEST_F(CallSessionInboundComposeTest, AGroupRingTheOthersEndedWhileItRangIsMissed) {
   const std::string call_id = "call:group-ring-ended";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   CallEndedDetail ended;
   ended.call_id = call_id;
   auto detail = CallControlCodec::EncodeEnded(ended);
   ASSERT_TRUE(detail);
-  auto end_msg = CallControlCodec::BuildSystemMessage("thread:g1", CallControlType::CallEnded, "Call ended", *detail,
-                                                      "account:peer");
-  ASSERT_TRUE(end_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*end_msg, "account:peer"); }));
+  const InboundCallControl end_msg = ControlFrom(CallControlType::CallEnded, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(end_msg); }));
   EXPECT_EQ(missed_group_calls_.size(), 1u);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*end_msg, "account:peer"); })); // a replay
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(end_msg); })); // a replay
   EXPECT_EQ(missed_group_calls_.size(), 1u);
 }
 
 TEST_F(CallSessionInboundComposeTest, ADeclinedGroupRingIsNotMissed) {
   const std::string call_id = "call:group-ring-declined";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->DeclineInvite(call_id); }));
   EXPECT_TRUE(missed_group_calls_.empty());
 }
 
 TEST_F(CallSessionInboundComposeTest, AOneToOneRingThatRunsOutIsNotReportedHere) {
   const std::string call_id = "call:one-ring-out";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPIRE_RING_AND_SWEEP(call_id);
   EXPECT_TRUE(missed_group_calls_.empty()) << "the caller's summary message is the 1:1 path";
 }
 
 TEST_F(CallSessionInboundComposeTest, AGroupInviteTooLateToRingIsMissedOnce) {
   const std::string call_id = "call:group-stale";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
-  ASSERT_TRUE(msg);
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, "g1");
   const int64_t created = 1'000;
   const int64_t relay_now = created + kDefaultCallInviteTtlMs + kCallInviteRelayAgeSlackMs + 1;
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer", created, relay_now); }));
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(Relayed(msg, created, relay_now)); }));
   EXPECT_EQ(missed_group_calls_.size(), 1u);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer", created, relay_now); }));
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(Relayed(msg, created, relay_now)); }));
   EXPECT_EQ(missed_group_calls_.size(), 1u) << "a replay of the invite counts nothing more";
 }
 
 TEST_F(CallSessionInboundComposeTest, DeclineClearsPendingInvite) {
   const std::string call_id = "call:decline";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->DeclineInvite(call_id); })) << "decline";
   auto pending = reads_->TopPendingInvite();
@@ -725,9 +703,8 @@ TEST_F(CallSessionInboundComposeTest, DeclineClearsPendingInvite) {
 // the invite's lifetime, the participant Declined, and a new call can be placed at once.
 TEST_F(CallSessionInboundComposeTest, ADeclineWhoseSendIsRefusedStillClearsTheInviteAndFreesTheLine) {
   const std::string call_id = "call:decline-refused";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   fail_sends_ = true;
   const int sent_before = sent_control_messages_;
@@ -757,9 +734,8 @@ TEST_F(CallSessionInboundComposeTest, ADeclineWhoseSendIsRefusedStillClearsTheIn
 // circuit park, so it has already gone through by the second click).
 TEST_F(CallSessionInboundComposeTest, AcceptClickedDedupesWhileInFlight) {
   const std::string call_id = "call:dedupe";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   int parks = 0;
   device_->NodePorts().park_circuit = ([&](int /*timeout_ms*/, std::function<void(bool)> /*done*/) { ++parks; });
@@ -777,9 +753,8 @@ TEST_F(CallSessionInboundComposeTest, AcceptClickedDedupesWhileInFlight) {
 // answer for the whole park (≤ 12 s). The accept commits at once; the park lands when it lands.
 TEST_F(CallSessionInboundComposeTest, AcceptParksWithoutWaitingForThePark) {
   const std::string call_id = "call:park";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   std::function<void(bool)> park_done;
@@ -804,9 +779,8 @@ TEST_F(CallSessionInboundComposeTest, AcceptParksWithoutWaitingForThePark) {
 TEST_F(CallSessionInboundComposeTest, InviteAcceptLeaveProductCompose) {
   // B-CALL-DIRECT product glue: Invite → AcceptClicked → media → Leave → Idle.
   const std::string call_id = "call:compose";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
@@ -831,9 +805,8 @@ TEST_F(CallSessionInboundComposeTest, InviteAcceptLeaveProductCompose) {
   EXPECT_EQ((*active)->call_id, call_id);
 
   // Duplicate invite while Joined must not demote to Ringing.
-  auto again = MakeInviteMessage(call_id);
-  ASSERT_TRUE(again);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*again, "account:peer"); }));
+  const InboundCallControl again = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(again); }));
   auto self = sessions_->FindParticipant(call_id, local_identity_);
   ASSERT_TRUE(self && self->has_value());
   EXPECT_EQ((*self)->state, CallParticipantState::Joined);
@@ -874,9 +847,8 @@ TEST_F(CallSessionInboundComposeTest, InviteAcceptLeaveKCycleTeardown) {
 TEST_F(CallSessionInboundComposeTest, WireSkewStaleInviteDropped) {
   const std::string call_id = "call:wire-stale";
   const int64_t expires = util::NowUnixMs() - kCallInviteWireSkewSlackMs - 1;
-  auto msg = MakeInviteMessage(call_id, expires);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, expires);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto pending = reads_->TopPendingInvite();
   ASSERT_TRUE(pending);
@@ -917,10 +889,8 @@ TEST_F(CallSessionInboundComposeTest, InboundCallEndedEndsActiveSession) {
   ended.duration_ms = 1500;
   auto detail = CallControlCodec::EncodeEnded(ended);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:1", CallControlType::CallEnded, "Call ended", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallEnded, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto loaded = sessions_->LoadSession(call_id);
   ASSERT_TRUE(loaded && loaded->has_value());
@@ -949,10 +919,8 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
   accept.libp2p_peer_id = "12D3KooWPeer";
   auto detail = CallControlCodec::EncodeAccept(accept);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallAccept, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   OnCallsOwner([&] {
     CallMedia* call = device_->CallMediaOf().Find(call_id);
@@ -978,14 +946,13 @@ TEST_F(CallSessionInboundComposeTest, AcceptAdvertisesTheRelaysWeAreParkedOn) {
     device_->NodePorts().parked_relays = ([]() { return std::vector<std::string>{"QmRelayA", "QmRelayB"}; });
     return Roe<void>{};
   });
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   const Roe<void> accepted = OnCallsOwner([&] { return csm_->AcceptInvite(call_id); });
   ASSERT_TRUE(accepted) << accepted.error().message;
 
-  auto sent = DecodeSentAccept(last_sent_accept_payload_);
+  auto sent = CallControlCodec::DecodeAccept(last_sent_accept_);
   ASSERT_TRUE(sent);
   EXPECT_EQ(sent->circuit_parked, (std::vector<std::string>{"QmRelayA", "QmRelayB"}));
 }
@@ -1010,10 +977,8 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptReportsTheAnswerersParkedRela
   accept.circuit_parked = {"QmRelayC", "QmRelayD"};
   auto detail = CallControlCodec::EncodeAccept(accept);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallAccept, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPECT_EQ(noted_call, call_id);
   EXPECT_EQ(noted_relays, (std::vector<std::string>{"QmRelayC", "QmRelayD"}));
 }
@@ -1021,18 +986,15 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptReportsTheAnswerersParkedRela
 // H013: a give-up counts only from the call's own peer.
 TEST_F(CallSessionInboundComposeTest, AConnectGiveUpFromSomeoneElseIsIgnored) {
   const std::string call_id = "call:give-up-other";
-  auto invite = MakeInviteMessage(call_id);
-  ASSERT_TRUE(invite);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*invite, "account:peer"); }));
+  const InboundCallControl invite = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(invite); }));
   CallConnectGiveUpDetail give_up;
   give_up.call_id = call_id;
   give_up.identity = "account:mallory";
   auto detail = CallControlCodec::EncodeConnectGiveUp(give_up);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallConnectGiveUp, "", *detail,
-                                                  "account:mallory");
-  ASSERT_TRUE(msg);
-  EXPECT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:mallory"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallConnectGiveUp, *detail, "account:mallory");
+  EXPECT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPECT_TRUE(device_->Live().Find(call_id) && device_->Live().Find(call_id)->IsOpen()) << "not the peer's: ignored";
 }
 
@@ -1040,9 +1002,8 @@ TEST_F(CallSessionInboundComposeTest, AConnectGiveUpFromSomeoneElseIsIgnored) {
 // narrow its own session and send Accept.video_allowed=false.
 TEST_F(CallSessionInboundComposeTest, VoiceOnlyAnswerNarrowsCalleeSessionAndSendsFalse) {
   const std::string call_id = "call:voice-only-narrow";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, /*video_allowed=*/true);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, /*video_allowed=*/true);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   OnCallsOwner([&] { return csm_->SetPendingAcceptVoiceOnly(true); });
@@ -1053,7 +1014,7 @@ TEST_F(CallSessionInboundComposeTest, VoiceOnlyAnswerNarrowsCalleeSessionAndSend
   ASSERT_TRUE(session && session->has_value());
   EXPECT_FALSE((*session)->video_allowed);
 
-  auto sent = DecodeSentAccept(last_sent_accept_payload_);
+  auto sent = CallControlCodec::DecodeAccept(last_sent_accept_);
   ASSERT_TRUE(sent);
   ASSERT_TRUE(sent->video_allowed.has_value());
   EXPECT_FALSE(*sent->video_allowed);
@@ -1062,16 +1023,15 @@ TEST_F(CallSessionInboundComposeTest, VoiceOnlyAnswerNarrowsCalleeSessionAndSend
 // A voice-only accept on a call that was already voice-only writes nothing extra on the wire.
 TEST_F(CallSessionInboundComposeTest, VoiceOnlyAnswerOnVoiceCallWritesNothing) {
   const std::string call_id = "call:voice-only-noop";
-  auto msg = MakeInviteMessage(call_id); // voice invite (video_allowed=false)
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id); // voice invite (video_allowed=false)
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   OnCallsOwner([&] { return csm_->SetPendingAcceptVoiceOnly(true); });
   const Roe<void> accepted = OnCallsOwner([&] { return csm_->AcceptInvite(call_id); });
   EXPECT_TRUE(accepted) << accepted.error().message;
 
-  auto sent = DecodeSentAccept(last_sent_accept_payload_);
+  auto sent = CallControlCodec::DecodeAccept(last_sent_accept_);
   ASSERT_TRUE(sent);
   EXPECT_FALSE(sent->video_allowed.has_value());
 
@@ -1083,9 +1043,8 @@ TEST_F(CallSessionInboundComposeTest, VoiceOnlyAnswerOnVoiceCallWritesNothing) {
 // Our accept's roster fan-out is a follow-up the owner runs after the accept reported.
 TEST_F(CallSessionInboundComposeTest, AcceptFansOutTheRoster) {
   const std::string call_id = "call:roster-after-accept";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->AcceptInvite(call_id); }));
   DrainUntil([&] { return sent_rosters_ > 0; }, 500);
@@ -1096,9 +1055,8 @@ TEST_F(CallSessionInboundComposeTest, AcceptFansOutTheRoster) {
 // a stranger's held to 3 an hour (the lab's stranger calls, grown calls).
 TEST_F(CallSessionInboundComposeTest, AnsweringACallGrantsTheCaller) {
   const std::string call_id = "call:grant-on-answer";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPECT_TRUE(granted_.empty()) << "ringing grants nobody: the call is not answered yet";
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->AcceptInvite(call_id); }));
@@ -1118,10 +1076,8 @@ TEST_F(CallSessionInboundComposeTest, SomeoneJoiningACallWeAreInIsGrantedByItsOw
   accept.libp2p_peer_id = "12D3KooWPeer";
   auto accept_detail = CallControlCodec::EncodeAccept(accept);
   ASSERT_TRUE(accept_detail);
-  auto accepted = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted",
-                                                       *accept_detail, "account:peer");
-  ASSERT_TRUE(accepted);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*accepted, "account:peer"); }));
+  const InboundCallControl accepted = ControlFrom(CallControlType::CallAccept, *accept_detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(accepted); }));
   EXPECT_EQ(granted_, std::vector<std::string>{"account:peer"}) << "the callee answered our call";
 
   // Someone in the call invited Carol (their roster made her a ringing participant here); she joined, and her
@@ -1142,10 +1098,8 @@ TEST_F(CallSessionInboundComposeTest, SomeoneJoiningACallWeAreInIsGrantedByItsOw
   }
   auto detail = CallControlCodec::EncodeRoster(roster);
   ASSERT_TRUE(detail);
-  auto from_carol = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallRoster, "Call roster",
-                                                         *detail, "account:carol");
-  ASSERT_TRUE(from_carol);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*from_carol, "account:carol"); }));
+  const InboundCallControl from_carol = ControlFrom(CallControlType::CallRoster, *detail, "account:carol");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(from_carol); }));
   EXPECT_EQ(granted_, (std::vector<std::string>{"account:peer", "account:carol"}))
       << "Carol, by her own roster; not Dave, whom only her roster names";
 }
@@ -1154,9 +1108,8 @@ TEST_F(CallSessionInboundComposeTest, SomeoneJoiningACallWeAreInIsGrantedByItsOw
 // the owner has not run yet.
 TEST_F(CallSessionInboundComposeTest, DropFollowUpsDropsAQueuedRosterFanOut) {
   const std::string call_id = "call:roster-dropped";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   bool accepted = false;
   OnCallsOwner([&] {
@@ -1171,15 +1124,14 @@ TEST_F(CallSessionInboundComposeTest, DropFollowUpsDropsAQueuedRosterFanOut) {
 // A normal (video) accept on a video invite leaves the field unset and keeps video_allowed=true.
 TEST_F(CallSessionInboundComposeTest, VideoAnswerLeavesFieldUnset) {
   const std::string call_id = "call:video-answer-normal";
-  auto msg = MakeInviteMessage(call_id, std::nullopt, /*video_allowed=*/true);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id, std::nullopt, /*video_allowed=*/true);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   const Roe<void> accepted = OnCallsOwner([&] { return csm_->AcceptInvite(call_id); });
   EXPECT_TRUE(accepted) << accepted.error().message;
 
-  auto sent = DecodeSentAccept(last_sent_accept_payload_);
+  auto sent = CallControlCodec::DecodeAccept(last_sent_accept_);
   ASSERT_TRUE(sent);
   EXPECT_FALSE(sent->video_allowed.has_value());
 
@@ -1202,10 +1154,8 @@ TEST_F(CallSessionInboundComposeTest, CallerNarrowsOnVoiceOnlyAccept) {
   accept.video_allowed = false;
   auto detail = CallControlCodec::EncodeAccept(accept);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallAccept, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto video_allowed = reads_->VideoAllowedForCall(call_id);
   ASSERT_TRUE(video_allowed && video_allowed->has_value());
@@ -1240,10 +1190,8 @@ TEST_F(CallSessionInboundComposeTest, PeerRosterNeverOverwritesOwnMediaState) {
   roster.participants = {stale_self, peer};
   auto detail = CallControlCodec::EncodeRoster(roster);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallRoster, "Call roster", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallRoster, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto after = sessions_->FindParticipant(call_id, local_identity_);
   ASSERT_TRUE(after && after->has_value());
@@ -1266,10 +1214,8 @@ TEST_F(CallSessionInboundComposeTest, CallerIgnoresMissingFieldAndNeverRewidens)
   narrow_accept.video_allowed = false;
   auto narrow_detail = CallControlCodec::EncodeAccept(narrow_accept);
   ASSERT_TRUE(narrow_detail);
-  auto narrow_msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted",
-                                                         *narrow_detail, "account:peer");
-  ASSERT_TRUE(narrow_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*narrow_msg, "account:peer"); }));
+  const InboundCallControl narrow_msg = ControlFrom(CallControlType::CallAccept, *narrow_detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(narrow_msg); }));
   auto after_narrow = reads_->VideoAllowedForCall(call_id);
   ASSERT_TRUE(after_narrow && after_narrow->has_value());
   ASSERT_FALSE(**after_narrow);
@@ -1279,10 +1225,8 @@ TEST_F(CallSessionInboundComposeTest, CallerIgnoresMissingFieldAndNeverRewidens)
   replay_accept.identity = "account:peer";
   auto replay_detail = CallControlCodec::EncodeAccept(replay_accept);
   ASSERT_TRUE(replay_detail);
-  auto replay_msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted",
-                                                         *replay_detail, "account:peer");
-  ASSERT_TRUE(replay_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*replay_msg, "account:peer"); }));
+  const InboundCallControl replay_msg = ControlFrom(CallControlType::CallAccept, *replay_detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(replay_msg); }));
   auto after_replay = reads_->VideoAllowedForCall(call_id);
   ASSERT_TRUE(after_replay && after_replay->has_value());
   EXPECT_FALSE(**after_replay) << "a replayed Accept without video_allowed must not re-widen the call";
@@ -1294,10 +1238,8 @@ TEST_F(CallSessionInboundComposeTest, CallerIgnoresMissingFieldAndNeverRewidens)
   plain_accept.identity = "account:peer";
   auto plain_detail = CallControlCodec::EncodeAccept(plain_accept);
   ASSERT_TRUE(plain_detail);
-  auto plain_msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted",
-                                                        *plain_detail, "account:peer");
-  ASSERT_TRUE(plain_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*plain_msg, "account:peer"); }));
+  const InboundCallControl plain_msg = ControlFrom(CallControlType::CallAccept, *plain_detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(plain_msg); }));
   auto fresh_video_allowed = reads_->VideoAllowedForCall(call_id2);
   ASSERT_TRUE(fresh_video_allowed && fresh_video_allowed->has_value());
   EXPECT_TRUE(**fresh_video_allowed);
@@ -1343,10 +1285,8 @@ TEST_F(CallSessionInboundComposeTest, GroupVoiceAnswerDoesNotNarrowCaller) {
   accept.video_allowed = false;
   auto detail = CallControlCodec::EncodeAccept(accept);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                  "account:peer1");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer1"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallAccept, *detail, "account:peer1");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto video_allowed = reads_->VideoAllowedForCall(call_id);
   ASSERT_TRUE(video_allowed && video_allowed->has_value());
@@ -1379,10 +1319,8 @@ TEST_F(CallSessionInboundComposeTest, VoiceAnswerNarrowingFollowsTheCallOrigin) 
     accept.video_allowed = false;
     auto detail = CallControlCodec::EncodeAccept(accept);
     ASSERT_TRUE(detail);
-    auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                    "account:peer");
-    ASSERT_TRUE(msg);
-    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+    const InboundCallControl msg = ControlFrom(CallControlType::CallAccept, *detail, "account:peer");
+    ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   }
   auto group_allowed = reads_->VideoAllowedForCall(group_call);
   ASSERT_TRUE(group_allowed && group_allowed->has_value());
@@ -1397,9 +1335,8 @@ TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
   // coming: answering it fails the connect at once, which ends the call (LS009 change 1), and a key sent later as
   // CallMediaKey starts nothing.
   const std::string call_id = "call:media-key";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
@@ -1422,10 +1359,8 @@ TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
   key_detail.media_key_b64 = Base64Encode(TestMediaKey());
   auto key_json = CallControlCodec::EncodeMediaKey(key_detail);
   ASSERT_TRUE(key_json);
-  auto key_msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallMediaKey, "Media key",
-                                                      *key_json, "account:peer");
-  ASSERT_TRUE(key_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*key_msg, "account:peer"); }));
+  const InboundCallControl key_msg = ControlFrom(CallControlType::CallMediaKey, *key_json, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(key_msg); }));
   DrainUntil([&]() { return media_->IsActive(); }, 500);
   EXPECT_FALSE(media_->IsActive()) << "a late key starts nothing";
   auto session = sessions_->LoadSession(call_id);
@@ -1469,10 +1404,8 @@ TEST_F(CallSessionInboundComposeTest, InboundPeerLeaveEndsActiveOneToOne) {
   leave.identity = "account:peer";
   auto detail = CallControlCodec::EncodeLeave(leave);
   ASSERT_TRUE(detail);
-  auto msg =
-      CallControlCodec::BuildSystemMessage("thread:1", CallControlType::CallLeave, "Left", *detail, "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallLeave, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto loaded = sessions_->LoadSession(call_id);
   ASSERT_TRUE(loaded && loaded->has_value());
@@ -1488,9 +1421,8 @@ TEST_F(CallSessionInboundComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
   const std::string call_a = "call:conflict-a";
   const std::string call_b = "call:conflict-b";
 
-  auto msg_a = MakeInviteMessage(call_a);
-  ASSERT_TRUE(msg_a);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg_a, "account:peer"); }));
+  const InboundCallControl msg_a = MakeInviteMessage(call_a);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg_a); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_a, 1, TestMediaKey()));
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_a); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_a); });
@@ -1502,10 +1434,9 @@ TEST_F(CallSessionInboundComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
   });
   ASSERT_TRUE(reads_->ActiveLocalCall()->has_value());
 
-  auto msg_b = MakeInviteMessage(call_b);
-  ASSERT_TRUE(msg_b);
+  const InboundCallControl msg_b = MakeInviteMessage(call_b);
   {
-    auto applied_b = OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg_b, "account:peer"); });
+    auto applied_b = OnCallsOwner([&] { return csm_->ApplyInboundControl(msg_b); });
     ASSERT_TRUE(applied_b) << (applied_b ? "" : applied_b.error().message);
   }
   ASSERT_TRUE(keys_->PutEpochKey(call_b, 1, TestMediaKey()));
@@ -1617,9 +1548,8 @@ TEST_F(CallSessionInboundComposeTest, SweepExpiredInvitesMarksMissed) {
 
 TEST_F(CallSessionInboundComposeTest, InboundSfuAttachIgnoredWhileDirectConnecting) {
   const std::string call_id = "call:sfu-ignored";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
@@ -1634,10 +1564,8 @@ TEST_F(CallSessionInboundComposeTest, InboundSfuAttachIgnoredWhileDirectConnecti
   attach.publisher_stream_id = 1;
   auto detail = CallControlCodec::EncodeSfuAttach(attach);
   ASSERT_TRUE(detail);
-  auto attach_msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallSfuAttach, "SFU", *detail,
-                                                         "account:peer");
-  ASSERT_TRUE(attach_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*attach_msg, "account:peer"); }));
+  const InboundCallControl attach_msg = ControlFrom(CallControlType::CallSfuAttach, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(attach_msg); }));
 
   // V037/V038: DirectConnecting Status must not flip to hop attach.
   EXPECT_TRUE(device_->Live().AllowsDirectPath());
@@ -1647,9 +1575,8 @@ TEST_F(CallSessionInboundComposeTest, InboundSfuAttachIgnoredWhileDirectConnecti
 
 TEST_F(CallSessionInboundComposeTest, InboundHopRefuseEndsBoundCall) {
   const std::string call_id = "call:hop-refuse";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
@@ -1663,10 +1590,8 @@ TEST_F(CallSessionInboundComposeTest, InboundHopRefuseEndsBoundCall) {
   refuse.message = "No shared hop";
   auto detail = CallControlCodec::EncodeHopRefuse(refuse);
   ASSERT_TRUE(detail);
-  auto refuse_msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallHopRefuse, "Refuse",
-                                                         *detail, "account:peer");
-  ASSERT_TRUE(refuse_msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*refuse_msg, "account:peer"); }));
+  const InboundCallControl refuse_msg = ControlFrom(CallControlType::CallHopRefuse, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(refuse_msg); }));
 
   DrainUntil([&]() {
     auto session = sessions_->LoadSession(call_id);
@@ -1685,30 +1610,10 @@ TEST_F(CallSessionInboundComposeTest, InboundHopRefuseEndsBoundCall) {
   EXPECT_EQ(err->user, "No shared hop");
 }
 
-// A control type this build does not know (removed, or from a newer peer) is ignored cleanly: no error, no call.
-TEST_F(CallSessionInboundComposeTest, AnUnknownControlTypeIsIgnored) {
-  auto known = CallControlCodec::BuildSystemMessage("thread:1", CallControlType::CallInvite, "x",
-                                                    R"({"call_id":"call:x"})", "account:peer");
-  ASSERT_TRUE(known);
-  for (const char* type : {"call_sdp", "call_ice", "call_join", "call_from_the_future"}) {
-    ThreadMessage unknown = *known;
-    Object payload;
-    payload.set("control_type", type);
-    payload.set("detail", R"({"call_id":"call:x"})");
-    unknown.payload_json = DumpJson(payload);
-    EXPECT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(unknown, "account:peer"); })) << type;
-  }
-
-  auto pending = reads_->TopPendingInvite();
-  ASSERT_TRUE(pending);
-  EXPECT_FALSE(pending->has_value());
-}
-
 TEST_F(CallSessionInboundComposeTest, DeclineClickedClearsPendingViaLifecycle) {
   const std::string call_id = "call:decline-life";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   EXPECT_EQ(device_->Live().Phase(), CallPhase::Ringing);
 
@@ -1737,10 +1642,8 @@ TEST_F(CallSessionInboundComposeTest, InboundDeclineClearsOffererOutboundCalling
   decline.identity = "account:peer";
   auto detail = CallControlCodec::EncodeDecline(decline);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallDecline, "Declined", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallDecline, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto loaded = sessions_->LoadSession(call_id);
   ASSERT_TRUE(loaded && loaded->has_value());
@@ -1770,10 +1673,8 @@ TEST_F(CallSessionInboundComposeTest, InboundDeclineKeepsCallWhenOtherInviteeSti
   decline.identity = "account:peer";
   auto detail = CallControlCodec::EncodeDecline(decline);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallDecline, "Declined", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallDecline, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto loaded = sessions_->LoadSession(call_id);
   ASSERT_TRUE(loaded && loaded->has_value());
@@ -1788,10 +1689,8 @@ TEST_F(CallSessionInboundComposeTest, InboundDeclineKeepsCallWhenOtherInviteeSti
   decline_other.identity = "account:other";
   auto detail_other = CallControlCodec::EncodeDecline(decline_other);
   ASSERT_TRUE(detail_other);
-  auto msg_other = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallDecline, "Declined",
-                                                        *detail_other, "account:other");
-  ASSERT_TRUE(msg_other);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg_other, "account:other"); }));
+  const InboundCallControl msg_other = ControlFrom(CallControlType::CallDecline, *detail_other, "account:other");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg_other); }));
 
   loaded = sessions_->LoadSession(call_id);
   ASSERT_TRUE(loaded && loaded->has_value());
@@ -1807,20 +1706,17 @@ TEST_F(CallSessionInboundComposeTest, InboundVideoRefreshHonoredOnlyWhenJoinedAc
   refresh.identity = local_identity_;
   auto detail = CallControlCodec::EncodeVideoRefresh(refresh);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:1", CallControlType::CallVideoRefresh, "IDR", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallVideoRefresh, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
-  auto invite = MakeInviteMessage(call_id);
-  ASSERT_TRUE(invite);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*invite, "account:peer"); }));
+  const InboundCallControl invite = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(invite); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
   DrainUntil([&]() { return media_->IsActive() || device_->Live().MediaAttempted(call_id); });
 
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 }
 
 TEST_F(CallSessionInboundComposeTest, InboundSfuAttachFailedDispatched) {
@@ -1835,10 +1731,8 @@ TEST_F(CallSessionInboundComposeTest, InboundSfuAttachFailedDispatched) {
   fail.error = "attach_failed";
   auto detail = CallControlCodec::EncodeSfuAttachFailed(fail);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallSfuAttachFailed, "fail", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallSfuAttachFailed, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 }
 
 TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) {
@@ -1863,12 +1757,6 @@ TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) 
   ASSERT_TRUE(key && key->has_value());
 }
 
-/** The `detail` of a sent call-control message's payload. */
-std::string DetailOf(const std::string& payload_json) {
-  auto payload = TryParseObject(payload_json);
-  return payload ? payload->getString("detail").value_or("") : std::string();
-}
-
 // V070 1: the caller parks at the tap and names where on its 1:1 invite; the park is renewed while the call rings and
 // stops at the ring's end (here the caller's own cancel).
 TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
@@ -1885,7 +1773,7 @@ TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
   });
   auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
   ASSERT_TRUE(started) << started.error().message;
-  auto invite = CallControlCodec::DecodeInvite(DetailOf(last_sent_invite_payload_));
+  auto invite = CallControlCodec::DecodeInvite(last_sent_invite_);
   ASSERT_TRUE(invite);
   EXPECT_EQ(invite->circuit_parked, std::vector<std::string>{"QmCallerRelay"});
   EXPECT_GE(parks.load(), 1) << "parked at the tap";
@@ -1911,9 +1799,9 @@ TEST_F(CallSessionInboundComposeTest, AnInviteFromAParkedCallerNamesItsRelays) {
     });
     return Roe<void>{};
   });
-  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, std::nullopt, {"QmCallerRelay"});
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg =
+      MakeInviteMessage(call_id, std::nullopt, std::nullopt, std::nullopt, {"QmCallerRelay"});
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPECT_EQ(noted_call, call_id);
   EXPECT_EQ(noted_relays, std::vector<std::string>{"QmCallerRelay"});
 }
@@ -1929,7 +1817,7 @@ TEST_F(CallSessionInboundComposeTest, AnInviteCarriesTheKey) {
   auto key = keys_->LoadEpochKey(started->call_id, 1);
   ASSERT_TRUE(key && key->has_value());
 
-  auto invite = CallControlCodec::DecodeInvite(DetailOf(last_sent_invite_payload_));
+  auto invite = CallControlCodec::DecodeInvite(last_sent_invite_);
   ASSERT_TRUE(invite) << invite.error().message;
   EXPECT_EQ(Base64Decode(invite->media_key_b64).value(), **key) << "the key itself";
 }
@@ -1938,19 +1826,14 @@ TEST_F(CallSessionInboundComposeTest, AnInviteCarriesTheKey) {
 // account session went another device's way still has the key.
 TEST_F(CallSessionInboundComposeTest, AnInvitesKeyIsTakenFromItsLaneCopy) {
   const std::string call_id = "call:key-in-copy";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  auto payload = TryParseObject(msg->payload_json);
-  ASSERT_TRUE(payload);
-  auto invite = CallControlCodec::DecodeInvite(payload->getString("detail").value_or(""));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  auto invite = CallControlCodec::DecodeInvite(msg.control.detail_json);
   ASSERT_TRUE(invite);
   invite->media_key_b64 = Base64Encode(TestMediaKey());
   auto detail = CallControlCodec::EncodeInvite(*invite);
   ASSERT_TRUE(detail);
-  auto with_key = CallControlCodec::BuildSystemMessage("", CallControlType::CallInvite, "Incoming voice call", *detail,
-                                                       "account:peer");
-  ASSERT_TRUE(with_key);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*with_key, "account:peer"); }));
+  const InboundCallControl with_key = ControlFrom(CallControlType::CallInvite, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(with_key); }));
   auto stored = keys_->LoadEpochKey(call_id, 1);
   ASSERT_TRUE(stored && stored->has_value()) << "taken from the invite";
   EXPECT_EQ(**stored, TestMediaKey());
@@ -1971,10 +1854,8 @@ TEST_F(CallSessionInboundComposeTest, InviteAnsweringAJoinRequestIsNotUrgent) {
   request.identity = "account:peer";
   auto detail = CallControlCodec::EncodeJoinRequest(request);
   ASSERT_TRUE(detail) << detail.error().message;
-  auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallJoinRequest, "Joining the call",
-                                                  *detail, "account:peer");
-  ASSERT_TRUE(msg) << msg.error().message;
-  auto applied = OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); });
+  const InboundCallControl msg = ControlFrom(CallControlType::CallJoinRequest, *detail, "account:peer");
+  auto applied = OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); });
   ASSERT_TRUE(applied) << applied.error().message;
   ASSERT_EQ(invite_urgent_.size(), 2u) << "the join request was not answered with an invite";
   EXPECT_FALSE(invite_urgent_[1]);
@@ -2095,9 +1976,8 @@ TEST_F(CallSessionInboundComposeTest, SweepExpiredInvitesSkipsOutboundBeforeTtl)
 
 TEST_F(CallSessionInboundComposeTest, MuteAndVideoControlsOnActiveMedia) {
   const std::string call_id = "call:mute-video";
-  auto msg = MakeInviteMessage(call_id);
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = MakeInviteMessage(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   // Allow video for enable gate (invite default voice → flip session flag).
   auto session = sessions_->LoadSession(call_id);
@@ -2268,11 +2148,8 @@ protected:
     if (!detail) {
       return detail.error();
     }
-    auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallRemove, "", *detail, from);
-    if (!msg) {
-      return msg.error();
-    }
-    return OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, from); });
+    const InboundCallControl msg = ControlFrom(CallControlType::CallRemove, *detail, from);
+    return OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); });
   }
 
   CallParticipantState StateOf(const std::string& call_id, const std::string& identity) {
@@ -2335,7 +2212,7 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
 
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:hal"); }))
       << "a member's device without the roster yet";
-  auto invite = CallControlCodec::DecodeInvite(TryParseObject(last_sent_payload_)->getString("detail").value_or(""));
+  auto invite = CallControlCodec::DecodeInvite(last_sent_.detail_json);
   ASSERT_TRUE(invite);
   EXPECT_FALSE(invite->guest) << "an ordinary invite: nothing to check a guest by";
 
@@ -2381,7 +2258,7 @@ TEST_F(CallGuestComposeTest, EveryInviteCarriesTheCallsKeyAndNoneGoesWithout) {
   SeedGroupCallWithGuest(call_id);
 
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:hal"); }));
-  auto invite = CallControlCodec::DecodeInvite(TryParseObject(last_sent_payload_)->getString("detail").value_or(""));
+  auto invite = CallControlCodec::DecodeInvite(last_sent_.detail_json);
   ASSERT_TRUE(invite);
   EXPECT_EQ(invite->media_epoch, 1u);
   EXPECT_EQ(invite->media_key_id, "mk:1");
@@ -2393,11 +2270,11 @@ TEST_F(CallGuestComposeTest, EveryInviteCarriesTheCallsKeyAndNoneGoesWithout) {
   rotated.media_epoch = 2; // a key this device never stored
   rotated.media_key_id = "mk:2";
   ASSERT_TRUE(sessions_->UpsertSession(rotated));
-  last_sent_payload_.clear();
+  last_sent_ = {};
   auto refused = OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); });
   ASSERT_FALSE(refused);
   EXPECT_NE(refused.error().message.find("No media key"), std::string::npos) << refused.error().message;
-  EXPECT_TRUE(last_sent_payload_.empty()) << "no invite without the key";
+  EXPECT_TRUE(last_sent_.detail_json.empty()) << "no invite without the key";
 }
 
 // MC002 5 (amends V062 2): a roster naming a guest from a bringer the group's preset does not let bring one is kept,
@@ -2418,10 +2295,8 @@ TEST_F(CallGuestComposeTest, ARosterGuestFromABringerNotAllowedIsKeptWithItsBrin
   roster.participants = {frank, gina};
   auto detail = CallControlCodec::EncodeRoster(roster);
   ASSERT_TRUE(detail);
-  auto msg =
-      CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallRoster, "", *detail, "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  const InboundCallControl msg = ControlFrom(CallControlType::CallRoster, *detail, "account:peer");
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
 
   auto frank_row = sessions_->FindParticipant(call_id, "account:frank");
   ASSERT_TRUE(frank_row && frank_row->has_value()) << "brought by a member who may not: kept";
@@ -2437,10 +2312,8 @@ TEST_F(CallGuestComposeTest, AMidCallInviteOfAStrangerIsAGuestInvite) {
   SeedGroupCallWithGuest(call_id);
 
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:hal"); }));
-  auto payload = TryParseObject(last_sent_payload_);
-  ASSERT_TRUE(payload);
-  auto invite = CallControlCodec::DecodeInvite(payload->getString("detail").value_or(""));
-  ASSERT_TRUE(invite) << last_sent_payload_;
+  auto invite = CallControlCodec::DecodeInvite(last_sent_.detail_json);
+  ASSERT_TRUE(invite) << last_sent_.detail_json;
   EXPECT_TRUE(invite->guest);
   EXPECT_EQ(invite->brought_by, local_identity_);
   auto row = sessions_->FindParticipant(call_id, "account:hal");
@@ -2451,7 +2324,7 @@ TEST_F(CallGuestComposeTest, AMidCallInviteOfAStrangerIsAGuestInvite) {
   EXPECT_FALSE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); }));
   standings_["account:jo"] = MemberStanding(false);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:jo"); })) << "a member: plain";
-  auto plain = CallControlCodec::DecodeInvite(TryParseObject(last_sent_payload_)->getString("detail").value_or(""));
+  auto plain = CallControlCodec::DecodeInvite(last_sent_.detail_json);
   ASSERT_TRUE(plain);
   EXPECT_FALSE(plain->guest);
 }
@@ -2583,11 +2456,8 @@ protected:
   }
 
   Roe<void> Receive(const CallControlType type, const std::string& detail, const std::string& from) {
-    auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", type, "", detail, from);
-    if (!msg) {
-      return msg.error();
-    }
-    return OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, from); });
+    const InboundCallControl msg = ControlFrom(type, detail, from);
+    return OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); });
   }
   Roe<void> ReceiveAccept(const std::string& call_id, const std::string& from) {
     CallAcceptDetail accept;
@@ -2651,9 +2521,7 @@ TEST_F(CallKeyGateTest, AResentKeyGoesWithTheRoster) {
   EXPECT_EQ(KeysTo("account:~bob"), 1u);
   EXPECT_EQ(RostersTo("account:~bob"), 1u) << "the roster with the resent key";
   EXPECT_EQ(KeysTo("account:~erin"), 0u);
-  auto payload = TryParseObject(last_sent_roster_payload_);
-  ASSERT_TRUE(payload);
-  auto roster = CallControlCodec::DecodeRoster(payload->getString("detail").value_or(""));
+  auto roster = CallControlCodec::DecodeRoster(last_sent_roster_);
   ASSERT_TRUE(roster);
   EXPECT_EQ(roster->media_epoch, MediaEpoch(call_id));
   bool listed = false;
@@ -2806,10 +2674,6 @@ TEST_F(CallKeyGateTest, AMemberWhoDeclinedStillJoins) {
  */
 class CallRemovedSetComposeTest : public CallKeyGateTest {
 protected:
-  static std::string Detail(const std::string& payload_json) {
-    auto payload = TryParseObject(payload_json);
-    return payload ? payload->getString("detail").value_or("") : std::string();
-  }
   /** `who`'s count in a removed set (0: not in it). */
   static uint32_t CountIn(const CallRemovals& removals, const std::string& who) {
     for (const CallRemovalCount& count : removals) {
@@ -2839,14 +2703,14 @@ TEST_F(CallRemovedSetComposeTest, TheRemovalGoesWithEveryKeyRosterAndInvite) {
   const std::string call_id = "call:set-carried";
   SeedRemovedGuest(call_id);
   const std::string erin = "account:~erin";
-  EXPECT_EQ(CallControlCodec::DecodeRemove(Detail(last_sent_remove_payload_)).value().n, std::optional<uint32_t>(1));
+  EXPECT_EQ(CallControlCodec::DecodeRemove(last_sent_remove_).value().n, std::optional<uint32_t>(1));
   EXPECT_EQ(StoredCount(call_id, erin), 1) << "the row keeps the count";
 
   ResendsAt(util::MonotonicNowMs() + 2'000);
   ASSERT_EQ(KeysTo("account:~bob"), 1u);
-  EXPECT_EQ(CountIn(CallControlCodec::DecodeMediaKey(Detail(last_sent_key_payload_)).value().removals, erin), 1u);
-  EXPECT_EQ(CountIn(CallControlCodec::DecodeRoster(Detail(last_sent_roster_payload_)).value().removals, erin), 1u);
-  EXPECT_EQ(CallControlCodec::DecodeRemove(Detail(last_sent_remove_payload_)).value().n, std::optional<uint32_t>(1))
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeMediaKey(last_sent_key_).value().removals, erin), 1u);
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeRoster(last_sent_roster_).value().removals, erin), 1u);
+  EXPECT_EQ(CallControlCodec::DecodeRemove(last_sent_remove_).value().n, std::optional<uint32_t>(1))
       << "a resend counts once";
 
   CallParticipant cara;
@@ -2856,7 +2720,7 @@ TEST_F(CallRemovedSetComposeTest, TheRemovalGoesWithEveryKeyRosterAndInvite) {
   ASSERT_TRUE(sessions_->UpsertParticipant(cara));
   standings_["account:~cara"] = MemberStanding(true);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:~cara"); }));
-  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(Detail(last_sent_invite_payload_)).value().removals, erin), 1u);
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(last_sent_invite_).value().removals, erin), 1u);
 }
 
 /** Whose word moves a call's key on this device (the call's key gate, inbound). */
@@ -3157,9 +3021,7 @@ TEST_F(CallKeySenderTest, ADeviceThatIsNotNextLeavesAndAsksBackIn) {
   EXPECT_EQ(StateOf(call_id, kCoord), CallParticipantState::Joined) << "not ours to take as gone";
   StepTo(left_by + 90'000);
   EXPECT_EQ(StateOf(call_id, local_identity_), CallParticipantState::Left);
-  auto sent = TryParseObject(last_sent_payload_);
-  ASSERT_TRUE(sent);
-  EXPECT_EQ(sent->getString("control_type").value_or(""), "call_join_request");
+  EXPECT_EQ(last_sent_.type, CallControlType::CallJoinRequest);
 }
 
 // Someone gone only by the word of a member who is then taken out is in the call again.
@@ -3475,7 +3337,7 @@ TEST_F(CallRemovedSetComposeTest, OurInviteAfreshCarriesTheLift) {
   SeedRemovedGuest(call_id);
   const std::string erin = "account:~erin";
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }));
-  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(Detail(last_sent_invite_payload_)).value().removals, erin), 2u);
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(last_sent_invite_).value().removals, erin), 2u);
   EXPECT_EQ(StoredCount(call_id, erin), 2);
   (void)OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }); // ringing already: whatever it says
   EXPECT_EQ(StoredCount(call_id, erin), 2) << "not removed: no lift";
@@ -3575,7 +3437,7 @@ TEST_F(CallRemovedSetComposeTest, TheSetIsRebuiltFromTheRows) {
     ASSERT_TRUE(sessions_->UpsertParticipant(row));
   }
   ASSERT_TRUE(OnCallsOwner([&] { return device_->KeyExchange().SendCurrent(call_id, "account:~bob"); }));
-  const CallRemovals sent = CallControlCodec::DecodeMediaKey(Detail(last_sent_key_payload_)).value().removals;
+  const CallRemovals sent = CallControlCodec::DecodeMediaKey(last_sent_key_).value().removals;
   EXPECT_EQ(CountIn(sent, "account:~erin"), 1u) << "a store without the count: a first removal";
   EXPECT_EQ(CountIn(sent, "account:~zed"), 4u);
 }
@@ -3619,13 +3481,13 @@ TEST_F(CallGuestNeverJoinedTest, APlainMemberStillRemovesNoGuestWhoDeclined) {
 TEST_F(CallSessionInboundComposeTest, AOneToOnePeerLeavingEndsTheCallWhenTheRosterCannotBeRead) {
   const std::string call_id = "call:leave-unread";
   ASSERT_NO_FATAL_FAILURE(SeedConnectedCall(call_id, /*group=*/false));
-  const size_t summaries_before = summaries_.size();
+  const size_t summaries_before = lines_.Sent().size();
   sessions_->fail_participant_lists = true; // the sender check reads; the roster read fails
   ASSERT_TRUE(PeerLeaves(call_id, "account:peer"));
   EXPECT_EQ(device_->Live().Phase(), CallPhase::Idle) << "a 1:1 call stayed open after its peer left";
   EXPECT_EQ(SessionState(call_id), CallSessionState::Ended);
   EXPECT_FALSE(media_->IsActive());
-  EXPECT_GT(summaries_.size(), summaries_before) << "the call's line in the chat";
+  EXPECT_GT(lines_.Sent().size(), summaries_before) << "the call's line in the chat";
 }
 
 TEST_F(CallSessionInboundComposeTest, AOneToOneDeclineEndsTheCallWhenTheRosterCannotBeRead) {
@@ -3638,11 +3500,9 @@ TEST_F(CallSessionInboundComposeTest, AOneToOneDeclineEndsTheCallWhenTheRosterCa
   decline.identity = "account:peer";
   auto detail = CallControlCodec::EncodeDecline(decline);
   ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallDecline, "Declined", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
+  const InboundCallControl msg = ControlFrom(CallControlType::CallDecline, *detail, "account:peer");
   sessions_->fail_participant_lists = true;
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(msg); }));
   EXPECT_EQ(device_->Live().Phase(), CallPhase::Idle) << "the only one asked said no";
   EXPECT_EQ(SessionState(call_id), CallSessionState::Ended);
 }
@@ -3650,13 +3510,13 @@ TEST_F(CallSessionInboundComposeTest, AOneToOneDeclineEndsTheCallWhenTheRosterCa
 TEST_F(CallSessionInboundComposeTest, OurOwnOneToOneLeaveEndsTheCallWhenTheRosterCannotBeRead) {
   const std::string call_id = "call:own-leave-unread";
   ASSERT_NO_FATAL_FAILURE(SeedConnectedCall(call_id, /*group=*/false));
-  const size_t summaries_before = summaries_.size();
+  const size_t summaries_before = lines_.Sent().size();
   sessions_->fail_participants = true;
   (void)OnCallsOwner([&] { return csm_->LeaveCall(call_id, LiveCallEndReason::LocalLeave); });
   EXPECT_EQ(device_->Live().Phase(), CallPhase::Idle);
   EXPECT_FALSE(media_->IsActive());
   EXPECT_EQ(SessionState(call_id), CallSessionState::Ended) << "a 1:1 call ends when this device leaves";
-  EXPECT_GT(summaries_.size(), summaries_before) << "the final line in the chat";
+  EXPECT_GT(lines_.Sent().size(), summaries_before) << "the final line in the chat";
 }
 
 TEST_F(CallSessionInboundComposeTest, OurOwnGroupLeaveCompletesButEndsItForNoOneWhenTheRosterCannotBeRead) {
@@ -3669,7 +3529,7 @@ TEST_F(CallSessionInboundComposeTest, OurOwnGroupLeaveCompletesButEndsItForNoOne
   EXPECT_FALSE(media_->IsActive());
   EXPECT_EQ(sent_ended_, ended_before) << "no call_ended on a failed read";
   EXPECT_EQ(SessionState(call_id), CallSessionState::Active) << "a group's call goes on for the others";
-  auto line = store_->GetMessage("thread:1", GroupCallSummaryMessageId(call_id));
+  auto line = lines_.Kept("thread:1", GroupCallSummaryMessageId(call_id));
   EXPECT_TRUE(line && line->has_value()) << "this device's line, as on any group leave";
   sessions_->fail_participants = false;
   auto me = sessions_->FindParticipant(call_id, local_identity_);

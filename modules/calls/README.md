@@ -57,15 +57,14 @@ composition is its calls participant (with its mesh owner and its profile sessio
 - `CallStack::InitializeStores(CallStores)`: the call session and media-key stores (`ICallSessionStore`,
   `ICallMediaKeyStore`). The app's are SQLite, in its storage; in memory:
   `testing/`.
-- `CallStackDeps`: the chats a call starts from (`ICallChats`), where a summary lands (`IThreadTranscript`), contacts
-  (`IContactBook`), this account (`ILocalAccount`), what a call costs (`ICallBilling`, a port of calls' own that `calls_binding` answers), the system-control
-  registry call control binds into, and the conversation a call belongs to
-  (`ICallConversation`): the chat an invite lands in, a group's members, standing and copy. These are ports of calls' own (an
+- `CallStackDeps`: the chats a call starts from (`ICallChats`), a call's line in its chat (`ICallLines`), contacts
+  (`IContactBook`), this account (`ILocalAccount`), what a call costs (`ICallBilling`), where the
+  control that comes is bound (`CallInboundPort`), and the conversation a call belongs to
+  (`ICallConversation`): the chat an invite lands in, a group's members, standing and copy. All but contacts and the account are ports of calls' own (an
   app: `calls_binding` over the profile's stores; tests: the fakes in `testing/`).
 
 **Delivery and the mesh** (`CallStackDeps`)
-- `CallDeliveryPorts`: send call control (one peer, many, our own other devices), send a summary into a thread, grant
-  call peers our relay, sync the inbox on a wake, note a missed group call.
+- `CallDeliveryPorts`: send call control (one peer, many, our own other devices), grant call peers our relay, sync the inbox on a wake, note a missed group call.
 - The mesh: `network`, live's binding to it (`LiveMeshNetwork`, made and closed by the mesh's owner, which gives it the
   mesh's objects and what the app knows of its nodes); none: calls reach nobody. The app calls the binding, not the
   stack, when the device's network changes.
@@ -104,6 +103,7 @@ composition is its calls participant (with its mesh owner and its profile sessio
 
 ## Tests
 
-745 tests, label `capability:calls`: units in each folder's `tests/`, and the call stack composed over loopback Amp
-stacks with the conversation's and calls' in-memory stores (`hub/tests`). Tests that check the app's wording of call
+754 tests, label `capability:calls`: units in each folder's `tests/`, and the call stack composed over loopback Amp
+stacks with calls' in-memory stores and its fakes for what it asks of the records (`hub/tests`); over the records themselves,
+in `calls_binding/tests`. Tests that check the app's wording of call
 lines stay with the app.

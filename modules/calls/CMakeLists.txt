@@ -1,20 +1,19 @@
 # The calls module: 1:1 and group audio / video calls — the call vocabulary and stores, the call sounds (audio/) and the
 # session orchestration (hub/), on the media module's engine and devices and the live session it shares with broadcast
-# (modules/live: the media legs on the mesh are live's). Delivery carries its signaling; it never uses messaging.
+# (modules/live: the media legs on the mesh are live's).
 # Includes read "calls/…", namespace pp::calls (cpp-source-layout CS001, CS006). Its targets link only what they name.
-# What it needs of the records it asks through ports of its own, one after another (pp-specs programs/dependency-graph
-# DG011); calls_binding answers them. Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
+# It includes and links nothing of the records: what it needs of them it asks through ports of its own (pp-specs
+# programs/dependency-graph DG011), which calls_binding answers. Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
 pp_comms_module(calls)
 
 if(NOT PP_HEADLESS)
   # Call vocabulary, control codec, session and media-key stores, and the call's pure hop / migration logic (the seat,
-  # path policy and planners' decisions are live's). Messaging carries call control without knowing it
+  # path policy and planners' decisions are live's). What carries its control knows nothing of it
   # (docs/architecture/CALLS.md).
   pp_comms_add_library(pp_calls
     SOURCES
       CallControlCodec.cpp
       CallControlGate.cpp
-      CallControlFamily.cpp
       CallGuests.cpp
       CallRemovedSet.cpp
       CallHopAttachLogic.cpp
@@ -30,6 +29,7 @@ if(NOT PP_HEADLESS)
       CallSessionLogic.cpp
       CallSessionQueries.cpp
       CallSummaryLogic.cpp
+      CallSummaryRow.cpp
       CallTypes.cpp
       LiveCall.cpp
       SoftMigrateLogic.cpp
@@ -37,8 +37,6 @@ if(NOT PP_HEADLESS)
       pp_live_types
       pp_live
       pp_media_types
-      pp_delivery_types
-      pp_conversation_types
       pp_core_payment
       pp_core_error
       pp_core_crypto
@@ -64,8 +62,8 @@ if(NOT PP_HEADLESS)
       pp_media)
   pp_add_test_subdirectory(audio/tests)
 
-  # Call session orchestration. Delivery via CallDeliveryPorts; the conversations hub binds CallControlInboundPorts — no
-  # MeshDeliveryOrchestrator include.
+  # Call session orchestration. What it sends goes out through CallDeliveryPorts and ICallLines, what comes comes through
+  # CallInboundPort.
   pp_comms_add_library(pp_calls_hub
     SOURCES
       hub/CallDirectPath.cpp
@@ -87,7 +85,6 @@ if(NOT PP_HEADLESS)
     PUBLIC_LIBS
       pp_core_crypto
       pp_media
-      pp_delivery
       pp_calls
       pp_amp_link
       pp_mesh

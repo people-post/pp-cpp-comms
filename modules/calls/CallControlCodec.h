@@ -1,7 +1,6 @@
 #pragma once
 
 #include "calls/CallTypes.h"
-#include "conversation/types/ThreadTypes.h"
 
 #include "common/Error.h"
 
@@ -12,7 +11,7 @@
 
 namespace pp::calls {
 
-/** Encode/decode call signaling system payloads (detail JSON in ChatPayload). */
+/** Encode/decode the detail (JSON) of each type of a call's control (CallControl::detail_json). */
 class CallControlCodec {
 public:
   static Roe<std::string> EncodeInvite(const CallInviteDetail& detail);
@@ -79,13 +78,6 @@ public:
   static Roe<std::string> EncodePunch(const CallPunchDetail& detail);
   static Roe<CallPunchDetail> DecodePunch(const std::string& detail_json);
 
-  static Roe<ThreadMessage> BuildSystemMessage(const std::string& thread_id, CallControlType type,
-                                               const std::string& display_text, const std::string& detail_json,
-                                               const std::string& sender_contact_id,
-                                               const std::string& message_id = {});
-
-  static std::optional<CallControlType> ControlTypeFromMessage(const ThreadMessage& message);
-  static bool IsCallControlMessage(const ThreadMessage& message);
   /** Signaling (everything but the summary) travels on the control lane, never in a transcript. */
   static bool TravelsOnLane(CallControlType type);
 };

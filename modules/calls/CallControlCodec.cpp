@@ -808,45 +808,6 @@ Roe<CallPunchDetail> CallControlCodec::DecodePunch(const std::string& detail_jso
   return detail;
 }
 
-Roe<ThreadMessage> CallControlCodec::BuildSystemMessage(const std::string& thread_id, const CallControlType type,
-                                                        const std::string& display_text, const std::string& detail_json,
-                                                        const std::string& sender_contact_id,
-                                                        const std::string& message_id) {
-  ThreadMessage message;
-  message.id = message_id.empty() ? util::GenerateUuid() : message_id;
-  message.thread_id = thread_id;
-  message.sender_contact_id = sender_contact_id;
-  message.content_type = ChatContentType::System;
-  message.text = display_text;
-  Object payload;
-  payload.set("control_type", CallControlTypeToWire(type));
-  payload.set("detail", detail_json);
-  message.payload_json = DumpJson(payload);
-  message.timestamp = util::NowUnixMs();
-  message.delivery = MessageDelivery::Local;
-  message.relay_visible = false;
-  return message;
-}
-
-std::optional<CallControlType> CallControlCodec::ControlTypeFromMessage(const ThreadMessage& message) {
-  if (message.content_type != ChatContentType::System || message.payload_json.empty()) {
-    return std::nullopt;
-  }
-  auto json = TryParseObject(message.payload_json);
-  if (!json) {
-    return std::nullopt;
-  }
-  auto control_type = json->getString("control_type");
-  if (!control_type) {
-    return std::nullopt;
-  }
-  return CallControlTypeFromWire(*control_type);
-}
-
-bool CallControlCodec::IsCallControlMessage(const ThreadMessage& message) {
-  return ControlTypeFromMessage(message).has_value();
-}
-
 Roe<std::string> CallControlCodec::EncodeAnsweredElsewhere(const std::string& call_id, const bool accepted) {
   if (call_id.empty()) {
     return Error("call_answered_elsewhere: no call");

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "conversation/types/ThreadRecordTypes.h"
+#include "calls/CallControl.h"
 #include "live/LiveMobility.h"
 #include "calls/hub/CallSessionEvents.h"
 
@@ -39,10 +39,7 @@ struct MobilityWake {};
 
 /** Call control arrived (relay receive / Amp). */
 struct CallControlReceived {
-  ThreadMessage message;
-  std::string sender_identity;
-  std::optional<int64_t> relay_created_at_ms;
-  std::optional<int64_t> relay_server_time_ms;
+  InboundCallControl received;
 };
 
 /** H011: the rendezvous relay (R1) our circuit reach chose. */

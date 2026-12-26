@@ -707,9 +707,9 @@ A thin `ApplyInboundControl` switch → `CallSessionWorkflow::HandleInbound*` an
 
 ### 4. Inbound control flow
 
-Call control reaches the calls owner as the `call` **system-control family**, which the stack
-binds on build and unbinds on teardown (`CallControlFamily.*`). Every signaling type rides the
-**control lane** (`CallControlClient::SendDirect` → `send_control`): applied once while fresh, never a
+Call control reaches the calls owner through `CallInboundPort`, which the stack binds on build and unbinds on
+teardown; to delivery it is the `call` **system-control family** (`calls_binding`'s `CallControlFamily.*`).
+Every signaling type rides the **control lane** (`CallControlClient::SendDirect` → `send_control`): applied once while fresh, never a
 transcript row, no thread. A live call holds key rotation and defers background history sync.
 
 **Who may send what** (all on the signed sender): an invite's `inviter_identity` must be its sender
@@ -727,7 +727,7 @@ not), written when the call ends (`CallSessionWorkflow::SendSummary`), worded fr
   part (not sent): "Group voice call · 12:03" from when it was in the call with someone else,
   "Missed group voice call", "Declined group voice call". It is written when this device **leaves**
   (the call usually goes on for the others), under the fixed message id `call-summary:<call_id>`
-  (`GroupCallSummaryMessageId`), through the thread store's one-statement `UpsertMessage` so the
+  (`GroupCallSummaryMessageId`), kept through `ICallLines::Keep` (the thread store's one-statement `UpsertMessage`) so the
   leave, the call's end and a restart cleanup cannot make two rows. A later leave (leave, rejoin,
   leave) rewrites it: talk time runs from the first join to the last leave, the gap included (the record
   keeps `talk_started_at`, because a rejoin's `joined_at` is that stay's); the call's end while back in

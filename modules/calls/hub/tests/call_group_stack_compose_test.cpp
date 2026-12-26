@@ -4,7 +4,7 @@
 // is routed by each direct thread's peer. CALLS.md § Topology rules / § Soft-migrate 2→3.
 
 #include "calls/CallSessionQueries.h"
-#include "calls/hub/tests/call_group_bed.h"
+#include "live/testing/FakeRelayHop.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/testing/call_stack_compose_support.h"
 #include "live/types/MediaSessionsOwner.h"
@@ -51,8 +51,8 @@ constexpr char kOtherHopMultiaddr[] = "/ip4/1.2.3.5/udp/443/adp/2/p2p/12D3KooWGr
 /** Audio packets (40 ms) each side must decode from each other publisher. */
 constexpr uint64_t kMinRxFrames = 25;
 
-using bed::FakeHopClient;
-using bed::FakeMediaRelayHop;
+using live::live_testing::FakeHopClient;
+using live::live_testing::FakeMediaRelayHop;
 
 class CallGroupStackComposeTest : public ::testing::Test {
 protected:
@@ -72,7 +72,7 @@ protected:
       relays_[i] = std::make_unique<FakeHopClient>(hop_, MeshPeerIdOf(i));
       // The hop is an org seed every participant knows (Wide scope → seed pick, V035).
       sides_[i].mesh_config.bootstrap_peers = {kHopMultiaddr};
-      sides_[i].on_send = [this, i](const std::string& peer, const ThreadMessage& msg) { Route(i, peer, msg); };
+      sides_[i].on_send = [this, i](const std::string& peer, const CallControl& msg) { Route(i, peer, msg); };
       StackSideOptions options;
       options.seed_dial_ok = true;
       options.relay = relays_[i].get();
@@ -130,23 +130,20 @@ protected:
   static std::string MeshPeerIdOf(size_t i) { return std::string("12D3KooWGroupSide") + static_cast<char>('A' + i); }
 
   /** `msg` with its hop report as `edit_accept_` leaves it, when it is a CallAccept. */
-  ThreadMessage AcceptEdited(size_t from, const ThreadMessage& msg) const {
-    if (CallControlCodec::ControlTypeFromMessage(msg) != CallControlType::CallAccept) {
+  CallControl AcceptEdited(size_t from, const CallControl& msg) const {
+    if (msg.type != CallControlType::CallAccept) {
       return msg;
     }
-    auto payload = TryParseObject(msg.payload_json);
-    auto accept = CallControlCodec::DecodeAccept(payload ? payload->getString("detail").value_or("") : std::string());
+    auto accept = CallControlCodec::DecodeAccept(msg.detail_json);
     EXPECT_TRUE(accept);
     edit_accept_(from, accept->hop_report);
-    auto edited = CallControlCodec::BuildSystemMessage(msg.thread_id, CallControlType::CallAccept, msg.text,
-                                                       CallControlCodec::EncodeAccept(*accept).value(),
-                                                       sides_[from].local_identity);
-    EXPECT_TRUE(edited);
-    return edited ? *edited : msg;
+    CallControl edited = msg;
+    edited.detail_json = CallControlCodec::EncodeAccept(*accept).value();
+    return edited;
   }
 
   /** Call-control from `from` on the lane, to `peer`. */
-  void Route(size_t from, const std::string& peer, const ThreadMessage& msg) {
+  void Route(size_t from, const std::string& peer, const CallControl& msg) {
     for (size_t to = 0; to < kSides; ++to) {
       if (to != from && sides_[to].local_identity == peer) {
         std::lock_guard lock(wire_mu_);
@@ -290,23 +287,7 @@ protected:
   std::optional<std::string> group_id_;
 
   /** The call summaries a side holds in the group thread. */
-  std::vector<CallSummaryDetail> SummariesIn(size_t side) {
-    std::vector<CallSummaryDetail> out;
-    auto page = sides_[side].store->GetMessagesPage("thread-group-call", std::nullopt, 100);
-    if (!page) {
-      return out;
-    }
-    for (const ThreadMessage& message : *page) {
-      auto payload = TryParseObject(message.payload_json);
-      if (!payload || payload->getString("control_type") != std::optional<std::string>("call_summary")) {
-        continue;
-      }
-      if (auto decoded = CallControlCodec::DecodeSummary(payload->getString("detail").value_or(""))) {
-        out.push_back(*decoded);
-      }
-    }
-    return out;
-  }
+  std::vector<CallSummaryDetail> SummariesIn(size_t side) { return sides_[side].lines->KeptIn("thread-group-call"); }
 
   /** A starts a call from a group thread inviting B and C; returns the call id (media key shared). */
   std::string StartGroupCall() {
@@ -438,7 +419,7 @@ protected:
   }
 
   struct Envelope {
-    ThreadMessage msg;
+    CallControl msg;
     std::string sender;
   };
 
@@ -613,7 +594,7 @@ TEST_F(CallGroupStackComposeTest, AnOwnerTakenAsGoneByTheKeysCoordinatorIsHanded
   ASSERT_FALSE(call_id.empty());
   std::atomic<bool> b_named_the_relay{false};
   hold_ = [&](const size_t /*to*/, const Envelope& env) {
-    if (env.sender == sides_[kB].local_identity && env.msg.payload_json.find("call_group_relay") != std::string::npos) {
+    if (env.sender == sides_[kB].local_identity && env.msg.type == CallControlType::CallGroupRelay) {
       b_named_the_relay = true;
     }
     return false;
@@ -821,7 +802,7 @@ TEST_F(CallGroupStackComposeTest, RosterBeforeTheAcceptStillMakesTheAdjustment) 
   }
   {
     std::lock_guard lock(wire_mu_);
-    auto is_accept = [](const Envelope& e) { return e.msg.payload_json.find("call_accept") != std::string::npos; };
+    auto is_accept = [](const Envelope& e) { return e.msg.type == CallControlType::CallAccept; };
     std::stable_partition(inboxes_[kA].begin(), inboxes_[kA].end(), [&](const Envelope& e) { return !is_accept(e); });
     ASSERT_TRUE(!inboxes_[kA].empty() && is_accept(inboxes_[kA].back())) << "C's CallAccept should be queued for A";
   }
@@ -975,11 +956,10 @@ TEST_F(CallGroupStackComposeTest, AFailedAttachIsOnlyAboutItsSender) {
     failed.failed_hop_peer_id = kOtherHopPeerId;
     failed.preferred_hop_peer_ids = {kHopPeerId};
     failed.report_id = "report:" + std::to_string(k);
-    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
-                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
-                                                    sides_[kB].local_identity);
-    ASSERT_TRUE(msg);
-    Route(kB, sides_[kA].local_identity, *msg);
+    const InboundCallControl msg =
+        ControlFrom(CallControlType::CallSfuAttachFailed, CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                    sides_[kB].local_identity);
+    Route(kB, sides_[kA].local_identity, msg.control);
     DrainUntil(
         [&]() {
           PumpWire();
@@ -998,9 +978,9 @@ TEST_F(CallGroupStackComposeTest, AnAcceptThatComesAgainForgetsNoFailedAttach) {
   relays_[kD]->MakeUnreachable(kHopPeerId);
   const std::string call_id = RunGroupCallToHopLive();
   ASSERT_FALSE(call_id.empty());
-  std::optional<ThreadMessage> accept;
+  std::optional<CallControl> accept;
   hold_ = [&](const size_t to, const Envelope& env) {
-    if (to == kA && CallControlCodec::ControlTypeFromMessage(env.msg) == CallControlType::CallAccept) {
+    if (to == kA && env.msg.type == CallControlType::CallAccept) {
       accept = env.msg;
     }
     return false;
@@ -1022,11 +1002,10 @@ TEST_F(CallGroupStackComposeTest, AnAcceptThatComesAgainForgetsNoFailedAttach) {
     failed.failed_hop_peer_id = kOtherHopPeerId;
     failed.preferred_hop_peer_ids = {kHopPeerId};
     failed.report_id = "report:" + std::to_string(k);
-    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
-                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
-                                                    sides_[kC].local_identity);
-    ASSERT_TRUE(msg);
-    Route(kC, sides_[kA].local_identity, *msg);
+    const InboundCallControl msg =
+        ControlFrom(CallControlType::CallSfuAttachFailed, CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                    sides_[kC].local_identity);
+    Route(kC, sides_[kA].local_identity, msg.control);
     DrainUntil(
         [&]() {
           PumpWire();
@@ -1047,11 +1026,9 @@ TEST_F(CallGroupStackComposeTest, AHopRefusalCountsFromTheCallsOwner) {
     refuse.call_id = call_id;
     refuse.identity = sides_[kC].local_identity;
     refuse.reason = "no_shared_hop";
-    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallHopRefuse, "",
-                                                    CallControlCodec::EncodeHopRefuse(refuse).value(),
-                                                    sides_[from].local_identity);
-    ASSERT_TRUE(msg);
-    Route(from, sides_[kC].local_identity, *msg);
+    const InboundCallControl msg = ControlFrom(
+        CallControlType::CallHopRefuse, CallControlCodec::EncodeHopRefuse(refuse).value(), sides_[from].local_identity);
+    Route(from, sides_[kC].local_identity, msg.control);
     DrainUntil(
         [&]() {
           PumpWire();
@@ -1089,8 +1066,7 @@ TEST_F(CallGroupStackComposeTest, TwoWhoMissedTheKeyReadReconnectingUntilItComes
             [this](const size_t a, const size_t b) { return sides_[a].local_identity < sides_[b].local_identity; });
   const std::vector<size_t> without = {remaining[1], remaining[2]};
   hold_ = [&](const size_t to, const Envelope& env) {
-    return (to == without[0] || to == without[1]) &&
-           CallControlCodec::ControlTypeFromMessage(env.msg) == CallControlType::CallMediaKey;
+    return (to == without[0] || to == without[1]) && env.msg.type == CallControlType::CallMediaKey;
   };
   sides_[kA].ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
   const auto both_read = [&](const bool behind) {
@@ -1133,7 +1109,7 @@ TEST_P(MissedOwnerLeaveTest, ARefusedMemberDoesNotStayForEver) {
   bool deaf = true;
   int refusals = 0;
   hold_ = [&](const size_t to, const Envelope& env) {
-    const auto kind = CallControlCodec::ControlTypeFromMessage(env.msg);
+    const auto kind = env.msg.type;
     if (to == kC && kind == CallControlType::CallHopRefuse) {
       ++refusals;
     }
@@ -1157,11 +1133,10 @@ TEST_P(MissedOwnerLeaveTest, ARefusedMemberDoesNotStayForEver) {
     failed.identity = sides_[kC].local_identity;
     failed.failed_hop_peer_id = kHopPeerId;
     failed.report_id = "report:" + std::to_string(k);
-    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
-                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
-                                                    sides_[kC].local_identity);
-    ASSERT_TRUE(msg);
-    Route(kC, sides_[kB].local_identity, *msg);
+    const InboundCallControl msg =
+        ControlFrom(CallControlType::CallSfuAttachFailed, CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                    sides_[kC].local_identity);
+    Route(kC, sides_[kB].local_identity, msg.control);
     DrainUntil(
         [&]() {
           PumpWire();
@@ -1319,7 +1294,7 @@ TEST_F(CallGroupStackComposeTest, EachMemberKeepsItsOwnSummaryOfAGroupCall) {
     EXPECT_EQ(summaries.front().outcome, CallOutcome::Completed) << "side " << i;
     EXPECT_TRUE(summaries.front().duration_ms.has_value());
     EXPECT_EQ(summaries.front().started, i == kA);
-    EXPECT_TRUE(sides_[i].summaries.empty()) << "side " << i << ": a group summary is not sent";
+    EXPECT_TRUE(sides_[i].lines->Sent().empty()) << "side " << i << ": a group summary is not sent";
   }
 }
 
@@ -1422,10 +1397,8 @@ TEST_F(CallGroupStackComposeTest, ADeclinersOldRosterDoesNotUndoItsJoining) {
   const std::string detail = CallControlCodec::EncodeRoster(*old).value();
   const auto deliver_old = [&]() {
     for (const size_t to : {kA, kB}) {
-      auto msg = CallControlCodec::BuildSystemMessage("thread-group-call", CallControlType::CallRoster, "Call roster",
-                                                      detail, sides_[kC].local_identity);
-      ASSERT_TRUE(msg);
-      (void)sides_[to].Deliver(*msg, sides_[kC].local_identity);
+      const InboundCallControl msg = ControlFrom(CallControlType::CallRoster, detail, sides_[kC].local_identity);
+      (void)sides_[to].Deliver(msg.control, sides_[kC].local_identity);
     }
     AppRuntime::RunUIAndOwnerTasks();
   };
@@ -1497,13 +1470,12 @@ TEST_F(CallGroupStackComposeTest, OneWhoIsNotInSendsNoRosterBack) {
     roster.participants = {entry};
     bool sent = false;
     hold_ = [&](const size_t, const Envelope& env) {
-      sent = sent ||
-             (env.sender == sides_[to].local_identity && env.msg.payload_json.find("call_roster") != std::string::npos);
+      sent = sent || (env.sender == sides_[to].local_identity && env.msg.type == CallControlType::CallRoster);
       return false;
     };
-    auto msg = CallControlCodec::BuildSystemMessage("thread-group-call", CallControlType::CallRoster, "Call roster",
-                                                    CallControlCodec::EncodeRoster(roster).value(), listed);
-    EXPECT_TRUE(msg && sides_[to].Deliver(*msg, listed));
+    const InboundCallControl msg =
+        ControlFrom(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), listed);
+    EXPECT_TRUE(sides_[to].Deliver(msg.control, listed));
     AppRuntime::RunUIAndOwnerTasks();
     PumpWire();
     hold_ = nullptr;
@@ -1726,32 +1698,6 @@ TEST_F(CallGroupStackComposeTest, LeavingAGroupCallWritesTheRecordAtOnceAndRejoi
   EXPECT_EQ(SummariesIn(kC).front().duration_ms.value_or(0), both);
   EXPECT_EQ(SummariesIn(kA).size(), 1u);
   EXPECT_EQ(SummariesIn(kB).size(), 1u);
-}
-
-// Two writers of the same record (the leave, the call's end, a restart cleanup) leave one row.
-TEST_F(CallGroupStackComposeTest, TwoWritesOfOneGroupRecordMakeOneRow) {
-  ThreadMessage record;
-  record.id = GroupCallSummaryMessageId("call:twice");
-  record.thread_id = "thread-group-call";
-  record.sender_contact_id = "me";
-  record.content_type = ChatContentType::System;
-  record.text = "Voice call";
-  record.timestamp = 1;
-  record.delivery = MessageDelivery::Local;
-  record.relay_visible = false;
-  auto& store = *sides_[kA].store;
-  const size_t before = store.GetMessages(record.thread_id)->size();
-  std::vector<std::thread> writers;
-  for (int i = 0; i < 4; ++i) {
-    writers.emplace_back([&store, record, i]() mutable {
-      record.text = "write " + std::to_string(i);
-      EXPECT_TRUE(store.UpsertMessage(record));
-    });
-  }
-  for (auto& writer : writers) {
-    writer.join();
-  }
-  EXPECT_EQ(store.GetMessages(record.thread_id)->size(), before + 1);
 }
 
 // V053: the owner removes C from the group mid-call. A and B learn of it; C's device has not (it
@@ -2166,9 +2112,8 @@ TEST_F(CallGroupStackComposeTest, TheLosingGroupInviteThatLandsAfterTheMergeDoes
   const std::string loser = a_wins ? b->call_id : a->call_id;
   const std::string losing_identity = sides_[losing].local_identity;
   hold_ = [&](const size_t to, const Envelope& env) {
-    return to == winning && env.sender == losing_identity &&
-           env.msg.payload_json.find("call_invite") != std::string::npos &&
-           env.msg.payload_json.find(loser) != std::string::npos;
+    return to == winning && env.sender == losing_identity && env.msg.type == CallControlType::CallInvite &&
+           env.msg.detail_json.find(loser) != std::string::npos;
   };
   DrainUntil([&]() {
     PumpWire();

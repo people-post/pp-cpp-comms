@@ -12,9 +12,10 @@ CallInvitePolicy.h
 ICallBilling.h
 ICallSessionStore.h
 CallStores.h
-# The call-control family a feature binds (how its messages show), and its codec.
-CallControlFamily.h
+# One message of a call's control, its codec, and how a call's summary shows.
+CallControl.h
 CallControlCodec.h
+CallSummaryRow.h
 # The seal contexts a call's media frames carry (the 1:1 pair's, a group call's): a probe or a peer that seals frames
 # itself must name the same one a released peer opens with.
 CallMediaFrameContext.h
@@ -34,6 +35,8 @@ hub/CallUiState.h
 hub/CallFunctionalPorts.h
 
 [composition]
-# The call stack and its session manager, which the app's product stack owns.
+# The call stack and its session manager, which the app's product stack owns, and the ports it is given (calls_binding's).
+CallDeliveryPorts.h
+ICallLines.h
 hub/CallStack.h
 hub/CallSessionManager.h

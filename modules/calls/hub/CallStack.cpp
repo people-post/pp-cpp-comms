@@ -1,5 +1,4 @@
 #include "calls/hub/CallStack.h"
-#include "calls/CallControlFamily.h"
 
 #include "core/product/MeshConfig.h"
 #include "calls/CallTypes.h"
@@ -94,10 +93,8 @@ void CallStack::Dispatch(CallStackEvent& event) {
           if (!call_sessions_) {
             return;
           }
-          if (auto applied = call_sessions_->ApplyInboundControl(e.message, e.sender_identity, e.relay_created_at_ms,
-                                                                 e.relay_server_time_ms);
-              !applied) {
-            log().warning << "inbound call control failed message_id=" << e.message.id
+          if (auto applied = call_sessions_->ApplyInboundControl(e.received); !applied) {
+            log().warning << "inbound call control failed message_id=" << e.received.id
                           << " err=" << applied.error().message;
           }
         } else if constexpr (std::is_same_v<E, calls_event::RelayChosen>) {
@@ -432,9 +429,9 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
     }
   }
   live_host_->UseDevice(deps_.live_device); // lent, or the host's own
-  call_device_ = std::make_unique<CallDevice>(*deps_.chats, *deps_.transcript, *deps_.contacts, *deps_.account,
-                                              *call_session_store_, *reads_, *call_media_keys_, deps_.delivery,
-                                              deps_.conversation.get(), *live_host_);
+  call_device_ =
+      std::make_unique<CallDevice>(*deps_.chats, *deps_.lines, *deps_.contacts, *deps_.account, *call_session_store_,
+                                   *reads_, *call_media_keys_, deps_.delivery, deps_.conversation.get(), *live_host_);
   call_sessions_ = std::make_unique<CallSessionManager>(*call_device_);
   call_device_->SetBilling(deps_.billing);
   BindSessionOutbox();
@@ -473,18 +470,16 @@ void CallStack::BindSessionOutbox() {
 }
 
 void CallStack::BindCallControlInbound() {
-  if (!deps_.system_controls) {
+  if (!deps_.inbound.bind) {
     return;
   }
-  CallControlFamilyPorts inbound;
-  // Receive threads hand call control to the calls owner: fire and forget with a copy — ApplyInboundControl only reads
-  // the message; failures are logged there.
-  inbound.receive = [loop = loop_.Share()](const ThreadMessage& message, const SystemControlContext& context) {
-    loop.Enqueue(calls_event::CallControlReceived{message, context.sender_identity, context.relay_created_at_ms,
-                                                  context.relay_server_time_ms});
+  CallInbound inbound;
+  // Receive threads hand call control to the calls owner: fire and forget; failures are logged there.
+  inbound.receive = [loop = loop_.Share()](InboundCallControl received) {
+    loop.Enqueue(calls_event::CallControlReceived{std::move(received)});
   };
   inbound.has_active_local_call = [this]() { return HasActiveLocalCall(); };
-  deps_.system_controls->Bind(MakeCallControlFamily(std::move(inbound)));
+  deps_.inbound.bind(std::move(inbound));
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */
@@ -710,8 +705,8 @@ void CallStack::DropDevice() {
 
 void CallStack::ResetSessionsOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  if (deps_.system_controls) {
-    deps_.system_controls->Unbind("call");
+  if (deps_.inbound.unbind) {
+    deps_.inbound.unbind();
   }
   call_sessions_.reset();
   DropDevice();

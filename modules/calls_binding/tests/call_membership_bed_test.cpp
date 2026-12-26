@@ -1,7 +1,7 @@
 // The membership-convergence test bed's scenarios (MC006): a whole call agrees; the field case's paths (DESIGN F6–F9),
 // each a known red until the phase that fixes it; seeded drops of call control over the same invariants.
 
-#include "calls/hub/tests/call_group_bed.h"
+#include "calls_binding/tests/call_group_bed.h"
 
 #include "calls/CallControlCodec.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -20,6 +20,7 @@
 namespace pp::calls {
 namespace {
 
+using namespace ::pp::conversation;
 using bed::Envelope;
 using bed::GroupCallBed;
 using bed::Switchboard;

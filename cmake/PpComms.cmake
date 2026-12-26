@@ -19,7 +19,7 @@ set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pr
 set(PP_CAPABILITY_BELOW_media base)
 set(PP_CAPABILITY_BELOW_live base people payment net media)
 set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account media)
-set(PP_CAPABILITY_BELOW_calls base people payment net content delivery pricing conversation media live)
+set(PP_CAPABILITY_BELOW_calls base people payment net media live)
 set(PP_CAPABILITY_BELOW_net_binding base people payment net content delivery peer_rpc pricing conversation account media
     messaging)
 set(PP_CAPABILITY_BELOW_calls_binding base people payment net content delivery pricing conversation media live calls)

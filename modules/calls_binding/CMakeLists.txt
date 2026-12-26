@@ -9,10 +9,14 @@ if(NOT PP_HEADLESS)
     SOURCES
       CallBilling.cpp
       CallChats.cpp
+      CallControlFamily.cpp
+      CallDelivery.cpp
+      CallMessages.cpp
       CallWords.cpp
     PUBLIC_LIBS
       pp_calls
       pp_pricing
+      pp_delivery_types
       pp_conversation_types)
   # A word added to one side and not turned into the other's fails the build whatever the warning options.
   if(MSVC)

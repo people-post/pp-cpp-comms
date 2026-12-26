@@ -8,7 +8,7 @@
 #include "calls/CallControlCodec.h"
 #include "calls/CallTypes.h"
 #include "calls/testing/FakeCallChats.h"
-#include "conversation/testing/InMemoryConversationStore.h"
+#include "calls/testing/FakeCallMessages.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"
@@ -18,7 +18,6 @@
 #include "calls/types/Names.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "common/Utilities.h"
-#include "conversation/types/ThreadRecordTypes.h"
 
 #include <atomic>
 #include <chrono>
@@ -36,13 +35,6 @@
 
 namespace pp::calls {
 namespace {
-
-/** Any call-control message: the call family owns it once bound. */
-ThreadMessage CallControlProbeMessage() {
-  return CallControlCodec::BuildSystemMessage("thread:probe", CallControlType::CallEnded, "Call ended", "{}",
-                                              "account:peer")
-      .value();
-}
 
 ByteVector TestDek() {
   ByteVector dek(kDataEncryptionKeySize);
@@ -168,8 +160,6 @@ protected:
     std::filesystem::remove_all(data_dir_);
     std::filesystem::create_directories(data_dir_);
 
-    store_ = std::make_unique<InMemoryConversationStore>();
-    ASSERT_TRUE(store_->ListThreads());
     contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
     identity_ = std::make_unique<IdentityStore>(data_dir_.string(), "stack-test");
     ASSERT_TRUE(identity_->SetDek(TestDek()));
@@ -188,37 +178,24 @@ protected:
 
     CallStackDeps deps;
     deps.chats = chats_;
-    deps.transcript = store_.get();
+    deps.lines = lines_;
     deps.contacts = contacts_.get();
     deps.account = identity_.get();
-    deps.delivery.send_control = [this](const std::string& /*peer*/, const ThreadMessage& control,
+    deps.delivery.send_control = [this](const std::string& /*peer*/, const CallControl& control,
                                         bool /*urgent*/) -> Roe<void> {
       ++sent_control_;
       {
         std::lock_guard lock(sent_mu_);
-        sent_payloads_.push_back(control.payload_json);
+        sent_.push_back(control);
       }
       return {};
     };
     deps.delivery.send_control_to_many = ControlSendsOneByOne(deps.delivery.send_control);
-    deps.delivery.send_to_thread = [this](const std::string& thread_id, const std::string& text,
-                                          const SendRelayOptions& options) -> Roe<ThreadMessage> {
-      ThreadMessage msg;
-      msg.id = util::GenerateUuid();
-      msg.thread_id = thread_id;
-      msg.text = text;
-      msg.sender_contact_id = kLocalSelfContactId;
-      msg.content_type = options.content_type.value_or(ChatContentType::System);
-      msg.payload_json = options.payload_json.value_or("");
-      std::lock_guard lock(sent_mu_);
-      summaries_.push_back(msg);
-      return msg;
-    };
     deps.conversation = std::make_shared<FakeCallConversation>(); // the pair's "dm:" + peer
     deps.delivery.sync_inbox_from_wake = [this](bool /*force*/) { ++inbox_syncs_; };
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = [this]() { ++listen_desires_; };
-    deps.system_controls = &controls_;
+    deps.inbound = inbound_.Port();
 
     LiveMeshNetwork::Deps mesh_deps = mesh_.Deps();
     mesh_deps.mesh_config = [this]() { return std::make_shared<const MeshConfig>(mesh_config_); };
@@ -234,7 +211,7 @@ protected:
     deps_ = deps;
     stack_->BuildSessions(deps);
     ASSERT_TRUE(ui_->Available());
-    ASSERT_TRUE(controls_.Find(CallControlProbeMessage())) << "the call family is bound";
+    ASSERT_TRUE(inbound_.Bound()) << "the stack takes the control that comes";
     sessions_identity_ = ui_->SessionsIdentity();
     if (MediaEngine* media = stack_->Engine()) {
       media->SetSkipDeviceOpenForTest(true);
@@ -273,7 +250,6 @@ protected:
     AppRuntime::Shutdown();
     identity_.reset();
     contacts_.reset();
-    store_.reset();
     std::error_code ec;
     std::filesystem::remove_all(data_dir_, ec);
   }
@@ -299,24 +275,16 @@ protected:
     if (!detail) {
       return detail.error();
     }
-    auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallInvite, "Incoming call",
-                                                    *detail, sender);
-    if (!msg) {
-      return msg.error();
-    }
-    const auto family = controls_.Find(*msg);
-    if (!family || !family->apply) {
-      return Error("inbound not bound");
-    }
-    auto applied = family->apply(*msg, SystemControlContext{sender, std::nullopt, std::nullopt});
+    const InboundCallControl msg = ControlFrom(CallControlType::CallInvite, *detail, sender);
+    auto applied = inbound_.Deliver(msg);
     AppRuntime::RunUIAndOwnerTasks(); // call control is applied on the calls owner (drained by the test)
     return applied;
   }
 
-  // First: the call stack unbinds its family here on teardown.
-  SystemControlRegistry controls_;
+  // First: the call stack unbinds its inbound side here on teardown.
+  FakeCallInbound inbound_;
   std::filesystem::path data_dir_;
-  std::unique_ptr<InMemoryConversationStore> store_;
+  std::shared_ptr<FakeCallLines> lines_ = std::make_shared<FakeCallLines>();
   std::shared_ptr<FakeCallChats> chats_ = std::make_shared<FakeCallChats>();
   std::unique_ptr<ContactsStore> contacts_;
   std::unique_ptr<IdentityStore> identity_;
@@ -333,8 +301,7 @@ protected:
   std::string local_identity_;
   int sent_control_ = 0;
   std::mutex sent_mu_;
-  std::vector<std::string> sent_payloads_;
-  std::vector<ThreadMessage> summaries_;
+  std::vector<CallControl> sent_;
   int inbox_syncs_ = 0;
   int listen_desires_ = 0;
   /** Ring-changed may fire on IO/worker threads (LeaveCall runs on Critical) — fixture-owned, atomic. */
@@ -396,6 +363,29 @@ TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
   EXPECT_EQ(ui_->LastRingCallId(), "call:contact");
 }
 
+// When the blocked call was made: the relay's time, else the time its sender says; none when neither does.
+TEST_F(CallUiBackendStackTest, ABlockedCallIsOfWhenTheRelayTookItElseOfWhenItWasSent) {
+  ListenForBlocked();
+  stack_->SetCallInvitePolicy(CallInvitePolicy::Contacts);
+  CallInviteDetail invite;
+  invite.call_id = "call:when";
+  invite.inviter_identity = "account:peer";
+  invite.invitee_identity = local_identity_;
+  invite.expires_at = util::NowUnixMs() + kDefaultCallInviteTtlMs;
+  InboundCallControl received =
+      ControlFrom(CallControlType::CallInvite, CallControlCodec::EncodeInvite(invite).value(), "account:peer");
+  received.sent_at_ms = 5'000;
+  ASSERT_TRUE(inbound_.Deliver(Relayed(received, 7'000, 7'100)));
+  ASSERT_TRUE(inbound_.Deliver(received));
+  received.sent_at_ms = 0;
+  ASSERT_TRUE(inbound_.Deliver(received));
+  AppRuntime::RunUIAndOwnerTasks();
+  ASSERT_EQ(blocked_.size(), 3u);
+  EXPECT_EQ(blocked_[0].created_at_ms, 7'000);
+  EXPECT_EQ(blocked_[1].created_at_ms, 5'000);
+  EXPECT_EQ(blocked_[2].created_at_ms, BlockedCallInvite{}.created_at_ms);
+}
+
 // The dropped invite is told to this device's UI — once, with its call id and the setting — and still nothing goes back
 // to the caller.
 TEST_F(CallUiBackendStackTest, AnInviteTheAudienceDropsIsToldToTheUiOnce) {
@@ -440,12 +430,9 @@ TEST_F(CallUiBackendStackTest, EveryoneDropsNothingAndTellsNothing) {
 TEST_F(CallUiBackendStackTest, OtherCallControlDroppedFromAStrangerIsNotABlockedCall) {
   ListenForBlocked();
   stack_->SetCallInvitePolicy(CallInvitePolicy::Contacts);
-  auto ended = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallEnded, "Call ended",
-                                                    R"({"call_id":"call:nobody-has"})", "account:peer");
-  ASSERT_TRUE(ended);
-  const auto family = controls_.Find(*ended);
-  ASSERT_TRUE(family && family->apply);
-  ASSERT_TRUE(family->apply(*ended, SystemControlContext{"account:peer", std::nullopt, std::nullopt}));
+  const InboundCallControl ended =
+      ControlFrom(CallControlType::CallEnded, R"({"call_id":"call:nobody-has"})", "account:peer");
+  ASSERT_TRUE(inbound_.Deliver(ended));
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_TRUE(blocked_.empty());
 }
@@ -554,7 +541,7 @@ TEST_F(CallUiBackendStackTest, InviteAcceptLeaveThroughBackend) {
   ASSERT_TRUE(active && active->has_value());
   EXPECT_EQ((*active)->call_id, call_id);
   EXPECT_TRUE(stack_->HasActiveLocalCall());
-  EXPECT_EQ(controls_.LiveFamily(), std::optional<std::string>("call"));
+  EXPECT_TRUE(inbound_.Live()) << "what a call would suffer from waits";
 
   auto peer = ui_->PeerIdentityForCall(call_id);
   ASSERT_TRUE(peer && peer->has_value());
@@ -591,8 +578,8 @@ TEST_F(CallUiBackendStackTest, PinnedMobilityRidesTheAcceptAndSetsThePolicy) {
   ui_->Apply(CallLifecycleEvent::AcceptClicked, call_id);
   DrainUntil([&]() {
     std::lock_guard lock(sent_mu_);
-    for (const auto& payload : sent_payloads_) {
-      if (payload.find("call_accept") != std::string::npos) {
+    for (const CallControl& sent : sent_) {
+      if (sent.type == CallControlType::CallAccept) {
         return true;
       }
     }
@@ -601,10 +588,10 @@ TEST_F(CallUiBackendStackTest, PinnedMobilityRidesTheAcceptAndSetsThePolicy) {
   bool accept_says_mobile = false;
   {
     std::lock_guard lock(sent_mu_);
-    for (const auto& payload : sent_payloads_) {
-      accept_says_mobile |= payload.find("call_accept") != std::string::npos &&
-                            payload.find("mobility") != std::string::npos &&
-                            payload.find("mobile") != std::string::npos;
+    for (const CallControl& sent : sent_) {
+      accept_says_mobile |= sent.type == CallControlType::CallAccept &&
+                            sent.detail_json.find("mobility") != std::string::npos &&
+                            sent.detail_json.find("mobile") != std::string::npos;
     }
   }
   EXPECT_TRUE(accept_says_mobile) << "the accept advertises caps.mobility";
@@ -711,11 +698,8 @@ TEST_F(CallUiBackendStackTest, ThePairsPolicyReadsThePairsParticipantNotTheLastC
 
   // Carol joins (the inviter's roster), sorted before the pair's peer, and says she is mobile.
   const auto apply = [this](CallControlType type, const std::string& detail_json, const std::string& sender) {
-    auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", type, "", detail_json, sender);
-    ASSERT_TRUE(msg);
-    const auto family = controls_.Find(*msg);
-    ASSERT_TRUE(family && family->apply);
-    ASSERT_TRUE(family->apply(*msg, SystemControlContext{sender, std::nullopt, std::nullopt}));
+    const InboundCallControl msg = ControlFrom(type, detail_json, sender);
+    ASSERT_TRUE(inbound_.Deliver(msg));
     AppRuntime::RunUIAndOwnerTasks();
   };
   CallRosterDetail roster;
