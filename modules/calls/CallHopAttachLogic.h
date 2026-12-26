@@ -29,6 +29,12 @@ CallSfuAttachDetail BuildSfuAttachFanout(const CallSfuAttachDetail& after_local_
 
 /** Default attach-wait budget (must outlast multi-hop quote/attach IO). */
 inline constexpr int64_t kSfuAttachWaitDefaultMs = 45000;
+/**
+ * An attach wait that is over while a take is still in flight goes on for this long, and is looked at again; this often at
+ * most: then it is over like any other, whatever the take does.
+ */
+inline constexpr int64_t kSfuAttachWaitAgainMs = 5000;
+inline constexpr int kSfuAttachWaitAgainMax = 6;
 
 /**
  * S5e 6d: how long a member whose seat is lost waits for its probes of the owner and another member. A device not
@@ -39,6 +45,7 @@ inline constexpr int64_t kOwnerProbeBudgetMs = 15000;
 
 enum class SfuAttachWaitPollResult {
   Idle = 0,
+  /** It goes on (LiveRelayPath::ExtendAttachWait). */
   Waiting = 1,
   ClearAttached = 2,
   ClearAsP2p = 3,
@@ -47,10 +54,10 @@ enum class SfuAttachWaitPollResult {
 
 struct SfuAttachWaitPollInput {
   bool wait_active = false;
-  int64_t now_ms = 0;
-  int64_t deadline_ms = 0;
-  /** SoftMigrate / AttachLocal still running — never TimeoutLeave. */
+  /** SoftMigrate / AttachLocal still running: no TimeoutLeave until kSfuAttachWaitAgainMax. */
   bool soft_migrate_in_flight = false;
+  /** How often the wait went on already (LiveRelayPath::AttachWaitExtensions). */
+  int went_on = 0;
   bool sfu_attached_for_call = false;
   size_t joined_count = 0;
   /** Active 1:1 P2P for this call_id (not SFU). */
@@ -58,8 +65,8 @@ struct SfuAttachWaitPollInput {
 };
 
 /**
- * Pure attach-wait poll (V021 / V025).
- * No TimeoutLeave while soft_migrate_in_flight — avoids chrome wipe mid-migrate.
+ * What becomes of the attach wait when its time is over (V021 / V025).
+ * While soft_migrate_in_flight it goes on (a leave would wipe the chrome mid-migrate), kSfuAttachWaitAgainMax times.
  */
 SfuAttachWaitPollResult PollSfuAttachWait(const SfuAttachWaitPollInput& in);
 

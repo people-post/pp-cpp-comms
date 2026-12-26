@@ -200,31 +200,38 @@ TEST(LiveRelayPathRecoveryTest, TheAttachWaitRunsOnThePolicysWindowAndAStaleDead
 
   paths.BeginAttachWait();
   EXPECT_TRUE(paths.AttachWaiting());
-  EXPECT_EQ(paths.AttachWaitDeadlineMs(), 55'000) << "now plus the policy's wait";
   ASSERT_EQ(timers.after.size(), 1u);
-  EXPECT_EQ(timers.after[0].delay, milliseconds(45'000));
+  EXPECT_EQ(timers.after[0].delay, milliseconds(45'000)) << "the policy's wait";
   const auto first = std::get<live_relay_path_event::AttachWaitDue>(timers.after[0].event);
 
   // Waiting again re-arms: the first deadline is stale, its timer cancelled.
   clock.Advance(5'000);
   paths.BeginAttachWait();
-  EXPECT_EQ(paths.AttachWaitDeadlineMs(), 60'000);
   ASSERT_EQ(timers.after.size(), 2u);
   EXPECT_EQ(timers.cancelled, std::vector<pp::OwnerExecutor::TimerId>{1});
   const auto second = std::get<live_relay_path_event::AttachWaitDue>(timers.after[1].event);
   EXPECT_FALSE(paths.OnAttachWaitDue(first));
   EXPECT_TRUE(paths.OnAttachWaitDue(second));
   EXPECT_TRUE(paths.AttachWaiting()) << "the owner decides what a deadline means";
+  paths.ExtendAttachWait(milliseconds(5'000)); // something is still under way: looked at again
+  ASSERT_EQ(timers.after.size(), 3u);
+  EXPECT_EQ(timers.after[2].delay, milliseconds(5'000));
+  EXPECT_EQ(paths.AttachWaitExtensions(), 1);
+  EXPECT_FALSE(paths.OnAttachWaitDue(second));
+  EXPECT_TRUE(paths.OnAttachWaitDue(std::get<live_relay_path_event::AttachWaitDue>(timers.after[2].event)));
 
   // A stop cancels the deadline but leaves the wait; a clear ends it.
   paths.BeginAttachWait();
+  EXPECT_EQ(paths.AttachWaitExtensions(), 0) << "a wait of its own";
   const auto third = std::get<live_relay_path_event::AttachWaitDue>(timers.after.back().event);
   paths.CancelAttachWaitTimer();
   EXPECT_FALSE(paths.OnAttachWaitDue(third));
   EXPECT_TRUE(paths.AttachWaiting());
   paths.ClearAttachWait();
   EXPECT_FALSE(paths.AttachWaiting());
-  EXPECT_EQ(paths.AttachWaitDeadlineMs(), 0);
+  const size_t armed = timers.after.size();
+  paths.ExtendAttachWait(milliseconds(5'000));
+  EXPECT_EQ(timers.after.size(), armed) << "no wait: nothing to go on with";
 }
 
 TEST(LiveRelayPathRecoveryTest, TheSeatsRecoveryFollowsThePolicyAndStartsOverOnSuccessAndOnANetworkMove) {
