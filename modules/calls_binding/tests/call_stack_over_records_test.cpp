@@ -171,5 +171,14 @@ TEST_F(CallStackOverRecordsTest, AStackWhoseSessionsAreGoneTakesNothingMore) {
   EXPECT_FALSE(Receive(InviteFrom("account:peer", "call:1"), "account:peer"));
 }
 
+// A host may shut the stack down with its sessions still there; what was bound asks the stack, so it goes first.
+TEST_F(CallStackOverRecordsTest, AStackShutDownTakesNothingMore) {
+  ASSERT_FALSE(controls_.Snapshot()->empty());
+  side_.stack->Shutdown();
+  EXPECT_TRUE(controls_.Snapshot()->empty());
+  EXPECT_FALSE(controls_.LiveFamily());
+  EXPECT_FALSE(Receive(InviteFrom("account:peer", "call:1"), "account:peer"));
+}
+
 } // namespace
 } // namespace pp::calls_binding

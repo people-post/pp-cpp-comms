@@ -20,6 +20,11 @@ public:
     std::lock_guard lock(mutex_);
     chats_[chat.id] = chat;
   }
+  /** The user deleted the chat: ChatOf finds none. */
+  void Forget(const std::string& chat_id) {
+    std::lock_guard lock(mutex_);
+    chats_.erase(chat_id);
+  }
   Roe<std::optional<CallChat>> ChatOf(const std::string& chat_id) const override {
     std::lock_guard lock(mutex_);
     const auto found = chats_.find(chat_id);

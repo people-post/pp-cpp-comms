@@ -22,6 +22,8 @@ public:
    * read. An error when the chat could not be read.
    */
   virtual Roe<std::optional<std::string>> Kept(const std::string& chat_id, const std::string& record_id) const = 0;
+  /** Lines can be sent from here. False: each is kept on this device alone (a host with no chat stream). */
+  virtual bool Sends() const { return true; }
   /**
    * Sends `line` into `chat_id`, where all its people's devices read it; `wake`: it is news to the reader. An error: it did not
    * go, and nothing was kept.

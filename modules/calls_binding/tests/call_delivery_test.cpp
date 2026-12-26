@@ -170,6 +170,8 @@ TEST_F(CallLinesTest, OneThatDoesNotGoSaysSoAndNothingIsKept) {
   const auto sent = refused->Send("chat", kLine, true);
   ASSERT_FALSE(sent);
   EXPECT_EQ(sent.error().message, "no route");
+  EXPECT_TRUE(refused->Sends());
+  EXPECT_FALSE(MakeCallLines(store_, {})->Sends());
   EXPECT_FALSE(MakeCallLines(store_, {})->Send("chat", kLine, true)) << "no stream to send it into";
   EXPECT_TRUE(Rows().empty());
 }

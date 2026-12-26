@@ -74,7 +74,10 @@ struct CallStackDeps {
    * probes).
    */
   LiveDevice* live_device = nullptr;
-  /** Where the stack's inbound side is bound (after the session manager is built; unbound with it). Unset: none comes. */
+  /**
+   * Where the stack's inbound side is bound once the session manager is built, and unbound, once: with the sessions, or in
+   * Shutdown when they are still there. Unset: none comes.
+   */
   CallInboundPort inbound;
 
   /**
@@ -216,6 +219,7 @@ private:
   void BuildSessionsOnOwner(const CallStackDeps& deps);
   void BindSessionOutbox();
   void BindCallControlInbound();
+  void UnbindCallControlInbound();
   /** What the sessions ask of this node's mesh and tell it (built once per device). */
   CallNodePorts MakeNodePorts();
   CallPeerCaps LocalPeerCaps() const;
@@ -227,6 +231,8 @@ private:
   void RebindMeshMediaOnOwner();
   /** The device goes, and the live side it used is reset (lent) or dropped (its own). */
   void DropDevice();
+  /** When it returns, no thread of the engine calls into the calls' paths any more. Before the paths go. */
+  void StopEngineOnOwner();
   void ResetSessionsOnOwner();
   void AbortCallMediaForShutdownOnOwner();
   void RegisterCallPeerListenMultiaddrsOnOwner(const std::string& identity, const std::vector<std::string>& multiaddrs);
@@ -297,6 +303,10 @@ private:
   CallsWakeSlot mobility_wake_{loop_, calls_event::MobilityWake{}};
   /** Names the current device: its parts' events carry it (a rebuilt one drops the old ones). */
   uint64_t sessions_generation_ = 0;
+  /** This stack is what `CallStackDeps::inbound` has bound now. */
+  bool inbound_bound_ = false;
+  /** What was bound asks this stack only while it lasts. */
+  Lifetime inbound_life_;
   void ApplyMobilityOverrideOnOwner();
   /** Route one event to the child it is for (owner). */
   void Dispatch(CallStackEvent& event);

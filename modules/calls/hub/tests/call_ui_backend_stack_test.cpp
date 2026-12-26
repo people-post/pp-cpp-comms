@@ -340,6 +340,97 @@ TEST_F(CallUiBackendStackTest, AvailableAndSessionsIdentityStable) {
   EXPECT_FALSE(stack_->WantEphemeralListen());
 }
 
+// The inbound side is unbound once for each bind: where it was bound may be gone by the next teardown, or hold the side of a
+// stack built since.
+TEST_F(CallUiBackendStackTest, TheInboundSideIsUnboundOnceForEachBind) {
+  ASSERT_TRUE(inbound_.Bound());
+  stack_->ResetSessions();
+  EXPECT_FALSE(inbound_.Bound());
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+  inbound_.Port().bind({}); // a later stack's
+  stack_->Shutdown();
+  stack_->Shutdown();
+  EXPECT_TRUE(inbound_.Bound()) << "not this stack's to take away";
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+}
+
+TEST_F(CallUiBackendStackTest, AShutdownWithTheSessionsThereUnbindsToo) {
+  ASSERT_TRUE(inbound_.Bound());
+  stack_->Shutdown();
+  EXPECT_FALSE(inbound_.Bound());
+  ui_.reset();    // it reads the stack
+  stack_.reset(); // shuts down again
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+}
+
+// A receive thread may hold a copy of what was bound: used after the unbind, and after the stack is gone, it says no call
+// goes on, and what it is given goes nowhere.
+TEST_F(CallUiBackendStackTest, ACopyOfTheInboundSideOutlivesTheStack) {
+  ASSERT_TRUE(IngestInvite("call:copy"));
+  ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey("call:copy", 1, TestMediaKey()));
+  ui_->Apply(CallLifecycleEvent::InviteSeen, "call:copy");
+  ui_->Apply(CallLifecycleEvent::AcceptClicked, "call:copy");
+  const auto copy = inbound_.Taken();
+  ASSERT_TRUE(copy);
+  DrainUntil([&]() { return copy->has_active_local_call(); });
+  ASSERT_TRUE(copy->has_active_local_call());
+  stack_->ResetSessions();
+  EXPECT_FALSE(copy->has_active_local_call());
+  ui_.reset(); // it reads the stack
+  stack_->Shutdown();
+  stack_.reset();
+  EXPECT_FALSE(copy->has_active_local_call());
+  copy->receive(ControlFrom(CallControlType::CallInvite, "{}", "account:peer"));
+  AppRuntime::RunUIAndOwnerTasks();
+}
+
+// The microphone's thread sends into the call's path: it is stopped before the path goes, and the next sessions can call.
+TEST_F(CallUiBackendStackTest, ResettingWithACallGoingOnStopsItsEngineFirst) {
+  for (const std::string call_id : {"call:reset-1", "call:reset-2"}) {
+    ASSERT_TRUE(IngestInvite(call_id));
+    ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey(call_id, 1, TestMediaKey()));
+    ui_->Apply(CallLifecycleEvent::InviteSeen, call_id);
+    ui_->Apply(CallLifecycleEvent::AcceptClicked, call_id);
+    DrainUntil([&]() { return stack_->Engine()->IsActive(); });
+    ASSERT_TRUE(stack_->Engine()->IsActive()) << call_id;
+    stack_->ResetSessions();
+    EXPECT_FALSE(stack_->Engine()->IsActive()) << call_id;
+    stack_->BuildSessions(deps_);
+    stack_->BindTestTransport(transport_.get());
+  }
+}
+
+// One asking while the sessions go is answered before the stores it reads do.
+TEST_F(CallUiBackendStackTest, TheSessionsWaitForWhoIsAskingWhetherACallGoesOn) {
+  stack_->ResetSessions();
+  std::atomic<bool> asking{false};
+  std::atomic<bool> may_answer{false};
+  std::atomic<bool> answered{false};
+  std::atomic<bool> armed{false};
+  stack_->SetDevFailCallRead([&]() {
+    if (armed) {
+      asking = true;
+      asking.notify_all();
+      may_answer.wait(false);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20)); // room for a teardown that does not wait
+      answered = true;
+    }
+    return false;
+  });
+  stack_->BuildSessions(deps_);
+  const auto copy = inbound_.Taken();
+  ASSERT_TRUE(copy);
+  armed = true;
+  std::thread asker([&]() { (void)copy->has_active_local_call(); });
+  asking.wait(false);
+  armed = false; // the teardown's own reads do not stop here
+  may_answer = true;
+  may_answer.notify_all();
+  stack_->ResetSessions();
+  EXPECT_TRUE(answered) << "the stores went while they were read";
+  asker.join();
+}
+
 // Privacy: "who can call me" — with contacts only, a stranger's invite never rings (and nothing is sent back); a
 // contact's does.
 TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {

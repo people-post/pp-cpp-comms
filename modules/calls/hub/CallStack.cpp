@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "calls/types/Names.h"
@@ -478,8 +479,27 @@ void CallStack::BindCallControlInbound() {
   inbound.receive = [loop = loop_.Share()](InboundCallControl received) {
     loop.Enqueue(calls_event::CallControlReceived{std::move(received)});
   };
-  inbound.has_active_local_call = [this]() { return HasActiveLocalCall(); };
+  // Whoever asks may hold what was bound past the unbind: from then on no call goes on (UnbindCallControlInbound).
+  inbound.has_active_local_call = [ask =
+                                       inbound_life_.Bind([this](bool& active) { active = HasActiveLocalCall(); })]() {
+    bool active = false;
+    ask(active);
+    return active;
+  };
   deps_.inbound.bind(std::move(inbound));
+  inbound_bound_ = true;
+}
+
+void CallStack::UnbindCallControlInbound() {
+  // Once for each bind: where it was bound may be gone after that, or hold a later stack's.
+  if (!std::exchange(inbound_bound_, false)) {
+    return;
+  }
+  if (deps_.inbound.unbind) {
+    deps_.inbound.unbind();
+  }
+  // A thread that took a copy before may be asking now: it reads the stores, which go after this.
+  inbound_life_.InvalidateAndWait();
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */
@@ -703,11 +723,19 @@ void CallStack::DropDevice() {
   }
 }
 
+void CallStack::StopEngineOnOwner() {
+  // Capture / receive threads call into a call's paths (send callback): stop them before these go. The stop waits for a send
+  // under way, which never waits itself: a pair's leg, a relay's lane and the relay on this device each post the frame to the
+  // mesh's lane or refuse it. So nothing needs detaching first.
+  if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
+    call_media_engine_->Stop();
+  }
+}
+
 void CallStack::ResetSessionsOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  if (deps_.inbound.unbind) {
-    deps_.inbound.unbind();
-  }
+  UnbindCallControlInbound();
+  StopEngineOnOwner(); // a call may still go on
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
@@ -720,6 +748,7 @@ void CallStack::ResetSessionsOnOwner() {
 
 void CallStack::Shutdown() {
   executor_.RunAndWait([this]() {
+    UnbindCallControlInbound(); // what was bound asks this stack: it goes before the stack does
     if (call_sessions_) {
       call_device_->DropFollowUps();
       call_device_->SetOnCallStateChanged({});
@@ -738,10 +767,7 @@ void CallStack::ReleaseOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   mobility_wake_.Disarm();
   DetachMeshMedia();
-  // Capture / receive threads call into the bridge (send callback): stop them before it goes.
-  if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
-    call_media_engine_->Stop();
-  }
+  StopEngineOnOwner();
   if (call_sessions_) {
     call_device_->DropDirectPath(); // before its transport goes
   }
