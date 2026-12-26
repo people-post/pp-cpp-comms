@@ -15,11 +15,13 @@
 #include "live/testing/FakeRelayHop.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/CallControlCodec.h"
+#include "calls_binding/CallChats.h"
 #include "calls/ICallSessionStore.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/GroupRosterSync.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/LiveSessionConversation.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 
 #include <algorithm>
@@ -41,17 +43,18 @@
 
 namespace pp::calls::bed {
 
+using namespace ::pp::conversation;
 using live::live_testing::FakeHopClient;
 using live::live_testing::FakeMediaRelayHop;
 
 /**
  * A message on its way: who sent it to whom, and its kind — call control (`kind`), or the group's own (`group_kind`:
- * a statement, a catch-up's request or reply, the detail in `msg.payload_json`).
+ * a statement, a catch-up's request or reply, the detail in `msg.detail_json`).
  */
 struct Envelope {
   size_t from = 0;
   size_t to = 0;
-  ThreadMessage msg;
+  CallControl msg;
   std::string sender;
   std::optional<CallControlType> kind;
   std::optional<GroupMembershipControlType> group_kind;
@@ -170,11 +173,11 @@ public:
 
 private:
   GroupCallBed(size_t n, bool with_groups)
-      : group_of(n), sides_(n), relays_(n), inboxes_(n), rosters_(n), limiters_(n) {
+      : group_of(n), sides_(n), relays_(n), inboxes_(n), stores_(n), rosters_(n), limiters_(n) {
     for (size_t i = 0; i < n; ++i) {
       relays_[i] = std::make_unique<FakeHopClient>(hop_, MeshPeerIdOf(i));
       sides_[i].mesh_config.bootstrap_peers = {kHopMultiaddr};
-      sides_[i].on_send = [this, i](const std::string& peer, const ThreadMessage& msg) { Route(i, peer, msg); };
+      sides_[i].on_send = [this, i](const std::string& peer, const CallControl& msg) { Route(i, peer, msg); };
       test::StackSideOptions options;
       options.seed_dial_ok = true;
       options.relay = relays_[i].get();
@@ -220,8 +223,8 @@ public:
     for (test::StackSide& side : sides_) {
       test::DestroyStackSide(side);
     }
-    conversations_.clear();
     rosters_.clear();
+    stores_.clear();
   }
 
   // ---- The group's own stack (WithGroups) ----
@@ -330,17 +333,15 @@ public:
 
   /** Sends call control from device `from` to device `to` as `from` would (a message the scenario stages). */
   void Inject(size_t from, size_t to, CallControlType kind, const std::string& detail_json) {
-    auto msg = CallControlCodec::BuildSystemMessage(kThreadId, kind, "", detail_json, Id(from));
-    ASSERT_TRUE(msg) << msg.error().message;
-    Route(from, Id(to), *msg);
+    const InboundCallControl msg = ControlFrom(kind, detail_json, Id(from));
+    Route(from, Id(to), msg.control);
     Pump();
   }
 
   /** The same, straight to `to` whatever the switchboard's rules say: a copy the relay hands over (again) now. */
   void Redeliver(size_t from, size_t to, CallControlType kind, const std::string& detail_json) {
-    auto msg = CallControlCodec::BuildSystemMessage(kThreadId, kind, "", detail_json, Id(from));
-    ASSERT_TRUE(msg) << msg.error().message;
-    (void)sides_[to].Deliver(*msg, Id(from));
+    const InboundCallControl msg = ControlFrom(kind, detail_json, Id(from));
+    (void)sides_[to].Deliver(msg.control, Id(from));
     AppRuntime::RunUIAndOwnerTasks();
   }
 
@@ -519,28 +520,22 @@ private:
   /** Device `i`'s call stack reads the group through the real conversation over its own roster store. */
   void ReadRosterStore(size_t i) {
     test::StackSide& side = sides_[i];
-    rosters_[i] = std::make_unique<InMemoryGroupRosterStore>(*side.store);
+    stores_[i] = std::make_unique<InMemoryConversationStore>();
+    ASSERT_TRUE(stores_[i]->ListThreads());
+    rosters_[i] = std::make_unique<InMemoryGroupRosterStore>(*stores_[i]);
     InMemoryGroupRosterStore* rosters = rosters_[i].get();
-    auto real = std::make_shared<LiveSessionConversation>(
-        *side.store, *side.contacts, [rosters]() { return rosters; },
-        [this, i](const std::string& /*group_id*/, const std::string& peer) { AskCatchUp(i, peer); });
-    conversations_.push_back(real);
+    const std::shared_ptr<ICallConversation> real =
+        calls_binding::MakeCallConversation(std::make_shared<LiveSessionConversation>(
+            *stores_[i], *side.contacts, [rosters]() { return rosters; },
+            [this, i](const std::string& /*group_id*/, const std::string& peer) { AskCatchUp(i, peer); }));
     FakeCallConversation& fake = *side.conversation; // the stack holds it: its answers become the real ones
     fake.group_members = [real](const std::string& group_id) { return real->GroupMembers(group_id); };
-    fake.standing = [real](const std::string& group_id,
-                           const std::string& account) -> std::optional<CallGroupStanding> {
-      const auto standing = real->StandingIn(group_id, account);
-      return standing ? std::optional<CallGroupStanding>({standing->member, standing->may_bring_guest,
-                                                          standing->may_remove_guest, standing->may_invite_to_group})
-                      : std::nullopt;
+    fake.standing = [real](const std::string& group_id, const std::string& account) {
+      return real->StandingIn(group_id, account);
     };
-    fake.copy = [real](const std::string& group_id) -> std::optional<CallGroupCopy> {
-      const auto copy = real->CopyStateOf(group_id);
-      return copy ? std::optional<CallGroupCopy>({copy->statement_epoch, copy->changes_hash}) : std::nullopt;
-    };
+    fake.copy = [real](const std::string& group_id) { return real->CopyOf(group_id); };
     fake.compare = [real](const std::string& group_id, const CallGroupCopy& theirs, const std::string& peer) {
-      return static_cast<CallGroupCopyOrder>(real->NoteCopyState(
-          group_id, {.statement_epoch = theirs.statement_epoch, .changes_hash = theirs.changes_hash}, peer));
+      return real->NoteCopy(group_id, theirs, peer);
     };
   }
 
@@ -588,7 +583,7 @@ private:
   /** A group message reaches `env.to`: a statement is kept, a request answered (and an asker ahead asked back), a reply applied. */
   void DeliverGroup(const Envelope& env) {
     InMemoryGroupRosterStore& roster = *rosters_[env.to];
-    const std::string& detail = env.msg.payload_json;
+    const std::string& detail = env.msg.detail_json;
     switch (*env.group_kind) {
       case GroupMembershipControlType::GroupRosterStatement:
         if (auto statement = group_roster_sync_codec::DecodeStatement(detail)) {
@@ -621,7 +616,7 @@ private:
 
   void SendGroup(size_t from, size_t to, GroupMembershipControlType kind, std::string detail) {
     Envelope env{.from = from, .to = to, .sender = Id(from), .group_kind = kind};
-    env.msg.payload_json = std::move(detail);
+    env.msg.detail_json = std::move(detail);
     std::lock_guard lock(wire_mu_);
     inboxes_[to].push_back(std::move(env));
   }
@@ -635,12 +630,11 @@ private:
     return std::nullopt;
   }
 
-  void Route(size_t from, const std::string& peer, const ThreadMessage& msg) {
+  void Route(size_t from, const std::string& peer, const CallControl& msg) {
     for (size_t to = 0; to < sides_.size(); ++to) {
       if (to != from && sides_[to].local_identity == peer) {
         std::lock_guard lock(wire_mu_);
-        inboxes_[to].push_back(
-            {from, to, msg, sides_[from].local_identity, CallControlCodec::ControlTypeFromMessage(msg)});
+        inboxes_[to].push_back({from, to, msg, sides_[from].local_identity, msg.type});
         return;
       }
     }
@@ -690,9 +684,9 @@ private:
   std::mutex wire_mu_;
   std::vector<std::deque<Envelope>> inboxes_;
   std::vector<Envelope> held_;
-  // The group's own stack (WithGroups): each device's roster store, the conversation over it, its catch-up limiter.
+  // The group's own stack (WithGroups): each device's stores, its chats' and the rosters over them, its catch-up limiter.
+  std::vector<std::unique_ptr<InMemoryConversationStore>> stores_;
   std::vector<std::unique_ptr<InMemoryGroupRosterStore>> rosters_;
-  std::vector<std::shared_ptr<LiveSessionConversation>> conversations_;
   std::vector<group_roster_sync::CatchUpLimiter> limiters_;
 };
 

@@ -4,9 +4,9 @@
 
 Built as `pp_calls_hub`. Calls and conversations do not include each other: the app's calls participant owns the
 `CallStack` and runs it as a `SessionParticipant` of the app's profile session, at the points the hub reports to it. Delivery goes
-through `CallDeliveryPorts`, the conversation a call belongs to through the conversation's `ILiveSessionConversation`
-(`CallStackDeps::conversation`); inbound control, its display and the live-call hints through the `call`
-system-control family (`CallControlFamily.*`) bound in the hub's `SystemControlRegistry`.
+through `CallDeliveryPorts` and a call's line in its chat through `ICallLines`, both in calls' own message (`CallControl`);
+the conversation a call belongs to through `ICallConversation`; inbound control and the live-call hint through
+`CallInboundPort`. `calls_binding` answers them all with the records.
 
 **Calls on live's session** (live-sessions S5c, LS007): each call's `CallMedia` holds one `LiveSession`, gives it the
 device's media claim and its outbox (its events come back to the call's group path), and is told by the session

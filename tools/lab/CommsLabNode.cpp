@@ -47,6 +47,8 @@
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/types/Names.h"
 #include "calls_binding/CallChats.h"
+#include "calls_binding/CallControlFamily.h"
+#include "calls_binding/CallDelivery.h"
 #include "common/Utilities.h"
 #include "common/Value.h"
 #include "common/ValueJson.h"
@@ -99,6 +101,8 @@ namespace pp::calls {
 namespace {
 
 using namespace std::chrono_literals;
+using namespace ::pp::delivery;
+using namespace ::pp::conversation;
 using pp::common::Object;
 using pp::common::Value;
 
@@ -591,26 +595,22 @@ private:
 
     CallStackDeps deps;
     deps.chats = calls_binding::MakeCallChats(*store_);
-    deps.transcript = store_.get();
+    // A call's summary line, sent: nobody reads it here.
+    deps.lines = calls_binding::MakeCallLines(
+        *store_,
+        [](const std::string& /*thread_id*/, const std::string& /*text*/,
+           const SendRelayOptions& /*options*/) -> Roe<ThreadMessage> { return ThreadMessage{}; });
     deps.contacts = contacts_.get();
     deps.account = identity_.get();
     deps.conversation = calls_binding::MakeCallConversation(std::move(conversation));
-    deps.system_controls = &controls_;
+    deps.inbound = calls_binding::MakeCallInboundPort(controls_);
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = []() {};
     deps.delivery.sync_inbox_from_wake = [](bool) {};
-    deps.delivery.send_control = [this](const std::string& peer, const ThreadMessage& control,
-                                        bool /*urgent*/) -> Roe<void> { return WriteControl(peer, control); };
+    calls_binding::BindCallControlSends(
+        deps.delivery, {.to_peer = [this](const std::string& peer, const ThreadMessage& control,
+                                          bool /*urgent*/) -> Roe<void> { return WriteControl(peer, control); }});
     deps.delivery.send_control_to_many = ControlSendsOneByOne(deps.delivery.send_control);
-    deps.delivery.send_to_thread = [](const std::string& thread_id, const std::string& text,
-                                      const SendRelayOptions& send_options) -> Roe<ThreadMessage> {
-      ThreadMessage msg; // a call's summary line: nobody reads it here
-      msg.id = util::GenerateUuid();
-      msg.thread_id = thread_id;
-      msg.text = text;
-      msg.content_type = send_options.content_type.value_or(ChatContentType::System);
-      return msg;
-    };
     live::LiveMeshNetwork::Deps mesh_deps;
     mesh_deps.connectivity = connectivity_.get();
     mesh_deps.media_relay = media_relay_.get();

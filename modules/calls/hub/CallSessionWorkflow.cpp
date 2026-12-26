@@ -1846,19 +1846,19 @@ void CallSessionWorkflow::AbandonOrphanedCallsAfterRestart() {
   reports_.Emit(workflow_report::Changed{});
 }
 
-Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(
-    const std::string& detail_json, const std::string& sender_identity, const ThreadMessage& message,
-    const std::optional<int64_t> relay_created_at_ms, const std::optional<int64_t> relay_server_time_ms,
-    const std::string& local_identity) {
+Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(const InboundCallControl& received,
+                                                                         const std::string& local_identity) {
   using Answer = std::optional<std::string>;
-  auto invite = CallControlCodec::DecodeInvite(detail_json);
+  const std::string& sender_identity = received.control.from;
+  auto invite = CallControlCodec::DecodeInvite(received.control.detail_json);
   if (!invite) {
     return invite.error();
   }
   if (AnswersRejoin(*invite, sender_identity)) {
     EndOurPartToRejoin(invite->call_id, local_identity); // V067 8: then this invite is a join's answer, as below
   }
-  if (ShouldIgnoreInvite(*invite, sender_identity, local_identity, relay_created_at_ms, relay_server_time_ms)) {
+  if (ShouldIgnoreInvite(*invite, sender_identity, local_identity, received.relay_created_at_ms,
+                         received.relay_server_time_ms)) {
     return Answer{};
   }
   const std::string& inviter = sender_identity; // ShouldIgnoreInvite: the inviter is the sender
@@ -1880,7 +1880,7 @@ Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(
       return Answer{};
     }
   }
-  auto session = StoreRingingInvite(*invite, inviter, message, local_identity);
+  auto session = StoreRingingInvite(*invite, inviter, received.sent_at_ms, local_identity);
   if (!session) {
     return session.error();
   }
@@ -2083,8 +2083,7 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
 }
 
 Roe<CallSession> CallSessionWorkflow::StoreRingingInvite(const CallInviteDetail& invite, const std::string& inviter,
-                                                         const ThreadMessage& message,
-                                                         const std::string& local_identity) {
+                                                         const int64_t sent_at_ms, const std::string& local_identity) {
   const int64_t now = util::NowUnixMs();
   PendingCallInvite pending;
   pending.call_id = invite.call_id;
@@ -2099,7 +2098,7 @@ Roe<CallSession> CallSessionWorkflow::StoreRingingInvite(const CallInviteDetail&
   pending.origin_group_id = invite.origin_group_id;
   pending.sfu_hint = invite.sfu_hint;
   pending.expires_at = now + kDefaultCallInviteTtlMs;
-  pending.created_at = message.timestamp > 0 ? message.timestamp : now;
+  pending.created_at = sent_at_ms > 0 ? sent_at_ms : now;
   pending.status = "pending";
   if (auto saved = sessions_.UpsertPendingInvite(pending); !saved) {
     return saved.error();

@@ -1,12 +1,9 @@
 #include "calls/hub/CallControlClient.h"
-#include "calls/CallControlFamily.h"
 #include "calls/CallSessionLogic.h"
+#include "calls/CallSummaryRow.h"
 
-#include "common/Utilities.h"
-#include "common/ValueJson.h"
 #include "common/LogText.h"
 #include "core/directory/DirectoryCodecs.h"
-#include "delivery/types/SendRelayOptions.h"
 #include "core/crypto/CryptoUtil.h"
 
 #include <utility>
@@ -14,9 +11,9 @@
 
 namespace pp::calls {
 
-CallControlClient::CallControlClient(IThreadTranscript& transcript, const ILocalAccount& account,
+CallControlClient::CallControlClient(ICallLines& lines, const ILocalAccount& account,
                                      const ICallSessionReader& sessions, const CallDeliveryPorts& delivery)
-    : transcript_(transcript), account_(account), sessions_(sessions), delivery_(delivery) {
+    : lines_(lines), account_(account), sessions_(sessions), delivery_(delivery) {
   redirectLogger("CallControlClient");
 }
 
@@ -38,31 +35,26 @@ Roe<void> CallControlClient::SendDirect(const std::string& peer_identity, const 
   if (!local) {
     return local.error();
   }
-  auto control = CallControlCodec::BuildSystemMessage("", type, display, detail_json, *local);
-  if (!control) {
-    return control.error();
-  }
   // A call invite rings: the relay wakes the peer as for an incoming call.
   const bool urgent = urgent_allowed && type == CallControlType::CallInvite;
-  return delivery_.send_control(peer_identity, *control, urgent);
+  return delivery_.send_control(
+      peer_identity, CallControl{.type = type, .detail_json = detail_json, .words = display, .from = *local}, urgent);
 }
 
 Roe<void> CallControlClient::SendSummary(const std::string& thread_id, const CallSummaryDetail& summary_in,
                                          const bool local_only, const SummaryWrite write) {
   CallSummaryDetail summary = summary_in;
   // A group call's record is one fixed-id row this device rewrites (left, rejoined, call ended).
-  std::string message_id;
+  std::string record_id;
   if (summary.group && local_only) {
-    message_id = GroupCallSummaryMessageId(summary.call_id);
+    record_id = GroupCallSummaryMessageId(summary.call_id);
     std::optional<CallSummaryDetail> existing;
-    auto row = transcript_.GetMessage(thread_id, message_id);
-    if (!row) {
-      return row.error(); // could not read it: do not write over a record that may be there
+    auto kept = lines_.Kept(thread_id, record_id);
+    if (!kept) {
+      return kept.error(); // could not read it: do not write over a record that may be there
     }
-    if (row->has_value()) {
-      auto payload = TryParseObject((*row)->payload_json);
-      auto decoded = payload ? CallControlCodec::DecodeSummary(payload->getString("detail").value_or(""))
-                             : Roe<CallSummaryDetail>(Error("call record unreadable"));
+    if (kept->has_value()) {
+      auto decoded = CallControlCodec::DecodeSummary(**kept);
       if (!decoded) {
         return decoded.error();
       }
@@ -78,39 +70,27 @@ Roe<void> CallControlClient::SendSummary(const std::string& thread_id, const Cal
   if (!detail) {
     return detail.error();
   }
-  // The transcript shows the family's line; the text stands in where no line is drawn (previews).
-  const std::string text = summary.media_mode == CallMediaMode::Video ? "Video call" : "Voice call";
-  if (delivery_.send_to_thread && !local_only) {
-    SendRelayOptions opts;
-    opts.content_type = ChatContentType::System;
-    Object payload;
-    payload.set("control_type", CallControlTypeToWire(CallControlType::CallSummary));
-    payload.set("detail", *detail);
-    opts.payload_json = DumpJson(payload);
-    opts.generation = "system";
-    opts.wake = CallSummaryIsNewsToCallee(summary); // a missed call wakes the callee, by the rule its chat counts it
-    if (auto sent = delivery_.send_to_thread(thread_id, text, opts); sent) {
+  CallControl line;
+  line.type = CallControlType::CallSummary;
+  line.detail_json = *detail;
+  // The transcript draws the summary; the words stand in where nothing does (previews).
+  line.words = summary.media_mode == CallMediaMode::Video ? "Video call" : "Voice call";
+  auto local = LocalAccountIdentity();
+  if (local) {
+    line.from = *local;
+  }
+  if (!local_only) {
+    // A missed call wakes the callee, by the rule its chat counts it.
+    if (auto sent = lines_.Send(thread_id, line, CallSummaryIsNewsToCallee(summary)); sent) {
       return {};
     } else {
       log().info << "call summary kept local thread=" << thread_id << " (" << sent.error().message << ")";
     }
   }
-  auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
   }
-  auto message =
-      CallControlCodec::BuildSystemMessage(thread_id, CallControlType::CallSummary, text, *detail, *local, message_id);
-  if (!message) {
-    return message.error();
-  }
-  message->sender_contact_id = kLocalSelfContactId;
-  // Upsert, not get-then-write: the leave, the call's end and a restart cleanup may write at once.
-  if (auto appended = message_id.empty() ? transcript_.AppendMessage(*message) : transcript_.UpsertMessage(*message);
-      !appended) {
-    return appended.error();
-  }
-  return {};
+  return lines_.Keep(thread_id, line, record_id);
 }
 
 void CallControlClient::SendToEach(const std::vector<std::string>& peers, const CallControlType type,
@@ -127,23 +107,18 @@ void CallControlClient::SendToEach(const std::vector<std::string>& peers, const 
     log().warning << "send to each: " << local.error().message;
     return;
   }
-  // A message per peer: each copy has its own id (the outbox's retries and the receiver's dedupe go by it).
-  std::vector<ControlSend> sends;
+  const CallControl control{.type = type, .detail_json = detail_json, .words = display, .from = *local};
+  std::vector<CallControlSend> sends;
   sends.reserve(peers.size());
   for (const std::string& peer : peers) {
-    auto control = CallControlCodec::BuildSystemMessage("", type, display, detail_json, *local);
-    if (!control) {
-      log().warning << "send to " << pp::logging::LogId(peer) << ": " << control.error().message;
-      continue;
-    }
-    sends.push_back(ControlSend{
-        .peer_identity = peer, .control = std::move(*control), .urgent = type == CallControlType::CallInvite});
+    sends.push_back(
+        CallControlSend{.peer_identity = peer, .control = control, .urgent = type == CallControlType::CallInvite});
   }
   // Reported on a worker, maybe after this client is gone: it logs and touches nothing of ours.
-  delivery_.send_control_to_many(std::move(sends), [type](std::vector<ControlSendResult> results) {
+  delivery_.send_control_to_many(std::move(sends), [type](std::vector<CallControlSent> results) {
     auto logger = logging::getLogger("CallControlClient");
     size_t queued = 0;
-    for (const ControlSendResult& result : results) {
+    for (const CallControlSent& result : results) {
       if (result.queued) {
         ++queued;
       } else {

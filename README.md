@@ -14,7 +14,7 @@ The comms modules people-post's apps build their messaging and calls on, on top 
 | `media` | devices, hardware codecs and the media engine | core's base |
 | `live` | the live plane's media session calls and broadcast share: a call's session on the live paths, the live-session engine | media |
 | `messaging` | chat: the inbox, attachments, history, voice messages, the conversations hub | conversation, account, media |
-| `calls` | 1:1 and group calls: vocabulary, stores, the call stack | conversation, live |
+| `calls` | 1:1 and group calls: vocabulary, stores, the call stack | live |
 | `net_binding` | the records' ports bound to Amp and the mesh: transports, peer reach, the hub's records' network | messaging |
 | `calls_binding` | calls' own ports bound to the records: what calls ask of them, in calls' words | calls |
 

@@ -23,7 +23,6 @@
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallHopJoinLogic.h"
 #include "calls/SoftMigrateLogic.h"
-#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
 #include "common/runtime/AppRuntime.h"
 #include "live/types/MediaSessionsOwner.h"
@@ -266,8 +265,6 @@ protected:
     data_dir_ = std::filesystem::temp_directory_path() / ("pp_topo_" + util::GenerateUuid());
     std::filesystem::remove_all(data_dir_);
     std::filesystem::create_directories(data_dir_);
-    store_ = std::make_unique<InMemoryConversationStore>();
-    ASSERT_TRUE(store_->ListThreads());
     sessions_ = std::make_unique<InMemoryCallSessionStore>();
     notes_ = std::make_unique<StoreSessionNotes>(*sessions_);
     notes_->on_participant_written = [this]() { TellSessionsWhoIsIn(); };
@@ -313,7 +310,6 @@ protected:
     contacts_.reset();
     notes_.reset();
     sessions_.reset();
-    store_.reset();
     std::filesystem::remove_all(data_dir_);
   }
 
@@ -433,7 +429,6 @@ protected:
   live_testing::LiveManualClock manual_clock_{util::MonotonicNowMs()};
   const LiveClock* path_clock_ = &MonotonicNowLiveClock();
   std::filesystem::path data_dir_;
-  std::unique_ptr<InMemoryConversationStore> store_;
   std::unique_ptr<InMemoryCallSessionStore> sessions_;
   std::unique_ptr<StoreSessionNotes> notes_;
   std::unique_ptr<InMemoryCallMediaKeyStore> keys_;

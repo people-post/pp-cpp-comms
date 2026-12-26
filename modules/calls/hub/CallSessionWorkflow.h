@@ -9,7 +9,7 @@
 #include "common/Error.h"
 #include "common/Module.h"
 #include "calls/ICallChats.h"
-#include "conversation/types/ThreadRecordTypes.h"
+#include "calls/CallControl.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/hub/CallInitiationBilling.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -297,10 +297,7 @@ public:
    * A call invite. Returns the call to answer at once: the inviter and this device called each
    * other at the same moment and the inviter's call won (CrossedCall), so ours gave way.
    */
-  Roe<std::optional<std::string>> HandleInboundInvite(const std::string& detail_json,
-                                                      const std::string& sender_identity, const ThreadMessage& message,
-                                                      std::optional<int64_t> relay_created_at_ms,
-                                                      std::optional<int64_t> relay_server_time_ms,
+  Roe<std::optional<std::string>> HandleInboundInvite(const InboundCallControl& received,
                                                       const std::string& local_identity);
   Roe<void> HandleInboundAccept(const std::string& detail_json, const std::string& sender_identity,
                                 const std::string& local_identity);
@@ -508,9 +505,9 @@ private:
   bool ShouldIgnoreInvite(const CallInviteDetail& invite, const std::string& sender_identity,
                           const std::string& local_identity, std::optional<int64_t> relay_created_at_ms,
                           std::optional<int64_t> relay_server_time_ms);
-  /** The pending invite and the Ringing session (re-armed TTL); probes the planned hop. */
-  Roe<CallSession> StoreRingingInvite(const CallInviteDetail& invite, const std::string& inviter,
-                                      const ThreadMessage& message, const std::string& local_identity);
+  /** The pending invite and the Ringing session (re-armed TTL); probes the planned hop. `sent_at_ms` 0: not said. */
+  Roe<CallSession> StoreRingingInvite(const CallInviteDetail& invite, const std::string& inviter, int64_t sent_at_ms,
+                                      const std::string& local_identity);
   /** The invite's roster, the inviter Joined, self Ringing. */
   void SeedInviteRoster(const CallInviteDetail& invite, const std::string& inviter, const CallSession& session,
                         const std::string& local_identity);

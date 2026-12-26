@@ -15,7 +15,6 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "live/hub/LiveRelayCaps.h"
-#include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
 #include "common/runtime/AppRuntime.h"
@@ -66,10 +65,9 @@ void NoteCapsForIdentity(CallDevice& sessions, const IContactBook& contacts, con
 
 } // namespace
 
-CallDevice::CallDevice(const ICallChats& chats, IThreadTranscript& transcript, IContactBook& contacts,
-                       const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
-                       ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ICallConversation* conversation,
-                       LiveHost& host)
+CallDevice::CallDevice(const ICallChats& chats, ICallLines& lines, IContactBook& contacts, const ILocalAccount& account,
+                       ICallSessionStore& sessions, const CallReads& reads, ICallMediaKeyStore& media_keys,
+                       CallDeliveryPorts delivery, ICallConversation* conversation, LiveHost& host)
     : contacts_(contacts),
       sessions_(sessions),
       reads_(reads),
@@ -81,7 +79,7 @@ CallDevice::CallDevice(const ICallChats& chats, IThreadTranscript& transcript, I
       device_(host.Device()),
       seat_(device_.Seat()),
       hop_service_(PlannedHopOfSessions(sessions), contacts, &device_),
-      control_(transcript, account, sessions, delivery_),
+      control_(lines, account, sessions, delivery_),
       key_exchange_(sessions, media_keys,
                     CallMediaKeyExchange::Transport{
                         .send_media_key =

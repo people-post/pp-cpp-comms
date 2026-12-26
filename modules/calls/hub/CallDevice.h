@@ -8,12 +8,12 @@
 #include "calls/hub/CallReads.h"
 #include "calls/hub/CallNodePorts.h"
 #include "calls/ICallBilling.h"
-#include "conversation/types/IThreadTranscript.h"
+#include "calls/ICallLines.h"
 #include "core/people/IContactBook.h"
 #include "core/people/types/ILocalAccount.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/hub/CallControlClient.h"
-#include "calls/hub/CallDeliveryPorts.h"
+#include "calls/CallDeliveryPorts.h"
 #include "calls/ICallChats.h"
 #include "core/people/PeerAccountBook.h"
 #include "calls/hub/CallInitiationBilling.h"
@@ -63,10 +63,9 @@ public:
   using RingChangedFn = std::function<void()>;
   using MediaRelayDeps = CallHopPath::MediaRelayDeps;
 
-  CallDevice(const ICallChats& chats, IThreadTranscript& transcript, IContactBook& contacts,
-             const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
-             ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ICallConversation* conversation,
-             LiveHost& host);
+  CallDevice(const ICallChats& chats, ICallLines& lines, IContactBook& contacts, const ILocalAccount& account,
+             ICallSessionStore& sessions, const CallReads& reads, ICallMediaKeyStore& media_keys,
+             CallDeliveryPorts delivery, ICallConversation* conversation, LiveHost& host);
   ~CallDevice() override;
 
   // --- The parts (CallSessionManager drives them) ----------------------------------------------

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "calls/testing/InMemoryCallStores.h"
-#include "delivery/types/SystemControl.h"
 
 // Shared fixture pieces for multi-CallStack compose tests (dual-stack 1:1, group SFU): one full
 // CallStack + CallUiBackend per participant over its own profile stores, with call-control
@@ -12,9 +11,8 @@
 
 #include "live/types/ILiveTransport.h"
 #include "calls/CallTypes.h"
-#include "delivery/OutboundMessage.h"
 #include "calls/testing/FakeCallChats.h"
-#include "conversation/testing/InMemoryConversationStore.h"
+#include "calls/testing/FakeCallMessages.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"
@@ -23,7 +21,6 @@
 #include "common/runtime/AppRuntime.h"
 #include "calls/types/Names.h"
 #include "common/Utilities.h"
-#include "conversation/types/ThreadRecordTypes.h"
 #include "live/testing/InboundHelloFake.h"
 #include "live/testing/LiveTestMesh.h"
 
@@ -182,11 +179,12 @@ inline Roe<CallSession> StartCallNow(CallUiBackend& ui, const std::string& threa
 
 /** One participant: profile stores + CallStack + CallUiBackend + the faked 1:1 media path. */
 struct StackSide {
-  /** The stack binds its call-control family here and unbinds it on teardown: declared first. */
-  SystemControlRegistry controls;
+  /** The stack binds its inbound side here and unbinds it on teardown: declared first. */
+  FakeCallInbound inbound;
   std::filesystem::path data_dir;
-  std::unique_ptr<InMemoryConversationStore> store;
   std::shared_ptr<FakeCallChats> chats = std::make_shared<FakeCallChats>();
+  /** The calls' lines this side sent into its chats and kept there. */
+  std::shared_ptr<FakeCallLines> lines = std::make_shared<FakeCallLines>();
   std::unique_ptr<ContactsStore> contacts;
   std::unique_ptr<IdentityStore> identity;
   /** The device's mesh, outliving the stack; its disclosure gate judges when the side was built with a policy. */
@@ -199,24 +197,16 @@ struct StackSide {
   std::unique_ptr<FakeDialRegistry> dial;
   MeshConfig mesh_config;
   std::string local_identity;
-  /** Call-control this side sends (its `send_user_message`); the test delivers it. */
-  std::function<void(const std::string& peer, const ThreadMessage& msg)> on_send;
-  /** Call summaries this side wrote into the chat stream (its send_to_thread). */
-  std::vector<ThreadMessage> summaries;
-  /** Whether each of `summaries` wakes its reader (RaisesWakePush on what it was sent with). */
-  std::vector<bool> summary_wakes;
+  /** Call control this side sends; the test delivers it. */
+  std::function<void(const std::string& peer, const CallControl& control)> on_send;
   /** What the stack was built with (a test may build its sessions again). */
   CallStackDeps deps;
   /** The conversation the stack reads (a group's thread, a person's standing); a test may set its answers. */
   std::shared_ptr<FakeCallConversation> conversation;
 
-  /** Deliver call control to this side, as the receive path does: to the family that owns it. */
-  Roe<void> Deliver(ThreadMessage msg, const std::string& sender) const {
-    const auto family = controls.Find(msg);
-    if (!family || !family->apply) {
-      return Error("no control family bound for the message");
-    }
-    return family->apply(msg, SystemControlContext{sender, std::nullopt, std::nullopt});
+  /** Deliver call control to this side as `sender`'s, as the receive path does. */
+  Roe<void> Deliver(const CallControl& control, const std::string& sender) const {
+    return inbound.Deliver(SentBy(ControlFrom(control.type, control.detail_json, control.from), sender));
   }
 };
 
@@ -229,6 +219,8 @@ struct StackSideOptions {
   std::function<std::optional<std::set<std::string>>(const std::string& group_id)> group_members;
   /** Changes the stores before the stack takes them (a session store that fails on cue, say). */
   std::function<void(CallStores&)> stores;
+  /** Changes what the stack is built with (calls_binding's own ports in place of the fakes, say). */
+  std::function<void(CallStackDeps&)> deps;
   /** Who may see this device's addresses (the stack's disclosure gate); unset = no gate. */
   std::optional<mesh::AddressDisclosurePolicy> disclosure;
 };
@@ -258,8 +250,6 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   std::filesystem::remove_all(side.data_dir);
   std::filesystem::create_directories(side.data_dir);
 
-  side.store = std::make_unique<InMemoryConversationStore>();
-  ASSERT_TRUE(side.store->ListThreads());
   side.contacts = std::make_unique<ContactsStore>(side.data_dir.string());
   side.identity = std::make_unique<IdentityStore>(side.data_dir.string(), tag);
   ASSERT_TRUE(side.identity->SetDek(TestDek(dek_seed)));
@@ -278,10 +268,10 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
 
   CallStackDeps deps;
   deps.chats = side.chats;
-  deps.transcript = side.store.get();
+  deps.lines = side.lines;
   deps.contacts = side.contacts.get();
   deps.account = side.identity.get();
-  deps.delivery.send_control = [&side](const std::string& peer, const ThreadMessage& control,
+  deps.delivery.send_control = [&side](const std::string& peer, const CallControl& control,
                                        bool /*urgent*/) -> Roe<void> {
     if (side.on_send) {
       side.on_send(peer, control);
@@ -289,19 +279,6 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
     return {};
   };
   deps.delivery.send_control_to_many = ControlSendsOneByOne(deps.delivery.send_control);
-  deps.delivery.send_to_thread = [&side](const std::string& thread_id, const std::string& text,
-                                         const SendRelayOptions& send_options) -> Roe<ThreadMessage> {
-    ThreadMessage msg;
-    msg.id = util::GenerateUuid();
-    msg.thread_id = thread_id;
-    msg.text = text;
-    msg.sender_contact_id = kLocalSelfContactId;
-    msg.content_type = send_options.content_type.value_or(ChatContentType::System);
-    msg.payload_json = send_options.payload_json.value_or("");
-    side.summaries.push_back(msg);
-    side.summary_wakes.push_back(RaisesWakePush(msg, send_options));
-    return msg;
-  };
   // The conversation a call belongs to: the pair's "dm:" + peer, a group's among the side's chats, its roster.
   auto conversation = std::make_shared<FakeCallConversation>();
   conversation->group_chat = [chats = side.chats](const std::string& group_id) { return chats->GroupChat(group_id); };
@@ -327,14 +304,17 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   deps.delivery.sync_inbox_from_wake = [](bool) {};
   deps.prefetch_peer_reachability = [](const std::string&) {};
   deps.sync_mobile_ephemeral_listen = []() {};
-  deps.system_controls = &side.controls;
+  deps.inbound = side.inbound.Port();
 
   BindSideNetwork(side, options);
   deps.network = side.network.get();
+  if (options.deps) {
+    options.deps(deps);
+  }
   side.deps = deps;
   side.stack->BuildSessions(deps);
   ASSERT_TRUE(side.ui->Available());
-  ASSERT_FALSE(side.controls.Snapshot()->empty()) << "the call family is bound";
+  ASSERT_TRUE(side.inbound.Bound()) << "the stack takes the control that comes";
   if (MediaEngine* media = side.stack->Engine()) {
     media->SetSkipDeviceOpenForTest(true);
   }
@@ -362,7 +342,6 @@ inline void SoftStopStackSide(StackSide& side) {
 inline void DestroyStackSide(StackSide& side) {
   side.identity.reset();
   side.contacts.reset();
-  side.store.reset();
   if (!side.data_dir.empty()) {
     std::filesystem::remove_all(side.data_dir);
     side.data_dir.clear();

@@ -22,4 +22,4 @@ call.status.reconnecting
 call.status.setting_up_group
 call.status.switching_media_path
 call.status.waiting_for_media_path
-call.summary.*  # built from the summary kind and the media (CallControlFamily)
+call.summary.*  # built from the summary kind and the media (CallSummaryRow)

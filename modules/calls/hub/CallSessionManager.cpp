@@ -11,7 +11,6 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "live/hub/LiveRelayCaps.h"
-#include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
 #include "common/runtime/AppRuntime.h"
@@ -350,13 +349,11 @@ void CallSessionManager::TellOwnDevicesAnswered(const std::string& call_id, cons
   if (!local || !detail) {
     return;
   }
-  auto control = CallControlCodec::BuildSystemMessage(
-      "", CallControlType::CallAnsweredElsewhere,
-      accepted ? "Answered on another device" : "Declined on another device", *detail, *local);
-  if (!control) {
-    return;
-  }
-  if (auto told = device_.Delivery().notify_own_devices(*control); !told) {
+  const CallControl control{.type = CallControlType::CallAnsweredElsewhere,
+                            .detail_json = *detail,
+                            .words = accepted ? "Answered on another device" : "Declined on another device",
+                            .from = *local};
+  if (auto told = device_.Delivery().notify_own_devices(control); !told) {
     log().info << "own devices not told the call was answered call_id=" << pp::logging::LogId(call_id) << ": "
                << told.error().message;
   }
@@ -406,13 +403,9 @@ void CallSessionManager::LeaveIfOrphaned(const std::string& call_id) {
   (void)device_.LeaveCall(call_id, LiveCallEndReason::Orphaned);
 }
 
-Roe<void> CallSessionManager::HandleInboundInvite(const std::string& detail_json, const std::string& sender_identity,
-                                                  const ThreadMessage& message,
-                                                  const std::optional<int64_t> relay_created_at_ms,
-                                                  const std::optional<int64_t> relay_server_time_ms,
+Roe<void> CallSessionManager::HandleInboundInvite(const InboundCallControl& received,
                                                   const std::string& local_identity) {
-  auto answer = workflow_.HandleInboundInvite(detail_json, sender_identity, message, relay_created_at_ms,
-                                              relay_server_time_ms, local_identity);
+  auto answer = workflow_.HandleInboundInvite(received, local_identity);
   if (!answer) {
     return answer.error();
   }
@@ -536,27 +529,24 @@ void CallSessionManager::SetOnInviteBlocked(std::function<void(const BlockedCall
   }
 }
 
-void CallSessionManager::ReportBlockedInvite(const std::string& detail_json, const std::string& sender_identity,
-                                             const ThreadMessage& message,
-                                             const std::optional<int64_t> relay_created_at_ms,
-                                             const std::optional<int64_t> relay_server_time_ms) {
-  auto invite = CallControlCodec::DecodeInvite(detail_json);
+void CallSessionManager::ReportBlockedInvite(const InboundCallControl& received) {
+  auto invite = CallControlCodec::DecodeInvite(received.control.detail_json);
   if (!invite) {
     log().info << "dropped call invite not reported (unreadable): " << invite.error().message;
     return;
   }
   BlockedCallInvite blocked;
   blocked.call_id = invite->call_id;
-  blocked.sender_identity = sender_identity;
+  blocked.sender_identity = received.control.from;
   blocked.policy = inbound_call_policy_;
   blocked.from_group = invite->origin_group_id && !invite->origin_group_id->empty();
   // The workflow's own rule for an invite too old to ring (ShouldIgnoreInvite).
-  blocked.expired =
-      CallSessionLogic::ShouldDropStaleInvite(*invite, util::NowUnixMs(), relay_created_at_ms, relay_server_time_ms);
-  if (relay_created_at_ms && *relay_created_at_ms > 0) {
-    blocked.created_at_ms = *relay_created_at_ms;
-  } else if (message.timestamp > 0) {
-    blocked.created_at_ms = message.timestamp;
+  blocked.expired = CallSessionLogic::ShouldDropStaleInvite(*invite, util::NowUnixMs(), received.relay_created_at_ms,
+                                                            received.relay_server_time_ms);
+  if (received.relay_created_at_ms && *received.relay_created_at_ms > 0) {
+    blocked.created_at_ms = *received.relay_created_at_ms;
+  } else if (received.sent_at_ms > 0) {
+    blocked.created_at_ms = received.sent_at_ms;
   }
   if (!on_invite_blocked_) {
     unclaimed_blocked_.push_back(std::move(blocked));
@@ -568,37 +558,27 @@ void CallSessionManager::ReportBlockedInvite(const std::string& detail_json, con
   on_invite_blocked_(blocked);
 }
 
-Roe<void> CallSessionManager::ApplyInboundControl(ThreadMessage& message, const std::string& sender_identity,
-                                                  const std::optional<int64_t> relay_created_at_ms,
-                                                  const std::optional<int64_t> relay_server_time_ms) {
-  auto type = CallControlCodec::ControlTypeFromMessage(message);
-  if (!type) {
-    return {};
-  }
-  auto payload = TryParseObject(message.payload_json);
-  auto detail = payload ? payload->getString("detail") : std::nullopt;
-  if (!detail) {
-    return Error("Call control missing detail");
-  }
-  const std::string detail_json = *detail;
+Roe<void> CallSessionManager::ApplyInboundControl(const InboundCallControl& received) {
+  const CallControlType type = received.control.type;
+  const std::string& detail_json = received.control.detail_json;
+  const std::string& sender_identity = received.control.from;
   auto local = control_.LocalAccountIdentity();
   if (!local) {
     return local.error();
   }
   // V057 4: who may send this type (CallControlGate); anyone else is dropped silently.
-  if (!SenderMaySend(*type, detail_json, sender_identity)) {
-    if (*type == CallControlType::CallInvite && sender_identity != *local && !AllowsInboundCall(sender_identity)) {
+  if (!SenderMaySend(type, detail_json, sender_identity)) {
+    if (type == CallControlType::CallInvite && sender_identity != *local && !AllowsInboundCall(sender_identity)) {
       // "Who can call me" drops an invite (anyone may send one): this device is told, the caller is not. Asked
       // again here so another gate that drops an invite never shows up as "declined by your settings".
       // Our own account (a sibling's lane notice) is not a caller to tell of.
-      ReportBlockedInvite(detail_json, sender_identity, message, relay_created_at_ms, relay_server_time_ms);
+      ReportBlockedInvite(received);
     }
     return {};
   }
-  switch (*type) {
+  switch (type) {
     case CallControlType::CallInvite:
-      return HandleInboundInvite(detail_json, sender_identity, message, relay_created_at_ms, relay_server_time_ms,
-                                 *local);
+      return HandleInboundInvite(received, *local);
     case CallControlType::CallAccept:
       return HandleInboundAccept(detail_json, sender_identity, *local);
     case CallControlType::CallJoinRequest:
