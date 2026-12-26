@@ -161,6 +161,20 @@ TEST_F(HubProfileLifetimeTest, TheComposerIsHeldForThePriceASendWouldBeRefusedFo
   EXPECT_FALSE(facade.IsInitiationOutboundBlocked("account:bob")) << "closed: no book";
 }
 
+// After an Initialize that failed the book is still lent and the identity is not: what is due needs the book alone.
+TEST_F(HubProfileLifetimeTest, AFailedInitializeAnswersTheComposerFromTheBookAlone) {
+  SeeingListener session(*hub_);
+  session.refuse = true;
+  hub_->SetLifecycleListener(&session);
+  ASSERT_FALSE(Open());
+  ASSERT_EQ(hub_->InitiationBilling(), profile_->initiation_billing.get()) << "still lent";
+  ASSERT_TRUE(profile_->initiation_billing->SetFloor("account:bob", 7));
+  ConversationsFacade facade(*hub_);
+  EXPECT_TRUE(facade.IsInitiationOutboundBlocked("account:bob"));
+  EXPECT_FALSE(facade.IsInitiationOutboundBlocked("account:carol"));
+  hub_->SetLifecycleListener(nullptr);
+}
+
 TEST_F(HubProfileLifetimeTest, ShutdownLetsGoOfEveryStoreOfTheProfileThePricingStoresToo) {
   ASSERT_TRUE(Open());
   EXPECT_NE(hub_->InitiationBilling(), nullptr);

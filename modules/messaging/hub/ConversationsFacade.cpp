@@ -1188,8 +1188,7 @@ bool ConversationsFacade::IsInitiationOutboundBlocked(const std::string& peer_id
   if (peer_identity.empty()) {
     return false;
   }
-  InitiationBillingStore* const book = hub_.InitiationBilling();
-  return book && !InitiationOffers(book, hub_.Identity()).OfferTo(peer_identity); // no book: no profile open
+  return !InitiationOfferDue(hub_.InitiationBilling(), peer_identity); // no book (no profile open): nothing is due
 }
 
 int64_t ConversationsFacade::InitiationFloorOf(const std::string& peer_identity) {

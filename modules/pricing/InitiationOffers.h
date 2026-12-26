@@ -24,6 +24,12 @@ struct InitiationOffer {
 };
 
 /**
+ * What a first contact with `peer` has to offer, by the book alone: none when the pair is open or nothing has a price (no
+ * book); an error when it cannot be paid. It books nothing.
+ */
+Roe<std::optional<InitiationOffer>> InitiationOfferDue(const IInitiationBillingBook* book, const std::string& peer);
+
+/**
  * The offers of first contacts, over the per-peer book: what we offer a peer that is not open yet and whether we can pay
  * it, what a peer offered us against our floor, and the pair opened. Whatever carries the offer (a call's invite today)
  * asks here at each step. With no book, contact is free and carries no price. As thread-safe as the book and the account.
@@ -36,7 +42,7 @@ public:
   /** Whether anything has a price here: a book is bound. */
   bool Priced() const { return book_ != nullptr; }
 
-  /** The offer due to `peer`: none when the pair is open or nothing has a price; an error when it cannot be paid. */
+  /** InitiationOfferDue, over this book. */
   Roe<std::optional<InitiationOffer>> OfferTo(const std::string& peer) const;
   /** `offer` went out to `peer`; one of 0 is not booked. */
   void NoteOffered(const std::string& peer, const InitiationOffer& offer);
