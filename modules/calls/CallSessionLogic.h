@@ -1,7 +1,6 @@
 #pragma once
 
 #include "calls/CallTypes.h"
-#include "conversation/types/ThreadTypes.h"
 
 #include <optional>
 #include <string>
@@ -125,7 +124,7 @@ std::vector<std::string> SelectCallFanoutIdentities(const std::vector<CallPartic
  * Active call touches this thread: origin_thread_id match, or Direct peer is Joined
  * (joined_participants is typically ListJoinedParticipants), or Group origin_group_id match.
  */
-bool ThreadMatchesActiveCall(const Thread& thread, const CallSession& session,
-                             const std::vector<CallParticipant>& joined_participants);
+bool ChatMatchesActiveCall(const CallChat& chat, const CallSession& session,
+                           const std::vector<CallParticipant>& joined_participants);
 
 } // namespace pp::calls

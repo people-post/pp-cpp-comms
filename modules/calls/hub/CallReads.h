@@ -2,8 +2,7 @@
 
 #include "common/Error.h"
 #include "core/people/types/ILocalAccount.h"
-#include "conversation/types/ILiveSessionConversation.h"
-#include "conversation/types/IThreadCatalog.h"
+#include "calls/ICallChats.h"
 #include "calls/CallGuests.h"
 #include "calls/CallTypes.h"
 #include "calls/ICallSessionReader.h"
@@ -30,8 +29,8 @@ public:
    * `conversation`: a group's members and standing; null: neither is checked (every group counts as ours, guests
    * unchecked), outlives this. `billing` may be null.
    */
-  CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const IThreadCatalog& threads,
-            const ILiveSessionConversation* conversation, std::shared_ptr<const ICallBilling> billing);
+  CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const ICallChats& chats,
+            const ICallConversation* conversation, std::shared_ptr<const ICallBilling> billing);
 
   /** This device's account id. */
   Roe<std::string> LocalIdentity() const;
@@ -70,8 +69,8 @@ public:
 private:
   const ICallSessionReader& sessions_;
   const ILocalAccount& account_;
-  const IThreadCatalog& threads_;
-  const ILiveSessionConversation* conversation_;
+  const ICallChats& chats_;
+  const ICallConversation* conversation_;
   std::shared_ptr<const ICallBilling> billing_;
   std::function<bool()> dev_fail_active_read_;
 };

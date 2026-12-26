@@ -1,6 +1,5 @@
 #pragma once
 
-#include "conversation/types/ILiveSessionConversation.h"
 #include "calls/CallTypes.h"
 #include "calls/types/CallMembership.h"
 
@@ -14,8 +13,7 @@ namespace pp::calls {
 
 /**
  * V062: where an account stands in a call's group, in the calls' words: what the group's roster and preset let them do
- * in its call. Read from the conversation (`ILiveSessionConversation::StandingIn`, `CallStandingOf`); calls never names
- * roles.
+ * in its call (`ICallConversation::StandingIn`); calls never names roles.
  */
 struct CallGroupStanding {
   /** In the group's roster (any role). */
@@ -37,9 +35,6 @@ struct CallGroupStanding {
  */
 using CallGroupStandingFn =
     std::function<std::optional<CallGroupStanding>(const std::string& group_id, const std::string& account)>;
-
-/** The conversation's standing in a group's live session, in the calls' words (none stays none: no roster here). */
-std::optional<CallGroupStanding> CallStandingOf(const std::optional<SessionGroupStanding>& standing);
 
 /**
  * V062 2: this device's account adds people to the call at all. A call with no group: yes. With a roster here: a

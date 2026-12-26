@@ -57,11 +57,11 @@ composition is its calls participant (with its mesh owner and its profile sessio
 - `CallStack::InitializeStores(CallStores)`: the call session and media-key stores (`ICallSessionStore`,
   `ICallMediaKeyStore`). The app's are SQLite, in its storage; in memory:
   `testing/`.
-- `CallStackDeps`: the chats a call starts from (`IThreadCatalog`), where a summary lands (`IThreadTranscript`), contacts
+- `CallStackDeps`: the chats a call starts from (`ICallChats`), where a summary lands (`IThreadTranscript`), contacts
   (`IContactBook`), this account (`ILocalAccount`), what a call costs (`ICallBilling`, a port of calls' own that `calls_binding` answers), the system-control
-  registry call control binds into, and the conversation a call belongs to (`ILiveSessionConversation`, the
-  conversation's port): the thread an invite lands in, a group's members and standing (an app: the
-  conversation's `LiveSessionConversation` over the profile's stores; tests: its `FakeLiveSessionConversation`).
+  registry call control binds into, and the conversation a call belongs to
+  (`ICallConversation`): the chat an invite lands in, a group's members, standing and copy. These are ports of calls' own (an
+  app: `calls_binding` over the profile's stores; tests: the fakes in `testing/`).
 
 **Delivery and the mesh** (`CallStackDeps`)
 - `CallDeliveryPorts`: send call control (one peer, many, our own other devices), send a summary into a thread, grant

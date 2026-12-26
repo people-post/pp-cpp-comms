@@ -423,7 +423,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
   }
   deps_ = deps;
   BindNetwork();
-  reads_ = std::make_unique<CallReads>(*call_session_store_, *deps_.account, *deps_.threads, deps_.conversation.get(),
+  reads_ = std::make_unique<CallReads>(*call_session_store_, *deps_.account, *deps_.chats, deps_.conversation.get(),
                                        deps_.billing);
   {
     std::lock_guard lock(dev_fail_call_read_mu_);
@@ -432,7 +432,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
     }
   }
   live_host_->UseDevice(deps_.live_device); // lent, or the host's own
-  call_device_ = std::make_unique<CallDevice>(*deps_.threads, *deps_.transcript, *deps_.contacts, *deps_.account,
+  call_device_ = std::make_unique<CallDevice>(*deps_.chats, *deps_.transcript, *deps_.contacts, *deps_.account,
                                               *call_session_store_, *reads_, *call_media_keys_, deps_.delivery,
                                               deps_.conversation.get(), *live_host_);
   call_sessions_ = std::make_unique<CallSessionManager>(*call_device_);
