@@ -32,7 +32,7 @@ constexpr std::optional<CallGroupStanding> kNoRoster = std::nullopt;
 TEST(CallGuestsTest, CallWithNoGroupAddsAnyoneAsAnOrdinaryInvite) {
   EXPECT_EQ(DecideCallAdd(false, kNoRoster, false, kNoRoster), CallAddVerdict::Plain);
   EXPECT_EQ(DecideCallAdd(false, ManagedMember(), false, Stranger()), CallAddVerdict::Plain);
-  EXPECT_FALSE(ShowsAsGuest(false, "account:bob", Stranger()));
+  EXPECT_NE(CallMembershipOf(false, "account:bob", Stranger()), CallMembership::Guest);
 }
 
 // V062 2: a member allowed to invite under the preset brings a guest; inviting a member is no guest invite.
@@ -144,10 +144,11 @@ TEST(CallGuestsTest, ACarriedSetComesFromAnyMemberAndAGuestDeviceFollowsItAboutG
 
 // V062 1: the guest label: a group's call, brought by someone, not (or no longer) a member here.
 TEST(CallGuestsTest, GuestLabel) {
-  EXPECT_TRUE(ShowsAsGuest(true, "account:bob", Stranger()));
-  EXPECT_TRUE(ShowsAsGuest(true, "account:bob", kNoRoster)) << "a guest's device labels by the row";
-  EXPECT_FALSE(ShowsAsGuest(true, "account:bob", ManagedMember())) << "joined the group since";
-  EXPECT_FALSE(ShowsAsGuest(true, "", Stranger()));
+  EXPECT_EQ(CallMembershipOf(true, "account:bob", Stranger()), CallMembership::Guest);
+  EXPECT_EQ(CallMembershipOf(true, "account:bob", kNoRoster), CallMembership::Guest)
+      << "a guest's device labels by the row";
+  EXPECT_NE(CallMembershipOf(true, "account:bob", ManagedMember()), CallMembership::Guest) << "joined the group since";
+  EXPECT_NE(CallMembershipOf(true, "", Stranger()), CallMembership::Guest);
 }
 
 // MC002 7: Member, Guest or Unverified by this device's copy of the group's list; a label, never a drop.

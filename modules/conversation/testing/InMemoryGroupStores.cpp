@@ -1,6 +1,7 @@
 #include "conversation/testing/InMemoryGroupStores.h"
 
 #include "conversation/GroupMembershipCodec.h"
+#include "delivery/types/MessageKinds.h"
 
 #include <algorithm>
 #include "conversation/types/Names.h"
@@ -9,7 +10,7 @@ namespace pp::conversation {
 
 InMemoryGroupRosterStore::InMemoryGroupRosterStore(InMemoryConversationStore& threads) : threads_(threads) {
   // Where groups are kept, group events in a direct chat are not the chat's to show (as the app's storage).
-  threads_.SetHiddenInDirectThread(&GroupMembershipCodec::IsHiddenInDirectThread);
+  threads_.SetHiddenInDirectThread(&HiddenInDirectThread);
 }
 
 void InMemoryGroupRosterStore::SetOnChanged(std::function<void(const GroupRosterChange& change)> on_changed) {

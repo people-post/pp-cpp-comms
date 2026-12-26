@@ -95,26 +95,6 @@ Roe<RelayOffersAnswer> NodeRelayPayments::OffersAnswer(const RelayId& relay_id) 
   return ReadOffers(relay_id, *reach, relay->owner);
 }
 
-Roe<std::vector<RelayOffer>> NodeRelayPayments::Offers(const RelayId& relay_id) {
-  auto answer = OffersAnswer(relay_id);
-  if (!answer) {
-    return answer.error();
-  }
-  if (!answer->older_than_seen.empty()) {
-    return Error(kOfferNotCurrent); // a list without it would read as no price
-  }
-  return std::move(answer->offers);
-}
-
-Roe<RelayOfferSetOutcome> NodeRelayPayments::SetOffer(const RelayId& relay_id, RelayOffer terms,
-                                                      const std::optional<RelayPayTo>& pay_to) {
-  auto result = SetOfferResult(relay_id, std::move(terms), pay_to);
-  if (!result) {
-    return result.error();
-  }
-  return result->outcome;
-}
-
 Roe<RelayOfferSetResult> NodeRelayPayments::SetOfferResult(const RelayId& relay_id, RelayOffer terms,
                                                            const std::optional<RelayPayTo>& pay_to) {
   const std::string ours = ports_.account_id ? ports_.account_id() : std::string();

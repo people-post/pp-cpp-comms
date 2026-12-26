@@ -219,8 +219,8 @@ inline void NotePeople(LiveSim& sim, const std::string& who, const ICallSessionR
       sim.Note(who, "person " + row.identity + " stream=none");
       continue;
     }
-    sim.Note(who, "person " + row.identity + " stream=" + std::to_string(person->stream_id) +
-                      " sender=" + SenderStateText(person->sender) + (person->quiet ? " quiet" : " heard"));
+    sim.Note(who, "person " + row.identity + " stream=" + std::to_string(person->stream_id) + " sender=" +
+                      SenderStateText(person->sender) + (person->hearing != LiveHearing::Heard ? " quiet" : " heard"));
   }
   if (view.participants.size() != others) {
     sim.Note(who, "people: the session holds " + std::to_string(view.participants.size()));
@@ -887,7 +887,7 @@ protected:
   std::vector<std::string> QuietNow() const {
     std::vector<std::string> quiet;
     for (const LiveParticipantView& person : live_session_.View().participants) {
-      if (person.quiet) {
+      if (person.hearing != LiveHearing::Heard) {
         quiet.push_back(person.id);
       }
     }
