@@ -24,7 +24,7 @@ SfuAttachWaitPollResult PollSfuAttachWait(const SfuAttachWaitPollInput& in) {
   if (in.joined_count < 3 && in.media_active_mesh_for_call) {
     return SfuAttachWaitPollResult::ClearAsP2p;
   }
-  if (in.soft_migrate_in_flight) {
+  if (in.soft_migrate_in_flight && in.went_on < kSfuAttachWaitAgainMax) {
     return SfuAttachWaitPollResult::Waiting;
   }
   return SfuAttachWaitPollResult::TimeoutLeave;

@@ -73,11 +73,13 @@ void LiveRelayPath::ClearNext(const std::optional<NextTake::Kind> only) {
 
 void LiveRelayPath::BeginAttachWait() {
   attach_waiting_ = true;
+  attach_extensions_ = 0;
   ArmAttachWaitTimer(policy_.AttachWait(session_));
 }
 
 void LiveRelayPath::ExtendAttachWait(const std::chrono::milliseconds more) {
   if (attach_waiting_) {
+    ++attach_extensions_;
     ArmAttachWaitTimer(more);
   }
 }

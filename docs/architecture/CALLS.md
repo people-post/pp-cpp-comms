@@ -671,7 +671,7 @@ History: [V021](../../projects/p2p-av-calls/DECISIONS.md#v021--blind-media-forwa
 | Unit | Job |
 |------|-----|
 | `SoftMigrateLogic` | Who picks: the owner only ([§ Group call hop](#group-call-hop--the-rule-now)); `JoinedCountObserved` / `RemoteAcceptObserved`; ICE → coordinator |
-| `CallHopAttachLogic` | Attach-wait poll (**no TimeoutLeave while migrate in flight**); fan-out detail with empty `quote_id`; publisher stream id; hop-hint owner decision |
+| `CallHopAttachLogic` | What the attach wait's end means (**a migrate in flight has 30 s more, then it ends too**); fan-out detail with empty `quote_id`; publisher stream id; hop-hint owner decision |
 | `ParticipantLivenessWatch` / `PublisherFrameFreshness` | V067: 3 s → reconnecting, 30 s → gone, our side's pauses and sleep, fresh frames only; cut off ourselves → ask back in ([§ Participant liveness](#participant-liveness-v067)) |
 | `LiveKeyRing` (live's `lib/live`) | V068: which epoch seals and which open ([§ Media key rotation](#media-key-rotation-v003-v068)) |
 | `LiveMediaHopRank` (live/hub) | Contact∪seed rank; `ExcludeSelfHop` — calls orders the group hop itself (`PreferLocalMediaHop`, `DurableRelaysFirst` in `live/hub/LiveHopPlan`) |

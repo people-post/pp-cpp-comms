@@ -216,11 +216,13 @@ TEST(LiveRelayPathRecoveryTest, TheAttachWaitRunsOnThePolicysWindowAndAStaleDead
   paths.ExtendAttachWait(milliseconds(5'000)); // something is still under way: looked at again
   ASSERT_EQ(timers.after.size(), 3u);
   EXPECT_EQ(timers.after[2].delay, milliseconds(5'000));
+  EXPECT_EQ(paths.AttachWaitExtensions(), 1);
   EXPECT_FALSE(paths.OnAttachWaitDue(second));
   EXPECT_TRUE(paths.OnAttachWaitDue(std::get<live_relay_path_event::AttachWaitDue>(timers.after[2].event)));
 
   // A stop cancels the deadline but leaves the wait; a clear ends it.
   paths.BeginAttachWait();
+  EXPECT_EQ(paths.AttachWaitExtensions(), 0) << "a wait of its own";
   const auto third = std::get<live_relay_path_event::AttachWaitDue>(timers.after.back().event);
   paths.CancelAttachWaitTimer();
   EXPECT_FALSE(paths.OnAttachWaitDue(third));

@@ -1617,6 +1617,44 @@ TEST_F(CallHopPathTest, TheAttachWaitEndsWhenItsTimerComesWhateverThePathsClockR
   AppRuntime::ShutdownUI();
 }
 
+// A take that never comes back does not keep the call for ever: the wait goes on a few times for it, then the call is left.
+TEST_F(CallHopPathTest, TheAttachWaitEndsThoughATakeStaysInFlight) {
+  AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
+  AppRuntime::InitializeUI();
+  AppRuntime::PauseWorkers(); // the attach is asked for and nothing answers
+  const std::string call_id = "call:attach-wait-flight";
+  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+  host_->local_identity = "account:B";
+  CallSfuAttachDetail attach;
+  attach.call_id = call_id;
+  attach.hop_peer_id = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  attach.hop_multiaddr = "/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  dial_->endpoints[attach.hop_peer_id] = attach.hop_multiaddr;
+  dial_->force_dialable[attach.hop_peer_id] = true;
+
+  int went_on = 0;
+  OnCallsOwner([&] {
+    ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach));
+    ASSERT_TRUE(topo_->IsSoftMigrateInFlight());
+    LiveRelayPath* const path = live_sessions_.at(call_id)->RelayPath();
+    ASSERT_NE(path, nullptr);
+    for (uint64_t armed = 1; armed < 64 && topo_->IsSfuAttachWaitActive(); ++armed) { // each arm's timer comes in turn
+      HopPathEvent due{LiveRelayPathEvent{live_relay_path_event::AttachWaitDue{armed}}};
+      topo_->Handle(due);
+      went_on = std::max(went_on, path->AttachWaitExtensions());
+    }
+    EXPECT_TRUE(topo_->IsSoftMigrateInFlight()) << "still";
+  });
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_EQ(went_on, kSfuAttachWaitAgainMax);
+  EXPECT_FALSE(topo_->IsSfuAttachWaitActive());
+  EXPECT_EQ(host_->leave_calls, std::vector<std::string>{call_id});
+
+  AppRuntime::ResumeWorkers();
+  AppRuntime::Shutdown();
+  AppRuntime::ShutdownUI();
+}
+
 // V003 / V067: a guest that reattached seals with the call's key as it rotates. The reattach makes a fresh ring live
 // (the rotations reach it); the engine's send function, built at the first attach, sealed with that attach's ring,
 // so after the previous epoch's grace nobody opened the guest's frames and it was dropped as gone.

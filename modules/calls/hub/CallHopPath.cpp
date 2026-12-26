@@ -187,6 +187,7 @@ void CallHopPath::OnAttachWaitTimerFire() {
   SfuAttachWaitPollInput in;
   in.wait_active = path_.AttachWaiting();
   in.soft_migrate_in_flight = path_.InFlight();
+  in.went_on = path_.AttachWaitExtensions();
   in.sfu_attached_for_call = path_.Seated();
   if (auto joined = sessions_.CountJoined(call_id_)) {
     in.joined_count = *joined;

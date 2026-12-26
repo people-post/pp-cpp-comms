@@ -49,11 +49,16 @@ TEST(CallHopAttachLogicTest, WaitClearAsP2pWhenJoinedUnderThree) {
   EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::ClearAsP2p);
 }
 
-TEST(CallHopAttachLogicTest, WaitNoTimeoutWhileMigrateInFlight) {
+// A take in flight has a while longer, and no more: the wait ends whatever the take does.
+TEST(CallHopAttachLogicTest, WaitGoesOnAFewTimesWhileMigrateInFlight) {
   SfuAttachWaitPollInput in;
   in.wait_active = true;
   in.soft_migrate_in_flight = true;
   EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::Waiting);
+  in.went_on = kSfuAttachWaitAgainMax - 1;
+  EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::Waiting);
+  in.went_on = kSfuAttachWaitAgainMax;
+  EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::TimeoutLeave);
 }
 
 TEST(CallHopAttachLogicTest, HopHintCapSkipsFailedAndDedupes) {

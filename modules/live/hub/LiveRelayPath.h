@@ -299,6 +299,8 @@ public:
   void BeginAttachWait();
   /** The wait came to its end with something still under way: it goes on for `more`. */
   void ExtendAttachWait(std::chrono::milliseconds more);
+  /** How often this wait was extended (0 once it begins again). */
+  int AttachWaitExtensions() const { return attach_extensions_; }
   void ClearAttachWait();
   /** The deadline's timer goes; the wait itself stays (a stop: no expiry may run after it). */
   void CancelAttachWaitTimer();
@@ -561,6 +563,7 @@ private:
 
   // The attach wait.
   bool attach_waiting_ = false;
+  int attach_extensions_ = 0;
   pp::OwnerExecutor::TimerId attach_timer_ = 0;
   /** Bumped at each arm and cancel: a deadline for an earlier arm is stale. */
   uint64_t attach_armed_ = 0;
