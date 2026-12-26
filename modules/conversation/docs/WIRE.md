@@ -112,8 +112,8 @@ statement cannot be turned into one nor the reverse; it is never held as a roste
 receiver acts only when it is in the group, the sender is the statement's owner, and the statement verifies for the
 owner it knows (or one the chain hands the group to): it empties the roster, drops the send target, voids pending
 invites to the group and marks it dissolved (`group_metadata.sync_state` `dissolved`); the chat stays, read-only, with
-one line. The owner must also be the one we know or one the chain hands the group to, the statement not older than our
-roster epoch, and its owner not handed on by then — judged against the transfers we hold and the statement's own (a
+one line. The owner must also be the one we know or one the chain hands the group to (as for a roster statement), the
+statement not older than our roster epoch when it is the one we know, and its owner not handed on by then — judged against the transfers we hold and the statement's own (a
 former owner and a stale chain are rejected; A to B to A is accepted again). Not in the group, already dissolved, or not
 holding the group: ignored.
 

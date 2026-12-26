@@ -123,7 +123,8 @@ TEST_F(GroupFormerOwnerTest, AHandOverFromBeforeTheGroupCameBackLeadsNowhere) {
   Follows(alice, "Alice's again", 50);
   EXPECT_EQ(Now().sync_state, GroupSyncState::Active);
 
-  ASSERT_TRUE(Takes(Says(bob, 60, "Bob's", {Hands(alice, bob, 55)}))) << "one since then does";
+  ASSERT_TRUE(Takes(Says(alice, 70, "Alice's last", {Hands(carol, alice, 40)})));
+  ASSERT_TRUE(Takes(Says(bob, 60, "Bob's", {Hands(alice, bob, 55)}))) << "one since then does, whatever she said last";
   Follows(bob, "Bob's", 60);
 }
 

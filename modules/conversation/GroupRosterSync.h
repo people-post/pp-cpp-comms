@@ -428,8 +428,10 @@ group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const 
 
 /**
  * `statement` verifies for this device (group_roster_statement::Verify): for the owner it knows, and since when the group
- * is theirs. The statement held says when: the hand-over that ends its chain, if it is theirs; one of the owner before them
- * (`owner_transferred` came, their own statement not yet): after it.
+ * is theirs. When that is comes from the statement held, never from `metadata`'s epoch, which any event of theirs raises:
+ * - the statement held is the owner's: the epoch of the hand-over that ends its chain (none: 0, they began the group);
+ * - it is still the owner's before them (`owner_transferred` came, their own statement not yet): that statement's epoch;
+ * - none is held (a new member, by the invite): 0.
  */
 Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& statement);
 
