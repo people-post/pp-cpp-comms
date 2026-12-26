@@ -1,6 +1,7 @@
 // A message of ours sent again as itself — after a restart (what was still queued) or by a tap on its red mark.
 // The same message id, its copy sealed again in the device pair as a first send seals it: the recipient keeps it once
 // (its receive pipeline drops an id it holds), and gets it when the first copy never arrived.
+#include "pricing/testing/FirstContactRows.h"
 #include "messaging/hub/QueuedResend.h"
 #include "conversation/hub/StrangerHold.h"
 #include "delivery/DeliveryNotice.h"
@@ -975,6 +976,53 @@ TEST_F(StoredResendTest, ARecipientThatChargesRefusesAResendAsItRefusesANewSend)
   EXPECT_FALSE(mesh_->SendStartedMs("queued"));
   EXPECT_TRUE(relay_->Sent().empty()) << "nothing went to the relay";
   mesh_->SetInitiationBillingStore(nullptr);
+}
+
+// What a first message costs and what is booked for it, for every row the book may hold and every price a card, a relay or
+// the peer may have named: a price is refused with nothing booked, stored or sent; none opens the pair; an open pair owes
+// nothing.
+TEST_F(StoredResendTest, AFirstMessageIsRefusedForAPriceAndOpensAFreePair) {
+  int priced = 0;
+  int free = 0;
+  int open = 0;
+  for (const auto& row : pricing::testing::FirstContactRows()) {
+    SCOPED_TRACE(row.Text());
+    InitiationBillingStore billing((dir_ / "row").string());
+    std::filesystem::remove_all(dir_ / "row");
+    billing.SetCardFloors([&row](const std::string&) -> std::optional<InitiationCardFloor> {
+      return row.card_floor ? std::optional<InitiationCardFloor>({.floor_minor = *row.card_floor}) : std::nullopt;
+    });
+    if (row.kept) {
+      ASSERT_TRUE(billing.Set(bob_.account_id, *row.kept));
+    }
+    const InitiationPeerBilling before = billing.Get(bob_.account_id);
+    const size_t stored = store_.GetMessages(chat_.id)->size();
+    mesh_->SetInitiationBillingStore(&billing);
+    const auto sent = mesh_->SendUserMessage(chat_.id, "hello", SendRelayOptions{});
+    mesh_->SetInitiationBillingStore(nullptr);
+    const InitiationPeerBilling after = billing.Get(bob_.account_id);
+    EXPECT_EQ(after.offer_minor, before.offer_minor);
+    EXPECT_EQ(after.floor_minor, before.floor_minor);
+    EXPECT_EQ(after.relay_floor_minor, before.relay_floor_minor);
+    if (!row.open && row.asked > 0) {
+      ++priced;
+      ASSERT_FALSE(sent);
+      EXPECT_EQ(sent.error().message, "payment_unavailable: cannot pay " + std::to_string(row.asked) + " " +
+                                          kPricingCurrencyDisplayName + " yet");
+      EXPECT_EQ(after.state, before.state) << "nothing booked";
+      EXPECT_EQ(store_.GetMessages(chat_.id)->size(), stored) << "nothing stored";
+      continue;
+    }
+    ++(row.open ? open : free);
+    ASSERT_TRUE(sent) << sent.error().message;
+    EXPECT_EQ(after.state, InitiationBillingState::Open);
+    EXPECT_EQ(store_.GetMessages(chat_.id)->size(), stored + 1);
+  }
+  Drain();
+  EXPECT_EQ(relay_->Sent().size(), static_cast<size_t>(free + open)) << "nothing of the refused ones went";
+  EXPECT_GT(priced, 100);
+  EXPECT_GT(free, 100);
+  EXPECT_GT(open, 100);
 }
 
 // A relay refuses for a price. What Bob charges is on the card he signed: it asks for nothing, so the message ends red, and
