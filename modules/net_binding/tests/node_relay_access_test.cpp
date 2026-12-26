@@ -215,12 +215,12 @@ TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshG
   }});
   NodeRelayPayments* payments = access_.Payments();
   ASSERT_NE(payments, nullptr);
-  const auto down = payments->Offers(IdOf(0x22));
+  const auto down = payments->OffersAnswer(IdOf(0x22));
   ASSERT_FALSE(down);
   EXPECT_EQ(static_cast<Err::Network>(down.error().code), Err::Network::Unreachable) << "no mesh";
   Attach();
   PumpInBackground();
-  const auto read = payments->Offers(IdOf(0x22));
+  const auto read = payments->OffersAnswer(IdOf(0x22));
   EXPECT_FALSE(read) << "B answers no offers list: what matters is where the call went";
   {
     std::lock_guard lock(mu);
@@ -228,7 +228,7 @@ TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshG
     EXPECT_EQ(calls[0].getString("op").value_or(""), "offers");
   }
   access_.DetachMesh();
-  const auto after = payments->Offers(IdOf(0x22));
+  const auto after = payments->OffersAnswer(IdOf(0x22));
   ASSERT_FALSE(after);
   EXPECT_EQ(static_cast<Err::Network>(after.error().code), Err::Network::Unreachable) << after.error().message;
 }

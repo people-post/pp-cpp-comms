@@ -214,15 +214,6 @@ Roe<RelayOfferSetResult> ConversationsFacade::SetNodeRelayOfferResult(const Rela
   return hub_.SetNodeRelayOfferResult(relay_id, terms, pay_to);
 }
 
-Roe<std::vector<RelayOffer>> ConversationsFacade::NodeRelayOffers(const RelayId& relay_id) {
-  return hub_.NodeRelayOffers(relay_id);
-}
-
-Roe<RelayOfferSetOutcome> ConversationsFacade::SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
-                                                                 const std::optional<RelayPayTo>& pay_to) {
-  return hub_.SetNodeRelayOffer(relay_id, terms, pay_to);
-}
-
 Roe<NodeRelayPayment> ConversationsFacade::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
   return hub_.NodeRelayPayQuote(relay_id, periods);
 }

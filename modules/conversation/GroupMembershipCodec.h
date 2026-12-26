@@ -197,13 +197,6 @@ public:
 
   static std::optional<GroupMembershipControlType> ControlTypeFromMessage(const ThreadMessage& message);
   /**
-   * A System row with no line in a direct thread (delivery's HiddenInDirectThread, the timeline rule of every declared
-   * kind): a membership event travels there (the signed roster and the cards ride on it) but is not something to read
-   * in that chat — the group thread has its own line; the invitation is the one line the invitee answers there.
-   * Deprecated: call HiddenInDirectThread; this stays for the apps that pass it to their stores.
-   */
-  static bool IsHiddenInDirectThread(const ThreadMessage& message);
-  /**
    * Whether a membership event of `type` is news to its reader in the direct chat it travels in (preview, unread,
    * notice, and the push its send wakes them with): its kind declares a News line (MessageKinds) — the invitation.
    */

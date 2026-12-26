@@ -39,7 +39,7 @@ struct InboxTestEnv {
     data_dir = std::filesystem::temp_directory_path() / ("pp_comms_inbox_" + suffix);
     std::filesystem::remove_all(data_dir);
     store = std::make_unique<InMemoryConversationStore>();
-    store->SetHiddenInDirectThread(&GroupMembershipCodec::IsHiddenInDirectThread); // as the app's storage does
+    store->SetHiddenInDirectThread(&HiddenInDirectThread); // as the app's storage does
     if (!store->SetDek(TestDek())) {
       throw std::runtime_error("Failed to set test DEK");
     }

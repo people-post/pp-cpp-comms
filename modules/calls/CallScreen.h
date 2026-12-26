@@ -81,8 +81,6 @@ struct CallScreen {
      * group's list does not have them yet) — CallMembershipOf. A label: nobody is dropped on it.
      */
     CallMembership membership = CallMembership::Member;
-    /** Deprecated: `membership == CallMembership::Guest`. */
-    bool guest = false;
     /** V062: the member who brought a guest. */
     std::string brought_by;
     /**

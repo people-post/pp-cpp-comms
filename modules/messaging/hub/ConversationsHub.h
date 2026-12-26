@@ -545,11 +545,6 @@ public:
   Roe<RelayOffersAnswer> NodeRelayOffersAnswer(const RelayId& relay_id);
   Roe<RelayOfferSetResult> SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
                                                    const std::optional<RelayPayTo>& pay_to);
-  /** NodeRelayOffersAnswer's offers alone. Deprecated: use NodeRelayOffersAnswer (the relay's networks, limits, end). */
-  Roe<std::vector<RelayOffer>> NodeRelayOffers(const RelayId& relay_id);
-  /** SetNodeRelayOfferResult's outcome alone. Deprecated: use SetNodeRelayOfferResult (a refusal's relay limits). */
-  Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
-                                              const std::optional<RelayPayTo>& pay_to);
   /**
    * A quote and the status. For another account's relay, a read that finds a new fact writes it as a Local line in the
    * chat with its owner (NodeRelayChat): the quote's card, the paid time seen, the paid time ending; an offers read,

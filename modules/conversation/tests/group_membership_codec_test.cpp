@@ -3,6 +3,7 @@
 #include "delivery/OutboundMessage.h"
 #include "conversation/types/ThreadTypes.h"
 #include "common/ValueJson.h"
+#include "delivery/types/MessageKinds.h"
 
 #include <gtest/gtest.h>
 #include "conversation/types/Names.h"
@@ -269,7 +270,7 @@ TEST(GroupMembershipCodecTest, OnlyTheInvitationWakesItsReader) {
     sent.content_type = ChatContentType::System;
     sent.payload_json = payload;
     EXPECT_EQ(RaisesWakePush(sent, options), invite) << GroupMembershipControlTypeToWire(type);
-    EXPECT_EQ(GroupMembershipCodec::IsHiddenInDirectThread(sent), !invite) << "the receiver's rule agrees";
+    EXPECT_EQ(HiddenInDirectThread(sent), !invite) << "the receiver's rule agrees";
   }
 }
 

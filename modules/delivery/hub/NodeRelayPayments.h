@@ -102,8 +102,6 @@ public:
    * a price to pay.
    */
   Roe<RelayOffersAnswer> OffersAnswer(const RelayId& relay_id);
-  /** OffersAnswer's offers alone; kOfferNotCurrent when one is older than one seen. Deprecated: use OffersAnswer. */
-  Roe<std::vector<RelayOffer>> Offers(const RelayId& relay_id);
   /**
    * Our relay's new offer: `terms` (who, limits, price per period) as ours for `relay_id`, issued now, with `pay_to`
    * where a price is paid, signed (SignRelayOffer) and sent as `offer-set`. The relay's refusal comes back as its
@@ -112,12 +110,6 @@ public:
    */
   Roe<RelayOfferSetResult> SetOfferResult(const RelayId& relay_id, RelayOffer terms,
                                           const std::optional<RelayPayTo>& pay_to);
-  /**
-   * SetOfferResult's outcome alone. Deprecated: use SetOfferResult, whose refusal for limits above the relay's carries
-   * the relay's limits (NODE_RELAY_RECORDS.md § Giving a relay its offer).
-   */
-  Roe<RelayOfferSetOutcome> SetOffer(const RelayId& relay_id, RelayOffer terms,
-                                     const std::optional<RelayPayTo>& pay_to);
   /**
    * Our relay's end notice (NODE_RELAY_RECORDS.md § The end notice): the relay stops at `ends_at_ms` (Unix ms; 0
    * withdraws an earlier notice), issued now, signed with our account key (SignRelayEndNotice) and sent as `end-set`.

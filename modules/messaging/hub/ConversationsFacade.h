@@ -162,11 +162,6 @@ public:
   Roe<RelayOffersAnswer> NodeRelayOffersAnswer(const RelayId& relay_id);
   Roe<RelayOfferSetResult> SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
                                                    const std::optional<RelayPayTo>& pay_to);
-  /** NodeRelayOffersAnswer's offers alone. Deprecated: use NodeRelayOffersAnswer (the relay's networks, limits, end). */
-  Roe<std::vector<RelayOffer>> NodeRelayOffers(const RelayId& relay_id);
-  /** SetNodeRelayOfferResult's outcome alone. Deprecated: use SetNodeRelayOfferResult (a refusal's relay limits). */
-  Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
-                                              const std::optional<RelayPayTo>& pay_to);
   Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
   Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
   /**
