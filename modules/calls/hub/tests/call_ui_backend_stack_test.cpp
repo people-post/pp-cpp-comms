@@ -7,7 +7,7 @@
 #include "live/types/ILiveTransport.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallTypes.h"
-#include "conversation/testing/FakeLiveSessionConversation.h"
+#include "calls/testing/FakeCallChats.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
@@ -187,7 +187,7 @@ protected:
     EXPECT_FALSE(ui_->Available()) << "before BuildSessions";
 
     CallStackDeps deps;
-    deps.threads = store_.get();
+    deps.chats = chats_;
     deps.transcript = store_.get();
     deps.contacts = contacts_.get();
     deps.account = identity_.get();
@@ -214,7 +214,7 @@ protected:
       summaries_.push_back(msg);
       return msg;
     };
-    deps.conversation = std::make_shared<FakeLiveSessionConversation>(); // the pair's "dm:" + peer
+    deps.conversation = std::make_shared<FakeCallConversation>(); // the pair's "dm:" + peer
     deps.delivery.sync_inbox_from_wake = [this](bool /*force*/) { ++inbox_syncs_; };
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = [this]() { ++listen_desires_; };
@@ -317,6 +317,7 @@ protected:
   SystemControlRegistry controls_;
   std::filesystem::path data_dir_;
   std::unique_ptr<InMemoryConversationStore> store_;
+  std::shared_ptr<FakeCallChats> chats_ = std::make_shared<FakeCallChats>();
   std::unique_ptr<ContactsStore> contacts_;
   std::unique_ptr<IdentityStore> identity_;
   // Outlive stack_ (declared first; the mesh's objects before the binding to them).
@@ -654,12 +655,10 @@ TEST_F(CallUiBackendStackTest, ACallersPolicyBeforeAnyAnswerIsJudgedOnWhomItCall
   contacts_only.audience = mesh::DirectAudience::Contacts;
   contacts_only.contacts.insert("account:peer");
   mesh_.disclosure.Publish(contacts_only);
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-ui-policy";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
   auto started = StartCallNow(*ui_, thread.id, false, {"account:peer"});
   ASSERT_TRUE(started) << started.error().message;
   const std::string call_id = started->call_id;
@@ -808,13 +807,11 @@ TEST_F(CallUiBackendStackTest, DeclineViaBackendClearsPending) {
 }
 
 TEST_F(CallUiBackendStackTest, StartCallAndLeaveViaBackend) {
-  Thread thread;
+  CallChat thread;
   // Windows: thread id is a directory name under threads/ — no ':' (illegal path char).
   thread.id = "thread-ui-out";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(store_->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  chats_->Put(thread);
 
   auto started = StartCallNow(*ui_, thread.id, false, {"account:peer"});
   ASSERT_TRUE(started) << started.error().message;

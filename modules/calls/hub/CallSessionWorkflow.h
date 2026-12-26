@@ -8,7 +8,7 @@
 #include "calls/CallTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
-#include "conversation/types/IThreadCatalog.h"
+#include "calls/ICallChats.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/hub/CallInitiationBilling.h"
@@ -91,12 +91,12 @@ public:
      */
     CallGroupStandingFn group_standing;
     /** MC002 1: this device's copy of a group, which a group call's invite to a member carries. Unset or none: none. */
-    std::function<std::optional<GroupCopyState>(const std::string& group_id)> group_copy_state;
+    std::function<std::optional<CallGroupCopy>(const std::string& group_id)> group_copy_state;
     /**
      * MC002 3: a caller's copy of a group against this device's; behind or ahead, the conversation asks the caller for
      * a catch-up. Unset: Unknown.
      */
-    std::function<GroupCopyOrder(const std::string& group_id, const GroupCopyState& theirs, const std::string& peer)>
+    std::function<CallGroupCopyOrder(const std::string& group_id, const CallGroupCopy& theirs, const std::string& peer)>
         note_group_copy;
     /** The people of a call we answered or are in get our relay grant (CallDeliveryPorts). Unset: none. */
     std::function<void(std::vector<std::string> accounts)> grant_call_peers;
@@ -148,7 +148,7 @@ public:
     bool IsBound() const { return wire.IsBound(); }
   };
 
-  CallSessionWorkflow(const IThreadCatalog& threads, ICallSessionStore& sessions, const CallReads& reads,
+  CallSessionWorkflow(const ICallChats& chats, ICallSessionStore& sessions, const CallReads& reads,
                       LiveHopService& hops, CallMediaKeyExchange& key_exchange, CallInitiationBilling& billing,
                       LiveCalls& live_calls, LiveCallMedia& call_media);
   ~CallSessionWorkflow() override;
@@ -454,10 +454,11 @@ private:
                          const std::string& local_identity);
   // --- StartCall steps ---
   /** Invitees given, no ring pending, a direct / group thread, payable: the origin thread. */
-  Roe<Thread> CheckCanStartCall(const std::string& origin_thread_id, const std::vector<std::string>& invitee_identities,
-                                const std::string& local_identity);
+  Roe<CallChat> CheckCanStartCall(const std::string& origin_thread_id,
+                                  const std::vector<std::string>& invitee_identities,
+                                  const std::string& local_identity);
   /** A new call id + first media key, the session and our Joined row (on disk only). */
-  Roe<CallSession> CreatePlacedSession(const Thread& thread, bool video_allowed, const std::string& local_identity);
+  Roe<CallSession> CreatePlacedSession(const CallChat& chat, bool video_allowed, const std::string& local_identity);
   /** History, planned hop, invite everyone; then end the current call and admit the new one (Deciding). */
   Roe<void> PlaceCall(CallSession& session, const std::vector<std::string>& invitee_identities,
                       const std::string& local_identity);
@@ -548,7 +549,7 @@ private:
   void PostRosterAfterAccept(const std::string& call_id, const std::string& inviter, const std::string& local_identity);
   void SendRosterAfterAccept(const workflow_event::RosterAfterAccept& after);
   void SendRosterAfterRemoteAccept(const workflow_event::RosterAfterRemoteAccept& after);
-  const IThreadCatalog& threads_;
+  const ICallChats& chats_;
   ICallSessionStore& sessions_;
   /** The calls' durable reads (the stack's): what this device is in, what it may join. */
   const CallReads& reads_;

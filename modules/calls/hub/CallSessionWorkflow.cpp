@@ -51,11 +51,11 @@ std::string PeerByeKey(const std::string& call_id, const std::string& peer) {
 
 } // namespace
 
-CallSessionWorkflow::CallSessionWorkflow(const IThreadCatalog& threads, ICallSessionStore& sessions,
-                                         const CallReads& reads, LiveHopService& hops,
-                                         CallMediaKeyExchange& key_exchange, CallInitiationBilling& billing,
-                                         LiveCalls& live_calls, LiveCallMedia& call_media)
-    : threads_(threads),
+CallSessionWorkflow::CallSessionWorkflow(const ICallChats& chats, ICallSessionStore& sessions, const CallReads& reads,
+                                         LiveHopService& hops, CallMediaKeyExchange& key_exchange,
+                                         CallInitiationBilling& billing, LiveCalls& live_calls,
+                                         LiveCallMedia& call_media)
+    : chats_(chats),
       sessions_(sessions),
       reads_(reads),
       hops_(hops),
@@ -332,9 +332,9 @@ void CallSessionWorkflow::RenewRingPark(const workflow_event::RingParkRenew& ren
   (void)outbox_.After(ring_park_renew_every_, workflow_event::RingParkRenew{renew.call_id, renew.epoch});
 }
 
-Roe<Thread> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thread_id,
-                                                   const std::vector<std::string>& invitee_identities,
-                                                   const std::string& local_identity) {
+Roe<CallChat> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thread_id,
+                                                     const std::vector<std::string>& invitee_identities,
+                                                     const std::string& local_identity) {
   if (invitee_identities.empty()) {
     return Error("At least one invitee required");
   }
@@ -345,27 +345,26 @@ Roe<Thread> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thr
   if (pending->has_value()) {
     return Error("Decline the incoming call first");
   }
-  auto thread = threads_.GetThread(origin_thread_id);
-  if (!thread || !*thread) {
+  const auto chat = chats_.ChatOf(origin_thread_id);
+  if (!chat || !*chat) {
     return Error("Origin thread not found");
   }
-  if ((*thread)->kind != ThreadKind::Direct && (*thread)->kind != ThreadKind::Group) {
+  if ((*chat)->kind == CallChatKind::Other) {
     return Error("Calls require a direct or group thread");
   }
   // A group call needs us in the group: one that was dissolved or that we left has no members to call. A roster this
   // device does not hold yet says nothing and does not refuse.
-  if ((*thread)->kind == ThreadKind::Group && (*thread)->group_id &&
-      KnownOutOfGroup(*(*thread)->group_id, local_identity)) {
+  if (const std::string* group = (*chat)->Group(); group && KnownOutOfGroup(*group, local_identity)) {
     return Error("You are no longer in this group");
   }
   // Block outbound dial when initiation offer > 0 and payment rails unavailable.
   if (auto payable = billing_.CheckCanPlace(invitee_identities, local_identity); !payable) {
     return payable.error();
   }
-  return **thread;
+  return **chat;
 }
 
-Roe<CallSession> CallSessionWorkflow::CreatePlacedSession(const Thread& thread, const bool video_allowed,
+Roe<CallSession> CallSessionWorkflow::CreatePlacedSession(const CallChat& chat, const bool video_allowed,
                                                           const std::string& local_identity) {
   const std::string call_id = GenerateCallId();
   auto media_key = key_exchange_.Mint(call_id, 1);
@@ -375,10 +374,10 @@ Roe<CallSession> CallSessionWorkflow::CreatePlacedSession(const Thread& thread, 
   const int64_t now = util::NowUnixMs();
   CallSession session;
   session.call_id = call_id;
-  session.origin_thread_id = thread.id;
+  session.origin_thread_id = chat.id;
   session.initiator_identity = local_identity;
-  if (thread.kind == ThreadKind::Group && thread.group_id) {
-    session.origin_group_id = *thread.group_id;
+  if (const std::string* group = chat.Group()) {
+    session.origin_group_id = *group;
   }
   session.media_mode = video_allowed ? CallMediaMode::Video : CallMediaMode::Voice;
   session.video_allowed = video_allowed;
@@ -2012,12 +2011,12 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
   // nobody is in it) does not ring — unless the caller's copy is newer: this device is behind, and rings while it
   // catches up. A roster not held yet says nothing and is no reason to stay silent.
   if (invite.origin_group_id && !invite.origin_group_id->empty()) {
-    const GroupCopyOrder order =
+    const CallGroupCopyOrder order =
         invite.group_copy && host_.wire.note_group_copy
             ? host_.wire.note_group_copy(*invite.origin_group_id, *invite.group_copy, sender_identity)
-            : GroupCopyOrder::Unknown;
+            : CallGroupCopyOrder::Unknown;
     if (KnownOutOfGroup(*invite.origin_group_id, sender_identity)) {
-      if (order != GroupCopyOrder::Behind) {
+      if (order != CallGroupCopyOrder::Behind) {
         log().info << "CallInvite ignored; sender not in the group call_id=" << pp::logging::LogId(invite.call_id);
         return true;
       }

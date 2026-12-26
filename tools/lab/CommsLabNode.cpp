@@ -46,6 +46,7 @@
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/types/Names.h"
+#include "calls_binding/CallChats.h"
 #include "common/Utilities.h"
 #include "common/Value.h"
 #include "common/ValueJson.h"
@@ -589,11 +590,11 @@ private:
     };
 
     CallStackDeps deps;
-    deps.threads = store_.get();
+    deps.chats = calls_binding::MakeCallChats(*store_);
     deps.transcript = store_.get();
     deps.contacts = contacts_.get();
     deps.account = identity_.get();
-    deps.conversation = std::move(conversation);
+    deps.conversation = calls_binding::MakeCallConversation(std::move(conversation));
     deps.system_controls = &controls_;
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = []() {};

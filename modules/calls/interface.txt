@@ -6,6 +6,8 @@
 CallTypes.h
 # What to do with an offer, who can call: calls' words for them, and what a call costs, as a port.
 CallCharge.h
+CallChat.h
+ICallChats.h
 CallInvitePolicy.h
 ICallBilling.h
 ICallSessionStore.h

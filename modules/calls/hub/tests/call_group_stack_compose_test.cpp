@@ -310,19 +310,17 @@ protected:
 
   /** A starts a call from a group thread inviting B and C; returns the call id (media key shared). */
   std::string StartGroupCall() {
-    Thread thread;
+    CallChat thread;
     // Windows: thread id is a directory name under threads/ — no ':'.
     thread.id = "thread-group-call";
-    thread.kind = ThreadKind::Group;
-    thread.title = "Group";
-    thread.updated_at = util::NowUnixMs();
+    thread.kind = CallChatKind::Group;
     if (group_id_) {
       thread.group_id = *group_id_; // a real group: every member holds its thread
       for (size_t i : members_) {
-        EXPECT_TRUE(sides_[i].store->UpsertThread(thread));
+        sides_[i].chats->Put(thread);
       }
     }
-    EXPECT_TRUE(sides_[kA].store->UpsertThread(thread));
+    sides_[kA].chats->Put(thread);
 
     auto started =
         StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
@@ -678,12 +676,10 @@ TEST_F(CallGroupStackComposeTest, ALeaversStreamLeavesTheOthersEngines) {
 
 // The invite carries the media key wrapped for each invitee: no out-of-band share needed.
 TEST_F(CallGroupStackComposeTest, InviteCarriesTheMediaKeyToEveryInvitee) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-call";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(sides_[kA].store->UpsertThread(thread));
+  thread.kind = CallChatKind::Group;
+  sides_[kA].chats->Put(thread);
   auto started = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   ASSERT_TRUE(started) << started.error().message;
   const std::string call_id = started->call_id;
@@ -2007,13 +2003,11 @@ TEST_F(CallGroupStackComposeTest, ADissolvedGroupEndsItsLiveCall) {
 TEST_F(CallGroupStackComposeTest, AnUnknownRosterStillPlacesAndRings) {
   group_id_ = "group-1";
   unknown_roster_ = true;
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-call";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = *group_id_;
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(sides_[kA].store->UpsertThread(thread));
+  sides_[kA].chats->Put(thread);
   auto started = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   ASSERT_TRUE(started) << started.error().message;
   DrainUntil([&]() {
@@ -2027,13 +2021,11 @@ TEST_F(CallGroupStackComposeTest, AnUnknownRosterStillPlacesAndRings) {
 TEST_F(CallGroupStackComposeTest, ADissolvedGroupCannotStartACall) {
   group_id_ = "group-1";
   dissolved_ = true;
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-call";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = *group_id_;
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(sides_[kA].store->UpsertThread(thread));
+  sides_[kA].chats->Put(thread);
   auto started = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   ASSERT_FALSE(started);
   EXPECT_EQ(sides_[kA].ui->Phase(), CallPhase::Idle);
@@ -2061,8 +2053,8 @@ TEST_F(CallGroupStackComposeTest, AGroupCallFromANonMemberDoesNotRing) {
 // own (the conversation asks for a catch-up when they differ).
 TEST_F(CallGroupStackComposeTest, AGroupCallsInviteCarriesTheCallersCopyOfTheGroup) {
   group_id_ = "group-1";
-  const GroupCopyState callers{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
-  sides_[kA].conversation->copy_state = [callers](const std::string&) { return std::optional(callers); };
+  const CallGroupCopy callers{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
+  sides_[kA].conversation->copy = [callers](const std::string&) { return std::optional(callers); };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
   PumpWire();
@@ -2080,11 +2072,11 @@ TEST_F(CallGroupStackComposeTest, AGroupCallsInviteCarriesTheCallersCopyOfTheGro
 TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksRingsWhenTheirCopyIsNewer) {
   group_id_ = "group-1";
   group_of_[kB] = {sides_[kB].local_identity, sides_[kC].local_identity};
-  sides_[kA].conversation->copy_state = [](const std::string&) {
-    return std::optional(GroupCopyState{.statement_epoch = 9, .changes_hash = {}});
+  sides_[kA].conversation->copy = [](const std::string&) {
+    return std::optional(CallGroupCopy{.statement_epoch = 9, .changes_hash = {}});
   };
-  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
-    return GroupCopyOrder::Behind;
+  sides_[kB].conversation->compare = [](const std::string&, const CallGroupCopy&, const std::string&) {
+    return CallGroupCopyOrder::Behind;
   };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
@@ -2098,11 +2090,11 @@ TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksRingsWhenTheirCopy
 TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksStaysSilentWhenTheirCopyIsNotNewer) {
   group_id_ = "group-1";
   group_of_[kB] = {sides_[kB].local_identity, sides_[kC].local_identity};
-  sides_[kA].conversation->copy_state = [](const std::string&) {
-    return std::optional(GroupCopyState{.statement_epoch = 3, .changes_hash = {}});
+  sides_[kA].conversation->copy = [](const std::string&) {
+    return std::optional(CallGroupCopy{.statement_epoch = 3, .changes_hash = {}});
   };
-  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
-    return GroupCopyOrder::Ahead;
+  sides_[kB].conversation->compare = [](const std::string&, const CallGroupCopy&, const std::string&) {
+    return CallGroupCopyOrder::Ahead;
   };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
@@ -2115,14 +2107,12 @@ TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksStaysSilentWhenThe
 // other one's starter answers it, and C's ring for the other one stops.
 TEST_F(CallGroupStackComposeTest, TwoCallingTheGroupAtOnceEndUpInOneCall) {
   group_id_ = "group-1";
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-call";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = *group_id_;
-  thread.updated_at = util::NowUnixMs();
   for (size_t i : {kA, kB, kC}) {
-    ASSERT_TRUE(sides_[i].store->UpsertThread(thread));
+    sides_[i].chats->Put(thread);
   }
   auto a = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   auto b = StartCallNow(*sides_[kB].ui, thread.id, false, {sides_[kA].local_identity, sides_[kC].local_identity});
@@ -2158,14 +2148,12 @@ TEST_F(CallGroupStackComposeTest, TwoCallingTheGroupAtOnceEndUpInOneCall) {
 // 2026-11-11).
 TEST_F(CallGroupStackComposeTest, TheLosingGroupInviteThatLandsAfterTheMergeDoesNotRing) {
   group_id_ = "group-1";
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-group-call-late";
-  thread.kind = ThreadKind::Group;
-  thread.title = "Group";
+  thread.kind = CallChatKind::Group;
   thread.group_id = *group_id_;
-  thread.updated_at = util::NowUnixMs();
   for (size_t i : {kA, kB, kC}) {
-    ASSERT_TRUE(sides_[i].store->UpsertThread(thread));
+    sides_[i].chats->Put(thread);
   }
   auto a = StartCallNow(*sides_[kA].ui, thread.id, false, {sides_[kB].local_identity, sides_[kC].local_identity});
   auto b = StartCallNow(*sides_[kB].ui, thread.id, false, {sides_[kA].local_identity, sides_[kC].local_identity});

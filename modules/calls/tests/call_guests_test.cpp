@@ -203,11 +203,11 @@ TEST(CallGuestsTest, AnInviteCarriesTheCallersCopyOfTheGroup) {
   CallInviteDetail invite;
   invite.call_id = "call:1";
   invite.origin_group_id = "group:1";
-  invite.group_copy = GroupCopyState{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
+  invite.group_copy = CallGroupCopy{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
   const CallInviteDetail back = CallControlCodec::DecodeInvite(CallControlCodec::EncodeInvite(invite).value()).value();
   EXPECT_EQ(back.group_copy, invite.group_copy);
 
-  invite.group_copy = GroupCopyState{.statement_epoch = 0, .changes_hash = {}}; // a caller that holds no statement
+  invite.group_copy = CallGroupCopy{.statement_epoch = 0, .changes_hash = {}}; // a caller that holds no statement
   EXPECT_EQ(CallControlCodec::DecodeInvite(CallControlCodec::EncodeInvite(invite).value()).value().group_copy,
             invite.group_copy);
 

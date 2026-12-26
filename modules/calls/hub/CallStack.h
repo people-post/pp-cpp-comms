@@ -9,8 +9,7 @@
 #include "calls/CallStores.h"
 #include "common/Error.h"
 #include "common/Module.h"
-#include "conversation/types/ILiveSessionConversation.h"
-#include "conversation/types/IThreadCatalog.h"
+#include "calls/ICallChats.h"
 #include "conversation/types/IThreadTranscript.h"
 #include "core/people/IContactBook.h"
 #include "core/people/types/ILocalAccount.h"
@@ -56,7 +55,7 @@ namespace pp::calls {
  */
 struct CallStackDeps {
   /** The chats a call starts from (a call's thread). */
-  const IThreadCatalog* threads = nullptr;
+  std::shared_ptr<const ICallChats> chats;
   /** Where a call's summary lands when it cannot be sent. */
   IThreadTranscript* transcript = nullptr;
   IContactBook* contacts = nullptr;
@@ -69,7 +68,7 @@ struct CallStackDeps {
    * The conversation a call belongs to: the thread an invite lands in, a group's members and standing (V058 3, V062).
    * The stack keeps it while its sessions live. Null: no thread is resolved and groups are not checked (tools).
    */
-  std::shared_ptr<ILiveSessionConversation> conversation;
+  std::shared_ptr<ICallConversation> conversation;
   /**
    * This device's live side (live-sessions S3, LS006: the media seat, the pair doorway, the relay view), lent by the
    * app's session and shared with broadcast later; it outlives the stack. Null: the stack builds its own (tests,

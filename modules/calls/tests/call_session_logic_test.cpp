@@ -609,29 +609,29 @@ TEST(CallSessionLogicTest, MatchesOriginThreadAndJoinedPeer) {
   session.call_id = "call:1";
   session.origin_thread_id = "t-origin";
 
-  Thread origin;
+  CallChat origin;
   origin.id = "t-origin";
-  origin.kind = ThreadKind::Direct;
-  EXPECT_TRUE(ThreadMatchesActiveCall(origin, session, {}));
+  origin.kind = CallChatKind::Direct;
+  EXPECT_TRUE(ChatMatchesActiveCall(origin, session, {}));
 
-  Thread peer_dm;
+  CallChat peer_dm;
   peer_dm.id = "t-peer";
-  peer_dm.kind = ThreadKind::Direct;
-  peer_dm.peer_identity_value = "account:bob";
+  peer_dm.kind = CallChatKind::Direct;
+  peer_dm.peer = "account:bob";
   CallParticipant bob;
   bob.identity = "account:bob";
   bob.state = CallParticipantState::Joined;
-  EXPECT_TRUE(ThreadMatchesActiveCall(peer_dm, session, {bob}));
+  EXPECT_TRUE(ChatMatchesActiveCall(peer_dm, session, {bob}));
 
   bob.state = CallParticipantState::Ringing;
-  EXPECT_FALSE(ThreadMatchesActiveCall(peer_dm, session, {bob}));
+  EXPECT_FALSE(ChatMatchesActiveCall(peer_dm, session, {bob}));
 
-  Thread stranger;
+  CallChat stranger;
   stranger.id = "t-x";
-  stranger.kind = ThreadKind::Direct;
-  stranger.peer_identity_value = "account:carol";
+  stranger.kind = CallChatKind::Direct;
+  stranger.peer = "account:carol";
   bob.state = CallParticipantState::Joined;
-  EXPECT_FALSE(ThreadMatchesActiveCall(stranger, session, {bob}));
+  EXPECT_FALSE(ChatMatchesActiveCall(stranger, session, {bob}));
 }
 
 TEST(CallSessionLogicTest, MatchesGroupOrigin) {
@@ -639,11 +639,11 @@ TEST(CallSessionLogicTest, MatchesGroupOrigin) {
   session.call_id = "call:1";
   session.origin_group_id = "group:1";
 
-  Thread group;
+  CallChat group;
   group.id = "t-g";
-  group.kind = ThreadKind::Group;
+  group.kind = CallChatKind::Group;
   group.group_id = "group:1";
-  EXPECT_TRUE(ThreadMatchesActiveCall(group, session, {}));
+  EXPECT_TRUE(ChatMatchesActiveCall(group, session, {}));
 }
 
 // V021 / V050: a join is stamped after every join the device holds, so "joined first" is never a tie of one millisecond

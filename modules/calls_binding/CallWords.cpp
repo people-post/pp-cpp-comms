@@ -5,8 +5,12 @@
 namespace pp::calls_binding {
 
 using calls::CallCharge;
+using calls::CallChatKind;
+using calls::CallGroupCopyOrder;
 using calls::CallInvitePolicy;
+using conversation::GroupCopyOrder;
 using conversation::LiveInvitePolicy;
+using conversation::ThreadKind;
 using pricing::InitiationChargeDecision;
 
 InitiationChargeDecision DecisionOf(const CallCharge charge) {
@@ -51,6 +55,32 @@ LiveInvitePolicy LivePolicyOf(const CallInvitePolicy policy) {
       return LiveInvitePolicy::Nobody;
   }
   return LiveInvitePolicy::Contacts;
+}
+
+CallChatKind ChatKindOf(const ThreadKind kind) {
+  switch (kind) {
+    case ThreadKind::Direct:
+      return CallChatKind::Direct;
+    case ThreadKind::Group:
+      return CallChatKind::Group;
+    case ThreadKind::Ai:
+      return CallChatKind::Other;
+  }
+  return CallChatKind::Other;
+}
+
+CallGroupCopyOrder CopyOrderOf(const GroupCopyOrder order) {
+  switch (order) {
+    case GroupCopyOrder::Unknown:
+      return CallGroupCopyOrder::Unknown;
+    case GroupCopyOrder::Same:
+      return CallGroupCopyOrder::Same;
+    case GroupCopyOrder::Behind:
+      return CallGroupCopyOrder::Behind;
+    case GroupCopyOrder::Ahead:
+      return CallGroupCopyOrder::Ahead;
+  }
+  return CallGroupCopyOrder::Unknown;
 }
 
 } // namespace pp::calls_binding

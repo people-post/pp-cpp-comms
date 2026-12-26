@@ -8,6 +8,7 @@ if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_calls_binding
     SOURCES
       CallBilling.cpp
+      CallChats.cpp
       CallWords.cpp
     PUBLIC_LIBS
       pp_calls

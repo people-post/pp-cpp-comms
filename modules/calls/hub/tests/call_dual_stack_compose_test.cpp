@@ -78,12 +78,10 @@ protected:
 
   /** Start a 1:1 call from the offerer to the answerer and deliver its invite. */
   std::string PlaceAndRing(const std::string& thread_id) {
-    Thread thread;
+    CallChat thread;
     thread.id = thread_id;
-    thread.kind = ThreadKind::Direct;
-    thread.title = "Answer";
-    thread.updated_at = util::NowUnixMs();
-    EXPECT_TRUE(offer_.store->UpsertThread(thread));
+    thread.kind = CallChatKind::Direct;
+    offer_.chats->Put(thread);
     auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
     EXPECT_TRUE(started) << (started ? "" : started.error().message);
     PumpWire();
@@ -377,13 +375,11 @@ protected:
 
 TEST_F(CallDualStackComposeTest, OfferInviteAcceptInCallLeave) {
   // Product-shaped wire: Offer StartCall → Invite → Answer Accept → CallAccept → both media → Leave.
-  Thread thread;
+  CallChat thread;
   // Windows: thread id is a directory name under threads/ — no ':' (illegal path char).
   thread.id = "thread-dual-dm";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   const std::string call_id = RunOfferAnswerInCallLeave(thread.id);
   ASSERT_FALSE(call_id.empty());
@@ -408,12 +404,10 @@ std::optional<CallSummaryDetail> SummaryOf(const ThreadMessage& message) {
 }
 
 TEST_F(CallDualStackComposeTest, TheStarterWritesOneSummaryIntoItsThread) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-summary";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   const std::string call_id = RunOfferAnswerInCallLeave(thread.id);
   ASSERT_FALSE(call_id.empty());
@@ -430,12 +424,10 @@ TEST_F(CallDualStackComposeTest, TheStarterWritesOneSummaryIntoItsThread) {
 }
 
 TEST_F(CallDualStackComposeTest, TheCalleeFilesTheCallUnderItsOwnDm) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-callee";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
   PumpWire();
@@ -446,12 +438,10 @@ TEST_F(CallDualStackComposeTest, TheCalleeFilesTheCallUnderItsOwnDm) {
 }
 
 TEST_F(CallDualStackComposeTest, HangingUpBeforeAnAnswerIsSummarizedAsCancelled) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-cancel";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
   PumpWire();
@@ -469,19 +459,17 @@ TEST_F(CallDualStackComposeTest, HangingUpBeforeAnAnswerIsSummarizedAsCancelled)
 }
 
 /** A direct thread on `side` for the other side's account. */
-Thread DmOn(StackSide& side, const std::string& id) {
-  Thread thread;
+CallChat DmOn(StackSide& side, const std::string& id) {
+  CallChat thread;
   thread.id = id;
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Peer";
-  thread.updated_at = util::NowUnixMs();
-  EXPECT_TRUE(side.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  side.chats->Put(thread);
   return thread;
 }
 
 TEST_F(CallDualStackComposeTest, ARedialStormEndsInOneCallThatConnects) {
   // Couldn't get through, so: call, hang up, call again — five times in a few seconds.
-  const Thread thread = DmOn(offer_, "thread-dual-redial");
+  const CallChat thread = DmOn(offer_, "thread-dual-redial");
   std::string last_call;
   for (int attempt = 0; attempt < 5; ++attempt) {
     auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
@@ -516,8 +504,8 @@ TEST_F(CallDualStackComposeTest, ARedialStormEndsInOneCallThatConnects) {
 TEST_F(CallDualStackComposeTest, CallingEachOtherAtOnceMergesIntoOneCall) {
   // Both press Call before either invite lands. Each side keeps the lower call id: the side whose
   // call lost answers the winner and drops its own. No ring, no tap — one call.
-  const Thread offer_thread = DmOn(offer_, "thread-dual-glare-a");
-  const Thread answer_thread = DmOn(answer_, "thread-dual-glare-b");
+  const CallChat offer_thread = DmOn(offer_, "thread-dual-glare-a");
+  const CallChat answer_thread = DmOn(answer_, "thread-dual-glare-b");
   auto from_offer = StartCallNow(*offer_.ui, offer_thread.id, false, {answer_.local_identity});
   auto from_answer = StartCallNow(*answer_.ui, answer_thread.id, false, {offer_.local_identity});
   ASSERT_TRUE(from_offer) << from_offer.error().message;
@@ -548,8 +536,8 @@ TEST_F(CallDualStackComposeTest, CallingEachOtherAtOnceMergesIntoOneCall) {
 // answering it ended the call both were in and joined one the loser had already left (app lab
 // calling_each_other_at_once, 2026-11-11).
 TEST_F(CallDualStackComposeTest, TheLosingInviteThatLandsAfterTheMergeDoesNotRing) {
-  const Thread offer_thread = DmOn(offer_, "thread-dual-glare-late-a");
-  const Thread answer_thread = DmOn(answer_, "thread-dual-glare-late-b");
+  const CallChat offer_thread = DmOn(offer_, "thread-dual-glare-late-a");
+  const CallChat answer_thread = DmOn(answer_, "thread-dual-glare-late-b");
   auto from_offer = StartCallNow(*offer_.ui, offer_thread.id, false, {answer_.local_identity});
   auto from_answer = StartCallNow(*answer_.ui, answer_thread.id, false, {offer_.local_identity});
   ASSERT_TRUE(from_offer && from_answer);
@@ -588,8 +576,8 @@ TEST_F(CallDualStackComposeTest, TheLosingInviteThatLandsAfterTheMergeDoesNotRin
 }
 
 TEST_F(CallDualStackComposeTest, CallingBackWhileTheirCallRingsAnswersIt) {
-  const Thread offer_thread = DmOn(offer_, "thread-dual-callback-a");
-  const Thread answer_thread = DmOn(answer_, "thread-dual-callback-b");
+  const CallChat offer_thread = DmOn(offer_, "thread-dual-callback-a");
+  const CallChat answer_thread = DmOn(answer_, "thread-dual-callback-b");
   auto placed = StartCallNow(*offer_.ui, offer_thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(placed) << placed.error().message;
   auto key = offer_.stack->MediaKeys()->LoadEpochKey(placed->call_id, 1);
@@ -616,12 +604,10 @@ TEST_F(CallDualStackComposeTest, CallingBackWhileTheirCallRingsAnswersIt) {
 TEST_F(CallDualStackComposeTest, BuildingSessionsAgainKeepsACallAlreadyRinging) {
   // The invite reaches the answerer over the relay before its mesh is up; when the mesh came up the
   // hub built the call sessions again, which dropped the ringing call (state and all).
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-rebuild";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
   const std::string call_id = started->call_id;
@@ -651,12 +637,10 @@ TEST_F(CallDualStackComposeTest, BuildingSessionsAgainKeepsACallAlreadyRinging) 
 }
 
 TEST_F(CallDualStackComposeTest, ReachSignalsTravelOverCallControl) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-reach";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
 
@@ -698,12 +682,10 @@ TEST_F(CallDualStackComposeTest, ReachSignalsTravelOverCallControl) {
 // V070 3: a callee of this version also sends its accept on the leg, under the call's key: the offerer has the answer
 // (and its body) before the relay delivers it; the relay's copy then changes nothing.
 TEST_F(CallDualStackComposeTest, TheCalleesAcceptOnItsLegIsTheAnswer) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-leg-accept";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   CarryNotesToOffer();
 
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
@@ -745,12 +727,10 @@ TEST_F(CallDualStackComposeTest, TheCalleesAcceptOnItsLegIsTheAnswer) {
 // answerer's leg reaches the offerer directly. Its first frame under the call's key stands in for the accept; the real
 // one arriving later changes nothing. A callee without notes (a released one): the answer's body comes by message only.
 TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsLate) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-late-accept";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   auto started = StartCallNow(*offer_.ui, thread.id, /*video=*/true, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
@@ -802,12 +782,10 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
 // with its failure as the end record, or takes the other's leave first (RemoteEnded). Either way nothing stays open,
 // and the side that gave up has its end record for the app's failed page.
 TEST_F(CallDualStackComposeTest, AOneToOneCallThatCannotConnectEndsOnBothSides) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-fail-ends";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   offer_.transport->fail_connects = true;
   answer_.transport->fail_connects = true;
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
@@ -848,12 +826,10 @@ TEST_F(CallDualStackComposeTest, AOneToOneCallThatCannotConnectEndsOnBothSides) 
 
 TEST_F(CallDualStackComposeTest, OfferLeaveClearsAnswererIdle) {
   // CALLS remote end (symmetric): offerer Leave → answerer Idle without answer LeaveClicked.
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-offer-leave";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
@@ -869,12 +845,10 @@ TEST_F(CallDualStackComposeTest, OfferLeaveClearsAnswererIdle) {
 // K014: hanging up says bye on the call's stream ahead of its close, so the peer never takes that
 // close for a lost path; the leave on the control lane ends the peer's call as theirs.
 TEST_F(CallDualStackComposeTest, HangingUpSaysByeOnTheCallsStream) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-bye";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
   EXPECT_EQ(offer_.transport->hangup_calls, 0);
@@ -887,12 +861,10 @@ TEST_F(CallDualStackComposeTest, HangingUpSaysByeOnTheCallsStream) {
 // K014 as the app hangs up: it stops the call's media first, then sends the leave. The call is being left from the
 // stop, so the stop says bye, and the leaver's call never reads Reconnecting before its leave closes it.
 TEST_F(CallDualStackComposeTest, StoppingTheMediaBeforeTheLeaveStillSaysByeAndNeverShowsReconnecting) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-stop-then-leave";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
   EXPECT_EQ(offer_.transport->hangup_calls, 0);
@@ -914,12 +886,10 @@ TEST_F(CallDualStackComposeTest, StoppingTheMediaBeforeTheLeaveStillSaysByeAndNe
 // K014: the peer's bye with no call_leave behind it (lost on its way) still ends the call as the
 // peer's end after a short grace — never as a failed connection, never Reconnecting.
 TEST_F(CallDualStackComposeTest, APeersByeWithoutItsLeaveEndsTheCallAsTheirs) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-bye-no-leave";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
   answer_.stack->Device()->Workflow().SetPeerByeLeaveGraceForTest(std::chrono::milliseconds(300));
@@ -949,12 +919,10 @@ TEST_F(CallDualStackComposeTest, APeersByeWithoutItsLeaveEndsTheCallAsTheirs) {
 // K014: a call reconnecting after a lost path (the peer's `bye` lost with it) ends
 // as the peer's end when its leave arrives — not as a failed connection.
 TEST_F(CallDualStackComposeTest, ALeaveWhileReconnectingEndsTheCallAsTheirs) {
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-leave-reconnecting";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
   const std::string call_id = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_id.empty());
 
@@ -980,12 +948,10 @@ TEST_F(CallDualStackComposeTest, ALeaveWhileReconnectingEndsTheCallAsTheirs) {
 
 TEST_F(CallDualStackComposeTest, OfferAnswerKCycleTeardown) {
   // B-TEARDOWN: Leave→Idle→second Invite→InCall on dual CallStack (no stuck listen/media).
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-kcycle";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   const int connect_before = answer_.transport->connect_async_calls;
   const std::string call_1 = RunOfferAnswerInCallLeave(thread.id);
@@ -1101,12 +1067,10 @@ TEST_F(CallDualStackComposeTest, AReleasedCalleeThatDoesNotDialIsReachedOnItsAcc
 
 TEST_F(CallDualStackComposeTest, OfferInviteAnswerDeclineClearsOfferer) {
   // CALLS: answer Decline → CallDecline on wire → offerer Idle (no LeaveClicked / TTL).
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-decline";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
@@ -1141,12 +1105,10 @@ TEST_F(CallDualStackComposeTest, OfferInviteAnswerDeclineClearsOfferer) {
 
 TEST_F(CallDualStackComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
   // B-CONFLICT: Accept call B while InCall on A ends A (LeaveCallIfActiveExcept) across stacks.
-  Thread thread;
+  CallChat thread;
   thread.id = "thread-dual-conflict";
-  thread.kind = ThreadKind::Direct;
-  thread.title = "Answer";
-  thread.updated_at = util::NowUnixMs();
-  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  thread.kind = CallChatKind::Direct;
+  offer_.chats->Put(thread);
 
   const std::string call_a = RunOfferAnswerToInCall(thread.id);
   ASSERT_FALSE(call_a.empty());
@@ -1214,7 +1176,7 @@ TEST_F(CallDualStackComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
 // leave); "Call again" is a new call. What stays to pin is the old call's leaves arriving around the new call.
 
 TEST_F(CallDualStackComposeTest, CallAgainAfterAFailedCallRingsTheOtherSide) {
-  const Thread thread = DmOn(offer_, "thread-redial-one");
+  const CallChat thread = DmOn(offer_, "thread-redial-one");
   const std::string failed = BothFailed(thread.id);
   ASSERT_FALSE(failed.empty());
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
@@ -1232,7 +1194,7 @@ TEST_F(CallDualStackComposeTest, CallAgainAfterAFailedCallRingsTheOtherSide) {
 
 // The new invite overtakes the failed call's leave; the leave lands right after the ring (before the answer).
 TEST_F(CallDualStackComposeTest, CallAgainWhoseInviteOvertakesTheLeaveEndsInOneCall) {
-  const Thread thread = DmOn(offer_, "thread-redial-overtake");
+  const CallChat thread = DmOn(offer_, "thread-redial-overtake");
   const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true);
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
   PumpWire();
@@ -1254,7 +1216,7 @@ TEST_F(CallDualStackComposeTest, CallAgainWhoseInviteOvertakesTheLeaveEndsInOneC
 
 // The failed call's leave arrives only after the new call is up.
 TEST_F(CallDualStackComposeTest, CallAgainWhoseLeaveLandsAfterTheNewCallConnectedLeavesItUp) {
-  const Thread thread = DmOn(offer_, "thread-redial-late-leave");
+  const CallChat thread = DmOn(offer_, "thread-redial-late-leave");
   const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true);
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
   PumpWire();
@@ -1273,8 +1235,8 @@ TEST_F(CallDualStackComposeTest, CallAgainWhoseLeaveLandsAfterTheNewCallConnecte
 }
 
 TEST_F(CallDualStackComposeTest, BothPressingCallAgainAtOnceEndInOneCall) {
-  const Thread offer_thread = DmOn(offer_, "thread-redial-both-a");
-  const Thread answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
+  const CallChat offer_thread = DmOn(offer_, "thread-redial-both-a");
+  const CallChat answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
   const std::string failed = BothFailed(offer_thread.id);
   const std::string from_offer = CallAgain(offer_, answer_, offer_thread.id, failed);
   const std::string from_answer = CallAgain(answer_, offer_, answer_thread.id, failed);
@@ -1292,8 +1254,8 @@ TEST_F(CallDualStackComposeTest, BothPressingCallAgainAtOnceEndInOneCall) {
 
 // Both invites cross ahead of both leaves; the leaves land right after the invites.
 TEST_F(CallDualStackComposeTest, BothCallAgainWithTheInvitesAheadOfTheLeavesEndInOneCall) {
-  const Thread offer_thread = DmOn(offer_, "thread-redial-both-overtake-a");
-  const Thread answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
+  const CallChat offer_thread = DmOn(offer_, "thread-redial-both-overtake-a");
+  const CallChat answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
   const std::string failed = BothFailed(offer_thread.id, /*hold_leaves=*/true);
   const std::string from_offer = CallAgain(offer_, answer_, offer_thread.id, failed);
   const std::string from_answer = CallAgain(answer_, offer_, answer_thread.id, failed);
@@ -1311,8 +1273,8 @@ TEST_F(CallDualStackComposeTest, BothCallAgainWithTheInvitesAheadOfTheLeavesEndI
 
 // Both leaves land only after the merged call is up.
 TEST_F(CallDualStackComposeTest, BothCallAgainWithTheLeavesAfterTheCallConnectedLeaveItUp) {
-  const Thread offer_thread = DmOn(offer_, "thread-redial-both-late-a");
-  const Thread answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
+  const CallChat offer_thread = DmOn(offer_, "thread-redial-both-late-a");
+  const CallChat answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
   const std::string failed = BothFailed(offer_thread.id, /*hold_leaves=*/true);
   const std::string from_offer = CallAgain(offer_, answer_, offer_thread.id, failed);
   const std::string from_answer = CallAgain(answer_, offer_, answer_thread.id, failed);
@@ -1332,7 +1294,7 @@ TEST_F(CallDualStackComposeTest, BothCallAgainWithTheLeavesAfterTheCallConnected
 // One side calls again; the other pressed "Try later" before the new invite reached it. Its late leave of the old call
 // reaches the new caller's calling page and changes nothing there.
 TEST_F(CallDualStackComposeTest, CallAgainReachesASideThatAlreadyPressedTryLater) {
-  const Thread thread = DmOn(offer_, "thread-redial-try-later");
+  const CallChat thread = DmOn(offer_, "thread-redial-try-later");
   const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true); // the answerer's "Try later": its leave
   hold_invites_to_answer_ = true;
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);

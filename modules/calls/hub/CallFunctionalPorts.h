@@ -1,6 +1,5 @@
 #pragma once
 
-#include "conversation/types/ThreadTypes.h"
 #include "calls/CallScreen.h"
 #include "calls/CallTypes.h"
 #include "core/people/ContactTypes.h"
@@ -24,7 +23,10 @@ class CallUiBackend;
 struct CallFunctionalPorts {
   std::function<bool()> initialized;
   std::function<CallUiBackend*()> backend;
-  std::function<Roe<std::optional<Thread>>(const std::string& thread_id)> get_thread;
+  /** The chat a call is started from; none when there is none. */
+  std::function<Roe<std::optional<CallChat>>(const std::string& chat_id)> chat_of;
+  /** What this person sees as that chat's name: their own for it, else a group's; empty when there is none. */
+  std::function<std::string(const std::string& chat_id)> chat_title;
   std::function<Roe<std::optional<Contact>>(const std::string& identity, core::ContactIdKind kind)>
       find_contact_by_identity;
   std::function<std::string(const std::string& identity)> identity_icon_local_path;

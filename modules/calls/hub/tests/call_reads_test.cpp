@@ -3,7 +3,7 @@
 #include "calls/hub/CallReads.h"
 
 #include "calls/testing/FailingCallSessionStore.h"
-#include "conversation/testing/InMemoryConversationStore.h"
+#include "calls/testing/FakeCallChats.h"
 
 #include <gtest/gtest.h>
 #include "calls/types/Names.h"
@@ -35,8 +35,8 @@ protected:
 
   FailingCallSessionStore sessions_;
   FakeAccount account_;
-  InMemoryConversationStore threads_;
-  CallReads reads_{sessions_, account_, threads_, {}, nullptr};
+  FakeCallChats chats_;
+  CallReads reads_{sessions_, account_, chats_, {}, nullptr};
 };
 
 TEST_F(CallReadsTest, TheCallThisDeviceIsJoinedIn) {
