@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "calls/types/Names.h"
@@ -478,16 +479,27 @@ void CallStack::BindCallControlInbound() {
   inbound.receive = [loop = loop_.Share()](InboundCallControl received) {
     loop.Enqueue(calls_event::CallControlReceived{std::move(received)});
   };
-  inbound.has_active_local_call = [this]() { return HasActiveLocalCall(); };
+  // Whoever asks may hold what was bound past the unbind: from then on no call goes on (UnbindCallControlInbound).
+  inbound.has_active_local_call = [ask =
+                                       inbound_life_.Bind([this](bool& active) { active = HasActiveLocalCall(); })]() {
+    bool active = false;
+    ask(active);
+    return active;
+  };
   deps_.inbound.bind(std::move(inbound));
   inbound_bound_ = true;
 }
 
 void CallStack::UnbindCallControlInbound() {
   // Once for each bind: where it was bound may be gone after that, or hold a later stack's.
-  if (std::exchange(inbound_bound_, false) && deps_.inbound.unbind) {
+  if (!std::exchange(inbound_bound_, false)) {
+    return;
+  }
+  if (deps_.inbound.unbind) {
     deps_.inbound.unbind();
   }
+  // A thread that took a copy before may be asking now: it reads the stores, which go after this.
+  inbound_life_.InvalidateAndWait();
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */

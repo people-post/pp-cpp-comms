@@ -155,6 +155,8 @@ public:
     std::lock_guard lock(mutex_);
     return unbinds_;
   }
+  /** What is bound now, as a receive thread holds it; none when nothing is. */
+  std::optional<CallInbound> Taken() const { return Now(); }
   /** Bound, and a call goes on. */
   bool Live() const {
     const auto bound = Now();

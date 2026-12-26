@@ -303,6 +303,8 @@ private:
   uint64_t sessions_generation_ = 0;
   /** This stack is what `CallStackDeps::inbound` has bound now. */
   bool inbound_bound_ = false;
+  /** What was bound asks this stack only while it lasts. */
+  Lifetime inbound_life_;
   void ApplyMobilityOverrideOnOwner();
   /** Route one event to the child it is for (owner). */
   void Dispatch(CallStackEvent& event);

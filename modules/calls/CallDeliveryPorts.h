@@ -72,7 +72,11 @@ struct CallInbound {
   std::function<bool()> has_active_local_call;
 };
 
-/** Where calls bind and unbind what they give (`calls_binding` binds it as delivery's family of call control). */
+/**
+ * Where calls bind and unbind what they give (`calls_binding` binds it as delivery's family of call control). One call stack
+ * at a time: a host builds the next one after this one's is unbound (`unbind` takes away whatever is bound). A copy of what
+ * was bound may still be used after `unbind`, and after the stack: it says no call goes on, and what it is given goes nowhere.
+ */
 struct CallInboundPort {
   std::function<void(CallInbound inbound)> bind;
   std::function<void()> unbind;

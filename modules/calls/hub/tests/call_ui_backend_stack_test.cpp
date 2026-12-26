@@ -363,6 +363,58 @@ TEST_F(CallUiBackendStackTest, AShutdownWithTheSessionsThereUnbindsToo) {
   EXPECT_EQ(inbound_.Unbinds(), 1);
 }
 
+// A receive thread may hold a copy of what was bound: used after the unbind, and after the stack is gone, it says no call
+// goes on, and what it is given goes nowhere.
+TEST_F(CallUiBackendStackTest, ACopyOfTheInboundSideOutlivesTheStack) {
+  ASSERT_TRUE(IngestInvite("call:copy"));
+  ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey("call:copy", 1, TestMediaKey()));
+  ui_->Apply(CallLifecycleEvent::InviteSeen, "call:copy");
+  ui_->Apply(CallLifecycleEvent::AcceptClicked, "call:copy");
+  const auto copy = inbound_.Taken();
+  ASSERT_TRUE(copy);
+  DrainUntil([&]() { return copy->has_active_local_call(); });
+  ASSERT_TRUE(copy->has_active_local_call());
+  stack_->ResetSessions();
+  EXPECT_FALSE(copy->has_active_local_call());
+  ui_.reset(); // it reads the stack
+  stack_->Shutdown();
+  stack_.reset();
+  EXPECT_FALSE(copy->has_active_local_call());
+  copy->receive(ControlFrom(CallControlType::CallInvite, "{}", "account:peer"));
+  AppRuntime::RunUIAndOwnerTasks();
+}
+
+// One asking while the sessions go is answered before the stores it reads do.
+TEST_F(CallUiBackendStackTest, TheSessionsWaitForWhoIsAskingWhetherACallGoesOn) {
+  stack_->ResetSessions();
+  std::atomic<bool> asking{false};
+  std::atomic<bool> may_answer{false};
+  std::atomic<bool> answered{false};
+  std::atomic<bool> armed{false};
+  stack_->SetDevFailCallRead([&]() {
+    if (armed) {
+      asking = true;
+      asking.notify_all();
+      may_answer.wait(false);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20)); // room for a teardown that does not wait
+      answered = true;
+    }
+    return false;
+  });
+  stack_->BuildSessions(deps_);
+  const auto copy = inbound_.Taken();
+  ASSERT_TRUE(copy);
+  armed = true;
+  std::thread asker([&]() { (void)copy->has_active_local_call(); });
+  asking.wait(false);
+  armed = false; // the teardown's own reads do not stop here
+  may_answer = true;
+  may_answer.notify_all();
+  stack_->ResetSessions();
+  EXPECT_TRUE(answered) << "the stores went while they were read";
+  asker.join();
+}
+
 // Privacy: "who can call me" — with contacts only, a stranger's invite never rings (and nothing is sent back); a
 // contact's does.
 TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
