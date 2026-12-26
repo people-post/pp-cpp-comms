@@ -56,7 +56,10 @@ struct RelayFilesOfOurs {
      */
     bool can_place_again = false;
   };
-  /** The files asked about, in the order asked; none asked about: every file the relay lists, the oldest first. */
+  /**
+   * The files asked about, in the order asked; none asked about: every file the relay lists (at most
+   * content::kRelayFileListCap, what one answer names), the oldest first.
+   */
   std::vector<File> files;
   /** How full the relay says it is. */
   RelayFileUsage usage;

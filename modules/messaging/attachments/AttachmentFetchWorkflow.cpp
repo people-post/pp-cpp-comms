@@ -26,10 +26,12 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <limits>
 #include <chrono>
 #include <filesystem>
 #include <string_view>
 #include <unordered_set>
+#include <unordered_map>
 #include <utility>
 
 namespace pp::messaging {
@@ -2384,16 +2386,27 @@ Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore&
   RelayFilesOfOurs ours;
   ours.usage = asked.listed.usage;
   ours.needed_bytes = asked.needed_bytes;
-  if (const uint64_t wanted = ours.usage.bytes_used + ours.needed_bytes;
-      ours.usage.quota_bytes > 0 && wanted > ours.usage.quota_bytes) {
-    ours.bytes_to_free = wanted - ours.usage.quota_bytes;
+  if (const uint64_t quota = ours.usage.quota_bytes; quota > 0) { // any numbers at all: they are the relay's
+    const uint64_t used = ours.usage.bytes_used;
+    const uint64_t over = used > quota ? used - quota : 0;
+    const uint64_t room = quota > used ? quota - used : 0;
+    const uint64_t short_of = ours.needed_bytes > room ? ours.needed_bytes - room : 0;
+    ours.bytes_to_free =
+        short_of > std::numeric_limits<uint64_t>::max() - over ? std::numeric_limits<uint64_t>::max() : over + short_of;
   }
   std::vector<RelayFileRecord> records = asked.listed.files;
+  if (records.size() > kRelayFileListCap) {
+    records.resize(kRelayFileListCap); // the most a relay names in one answer: no more is read
+  }
   const auto made = [](const RelayFileRecord& record) {
     return record.completed_at.empty() ? record.created_at : record.completed_at;
   };
   std::stable_sort(records.begin(), records.end(),
                    [&made](const RelayFileRecord& a, const RelayFileRecord& b) { return made(a) < made(b); });
+  std::unordered_map<std::string, const RelayFileRecord*> by_id;
+  for (const RelayFileRecord& record : records) {
+    by_id.emplace(record.blob_id, &record);
+  }
   std::vector<std::string> blob_ids = asked.blob_ids;
   if (blob_ids.empty()) {
     for (const RelayFileRecord& record : records) {
@@ -2403,10 +2416,8 @@ Roe<RelayFilesOfOurs> AttachmentFetchWorkflow::OurRelayFiles(const IThreadStore&
   for (const std::string& blob_id : blob_ids) {
     RelayFilesOfOurs::File& file = ours.files.emplace_back();
     file.blob_id = blob_id;
-    if (const auto record = std::find_if(records.begin(), records.end(),
-                                         [&blob_id](const RelayFileRecord& r) { return r.blob_id == blob_id; });
-        record != records.end()) {
-      file.relay = *record;
+    if (const auto record = by_id.find(blob_id); record != by_id.end()) {
+      file.relay = *record->second;
     }
     if (const auto named = by_blob.find(blob_id); named != by_blob.end()) {
       file.message = named->second;

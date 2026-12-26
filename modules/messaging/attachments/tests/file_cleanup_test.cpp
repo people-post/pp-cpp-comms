@@ -3,6 +3,7 @@
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 #include "messaging/attachments/FileCopies.h"
 
+#include "content/RelayFile.h"
 #include "content/testing/InMemoryStoreRelay.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/net/testing/FakeRelaySigner.h"
@@ -10,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -252,6 +254,29 @@ TEST_F(FileCleanupTest, EveryFileListedAndWhichCanBePlacedAgain) {
   EXPECT_EQ(said, (std::vector<std::string>{"here held again", "not-held", "sent-by-another held",
                                             "sent-by-one-gone held again"}));
   EXPECT_EQ(ours->bytes_to_free, 0u) << "the relay names no quota";
+}
+
+// The relay's numbers are its own word: whatever they are, what has to go is never less than it takes, and a list is read
+// to the most one answer names.
+TEST_F(FileCleanupTest, TheRelaysNumbersAreTakenAtTheirMost) {
+  constexpr uint64_t kMost = std::numeric_limits<uint64_t>::max();
+  struct Case {
+    uint64_t used, quota, needed, to_free;
+  };
+  for (const Case& c : {Case{kMost, 1000, 1500, kMost}, Case{kMost, kMost, 1500, 1500},
+                        Case{kMost - 10, kMost, 1500, 1490}, Case{5000, 1000, 0, 4000}, Case{400, 1000, 600, 0},
+                        Case{400, 1000, 601, 1}, Case{0, 1000, kMost, kMost - 1000}}) {
+    RelayFilesAsked asked{.relay_base = "https://relay.invalid/api/relay", .needed_bytes = c.needed};
+    asked.listed.usage = {.bytes_used = c.used, .quota_bytes = c.quota};
+    EXPECT_EQ(AttachmentFetchWorkflow::OurRelayFiles(threads_, asked, kNow)->bytes_to_free, c.to_free)
+        << c.used << " of " << c.quota << ", " << c.needed << " needed";
+  }
+  RelayFilesAsked long_list{.relay_base = "https://relay.invalid/api/relay"};
+  for (size_t n = 0; n < 3 * content::kRelayFileListCap; ++n) {
+    long_list.listed.files.push_back({.blob_id = std::to_string(n), .status = "complete"});
+  }
+  EXPECT_EQ(AttachmentFetchWorkflow::OurRelayFiles(threads_, long_list, kNow)->files.size(),
+            content::kRelayFileListCap);
 }
 
 // A chat that cannot be read: an error, and never a file said to be nobody's.
