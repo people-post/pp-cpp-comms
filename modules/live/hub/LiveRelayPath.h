@@ -292,14 +292,18 @@ public:
   void ClearNext(std::optional<NextTake::Kind> only = std::nullopt);
 
   // --- The attach wait ----------------------------------------------------------------------------------------------
-  /** Wait to be told the relay: the deadline is now plus the policy's wait (`ILivePolicy::AttachWait`); re-arms. */
+  /**
+   * Wait to be told the relay, for the policy's wait (`ILivePolicy::AttachWait`); re-arms. The timer is the wait's only
+   * clock: when it comes, the wait is over (no other clock is asked, which may read a moment less).
+   */
   void BeginAttachWait();
+  /** The wait came to its end with something still under way: it goes on for `more`. */
+  void ExtendAttachWait(std::chrono::milliseconds more);
   void ClearAttachWait();
   /** The deadline's timer goes; the wait itself stays (a stop: no expiry may run after it). */
   void CancelAttachWaitTimer();
   bool AttachWaiting() const { return attach_waiting_; }
-  int64_t AttachWaitDeadlineMs() const { return attach_deadline_ms_; }
-  /** The deadline came: true when it is the current arm's (the owner then decides: give up, or keep waiting). */
+  /** The deadline came: true when it is the current arm's (the owner then decides: give up, or ExtendAttachWait). */
   bool OnAttachWaitDue(const live_relay_path_event::AttachWaitDue& due);
 
   // --- The seat's recovery ------------------------------------------------------------------------------------------
@@ -542,7 +546,7 @@ private:
   uint64_t liveness_armed_ = 0;
   pp::OwnerExecutor::TimerId liveness_timer_ = 0;
   LiveRecovery SeatRecovery() const { return policy_.Recovery(session_, LiveLoss::RelaySeat); }
-  void ArmAttachWaitTimer();
+  void ArmAttachWaitTimer(std::chrono::milliseconds wait);
 
   // The migrate flight.
   std::atomic<uint64_t> generation_{0};
@@ -557,7 +561,6 @@ private:
 
   // The attach wait.
   bool attach_waiting_ = false;
-  int64_t attach_deadline_ms_ = 0;
   pp::OwnerExecutor::TimerId attach_timer_ = 0;
   /** Bumped at each arm and cancel: a deadline for an earlier arm is stale. */
   uint64_t attach_armed_ = 0;

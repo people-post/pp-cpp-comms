@@ -53,24 +53,6 @@ TEST(CallHopAttachLogicTest, WaitNoTimeoutWhileMigrateInFlight) {
   SfuAttachWaitPollInput in;
   in.wait_active = true;
   in.soft_migrate_in_flight = true;
-  in.now_ms = 100;
-  in.deadline_ms = 50;
-  EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::Waiting);
-}
-
-TEST(CallHopAttachLogicTest, WaitTimeoutLeaveWhenPastDeadline) {
-  SfuAttachWaitPollInput in;
-  in.wait_active = true;
-  in.now_ms = 100;
-  in.deadline_ms = 50;
-  EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::TimeoutLeave);
-}
-
-TEST(CallHopAttachLogicTest, WaitWaitingBeforeDeadline) {
-  SfuAttachWaitPollInput in;
-  in.wait_active = true;
-  in.now_ms = 40;
-  in.deadline_ms = 50;
   EXPECT_EQ(PollSfuAttachWait(in), SfuAttachWaitPollResult::Waiting);
 }
 
@@ -99,13 +81,11 @@ TEST(CallHopAttachLogicTest, HopHintOwnerSkipsFailedHopEvenIfPreferred) {
   EXPECT_EQ(d.preferred_hop_peer_id, "y");
 }
 
-// AttachWaitExpired (45 s) with nobody ever connected: PollPendingSfuAttach gets TimeoutLeave and the
+// AttachWaitExpired (45 s) with nobody ever connected: the wait's end is TimeoutLeave and the
 // topology controller hangs up (host_.leave_call), so the call does end for the user.
 TEST(CallHopAttachLogicTest, WaitExpiredWithNobodyConnectedLeavesTheCall) {
   SfuAttachWaitPollInput group;
   group.wait_active = true;
-  group.now_ms = kSfuAttachWaitDefaultMs + 1;
-  group.deadline_ms = kSfuAttachWaitDefaultMs;
   group.joined_count = 3;
   group.media_active_mesh_for_call = false;
   EXPECT_EQ(PollSfuAttachWait(group), SfuAttachWaitPollResult::TimeoutLeave);

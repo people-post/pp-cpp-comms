@@ -73,14 +73,18 @@ void LiveRelayPath::ClearNext(const std::optional<NextTake::Kind> only) {
 
 void LiveRelayPath::BeginAttachWait() {
   attach_waiting_ = true;
-  attach_deadline_ms_ = clock_.NowMs() + policy_.AttachWait(session_).count();
-  ArmAttachWaitTimer();
+  ArmAttachWaitTimer(policy_.AttachWait(session_));
+}
+
+void LiveRelayPath::ExtendAttachWait(const std::chrono::milliseconds more) {
+  if (attach_waiting_) {
+    ArmAttachWaitTimer(more);
+  }
 }
 
 void LiveRelayPath::ClearAttachWait() {
   CancelAttachWaitTimer();
   attach_waiting_ = false;
-  attach_deadline_ms_ = 0;
 }
 
 void LiveRelayPath::CancelAttachWaitTimer() {
@@ -88,14 +92,9 @@ void LiveRelayPath::CancelAttachWaitTimer() {
   outbox_.Cancel(attach_timer_);
 }
 
-void LiveRelayPath::ArmAttachWaitTimer() {
+void LiveRelayPath::ArmAttachWaitTimer(const std::chrono::milliseconds wait) {
   CancelAttachWaitTimer();
-  if (attach_deadline_ms_ <= 0) {
-    return;
-  }
-  const int64_t delay = std::max<int64_t>(0, attach_deadline_ms_ - clock_.NowMs());
-  attach_timer_ =
-      outbox_.After(std::chrono::milliseconds(delay), live_relay_path_event::AttachWaitDue{++attach_armed_});
+  attach_timer_ = outbox_.After(wait, live_relay_path_event::AttachWaitDue{++attach_armed_});
 }
 
 bool LiveRelayPath::OnAttachWaitDue(const live_relay_path_event::AttachWaitDue& due) {

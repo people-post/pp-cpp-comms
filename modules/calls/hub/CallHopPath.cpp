@@ -184,16 +184,36 @@ void CallHopPath::ClearSfuAttachWait() {
 }
 
 void CallHopPath::OnAttachWaitTimerFire() {
-  if (!path_.AttachWaiting()) {
-    return;
+  SfuAttachWaitPollInput in;
+  in.wait_active = path_.AttachWaiting();
+  in.soft_migrate_in_flight = path_.InFlight();
+  in.sfu_attached_for_call = path_.Seated();
+  if (auto joined = sessions_.CountJoined(call_id_)) {
+    in.joined_count = *joined;
   }
-  if (path_.Seated()) {
-    ClearSfuAttachWait();
-    return;
+  in.media_active_mesh_for_call = engine_->RunsOn(LivePathKind::Pair); // the 1:1 still carries this call
+
+  switch (PollSfuAttachWait(in)) {
+    case SfuAttachWaitPollResult::Idle:
+      return;
+    case SfuAttachWaitPollResult::Waiting:
+      path_.ExtendAttachWait(std::chrono::milliseconds(kSfuAttachWaitAgainMs));
+      return;
+    case SfuAttachWaitPollResult::ClearAttached:
+      ClearSfuAttachWait();
+      return;
+    case SfuAttachWaitPollResult::ClearAsP2p:
+      StepPath(LivePathEvent::RelayGaveUp, call_id_);
+      ClearSfuAttachWait();
+      return;
+    case SfuAttachWaitPollResult::TimeoutLeave:
+      StepPath(LivePathEvent::RelayGaveUp, call_id_);
+      ClearSfuAttachWait();
+      reports_.Emit(WordedError(call_id_, "call.error.no_media_relay_hop"));
+      log().warning << "SFU attach wait timed out call_id=" << pp::logging::LogId(call_id_);
+      reports_.Emit(hop_report::LeaveWanted{call_id_});
+      return;
   }
-  StepPath(LivePathEvent::RelayGaveUp, call_id_);
-  // Attach-wait expiry runs PollPendingSfuAttach for eject / recovery (timer primary path).
-  PollPendingSfuAttach();
 }
 
 CallHopPath::HopFacts CallHopPath::HopFactsFor(const std::string& call_id) const {
@@ -292,36 +312,6 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   planning_.Forget(call_id);
   if (path_.AttachWaiting() && call_id == call_id_) {
     ClearSfuAttachWait();
-  }
-}
-
-void CallHopPath::PollPendingSfuAttach() {
-  const std::string call_id = path_.AttachWaiting() ? call_id_ : std::string{};
-  SfuAttachWaitPollInput in;
-  in.wait_active = !call_id.empty();
-  in.now_ms = clock_.NowMs();
-  in.deadline_ms = path_.AttachWaitDeadlineMs();
-  in.soft_migrate_in_flight = path_.InFlight();
-  in.sfu_attached_for_call = IsOnSfuForCall(call_id);
-  if (auto joined = sessions_.CountJoined(call_id)) {
-    in.joined_count = *joined;
-  }
-  in.media_active_mesh_for_call = engine_->RunsOn(LivePathKind::Pair); // the 1:1 still carries this call
-
-  switch (PollSfuAttachWait(in)) {
-    case SfuAttachWaitPollResult::Idle:
-    case SfuAttachWaitPollResult::Waiting:
-      return;
-    case SfuAttachWaitPollResult::ClearAttached:
-    case SfuAttachWaitPollResult::ClearAsP2p:
-      ClearSfuAttachWait();
-      return;
-    case SfuAttachWaitPollResult::TimeoutLeave:
-      ClearSfuAttachWait();
-      reports_.Emit(WordedError(call_id_, "call.error.no_media_relay_hop"));
-      log().warning << "SFU attach wait timed out call_id=" << pp::logging::LogId(call_id);
-      reports_.Emit(hop_report::LeaveWanted{call_id});
-      return;
   }
 }
 

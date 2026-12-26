@@ -27,9 +27,6 @@ SfuAttachWaitPollResult PollSfuAttachWait(const SfuAttachWaitPollInput& in) {
   if (in.soft_migrate_in_flight) {
     return SfuAttachWaitPollResult::Waiting;
   }
-  if (in.now_ms < in.deadline_ms) {
-    return SfuAttachWaitPollResult::Waiting;
-  }
   return SfuAttachWaitPollResult::TimeoutLeave;
 }
 

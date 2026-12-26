@@ -1582,26 +1582,34 @@ TEST_F(CallHopPathTest, TheLivenessTickReappliesAdaptationWhenThePathChanges) {
   AppRuntime::ShutdownUI();
 }
 
-// live-sessions S2: the attach wait counts on the group path's clock (its owner's): on a manual clock, an unattached
-// call gives up exactly kSfuAttachWaitDefaultMs after the wait began, however little real time passed.
-TEST_F(CallHopPathTest, TheAttachWaitEndsOnThePathsClock) {
+// The attach wait is over when its timer comes, and by no other clock: the timer's and the path's may be two of the
+// system's, a millisecond apart.
+TEST_F(CallHopPathTest, TheAttachWaitEndsWhenItsTimerComesWhateverThePathsClockReads) {
   AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
   AppRuntime::InitializeUI();
-  path_clock_ = &manual_clock_;
+  path_clock_ = &manual_clock_; // it stands still: no time has passed by it
   const std::string call_id = "call:attach-wait-clock";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
   host_->local_identity = "account:C";
 
-  OnCallsOwner([&] { topo_->BeginSfuAttachWait(call_id); });
-  manual_clock_.Advance(kSfuAttachWaitDefaultMs - 1);
-  OnCallsOwner([&] { topo_->PollPendingSfuAttach(); });
-  AppRuntime::RunUIAndOwnerTasks();
-  EXPECT_TRUE(topo_->IsSfuAttachWaitActive()) << "1 ms short of the wait";
-  EXPECT_TRUE(host_->leave_calls.empty());
+  uint64_t armed = 0;
+  const auto timer_comes = [&] { // the current arm's, whichever number it has; an earlier one's is nothing
+    OnCallsOwner([&] {
+      for (armed = 1; armed < 32 && topo_->IsSfuAttachWaitActive(); ++armed) {
+        HopPathEvent due{LiveRelayPathEvent{live_relay_path_event::AttachWaitDue{armed}}};
+        topo_->Handle(due);
+      }
+    });
+    AppRuntime::RunUIAndOwnerTasks();
+  };
+  timer_comes();
+  EXPECT_TRUE(host_->leave_calls.empty()) << "no wait";
 
-  manual_clock_.Advance(1);
-  OnCallsOwner([&] { topo_->PollPendingSfuAttach(); });
+  OnCallsOwner([&] { topo_->BeginSfuAttachWait(call_id); });
   AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_TRUE(topo_->IsSfuAttachWaitActive());
+  EXPECT_TRUE(host_->leave_calls.empty());
+  timer_comes();
   EXPECT_FALSE(topo_->IsSfuAttachWaitActive());
   EXPECT_EQ(host_->leave_calls, std::vector<std::string>{call_id}) << "no hop in time: the call is left";
 
