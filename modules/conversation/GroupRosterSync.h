@@ -271,11 +271,40 @@ bool Fits(const GroupRosterStatement& draft, std::size_t beside = 0);
  * the folds after this one name what they fold and do not each settle whatever is still on its way.
  */
 inline constexpr std::size_t kFreeForNames = 6 * 1024;
+/**
+ * Of the accounts removed, a full statement keeps this many before any link gives way: a link can be made again, and it is
+ * its row that keeps an account removed out (G027). Those removed since the statement before are the last to go (G026).
+ */
+inline constexpr std::size_t kRemovedBeforeLinks = 30;
+/**
+ * A statement carries at most this many hand-overs (group_roster_statement::KeptChain): beside them, a group with every
+ * member, a full extension area, kRemovedBeforeLinks accounts removed and kFreeForNames free fits, links apart (G027).
+ */
+inline constexpr std::size_t kMaxHandOversKept = 6;
+
+/** To whom the owner may hand the group (G027). */
+struct GroupHandOver {
+  /** Anyone in the group. */
+  bool to_anyone = true;
+  /** Not to_anyone: this one alone, the past owner whose hand-over is the oldest carried; they may not be in the group. */
+  std::string only_to;
+  bool operator==(const GroupHandOver&) const = default;
+  bool Allows(const std::string& identity) const { return to_anyone || identity == only_to; }
+};
+/** From the statement held in `metadata`; to anyone without one. */
+GroupHandOver HandOverOf(const GroupMetadata& metadata);
+
+/**
+ * Whether a statement with `link` too would have room for it beside what gives way before a link (kRemovedBeforeLinks,
+ * kFreeForNames). The maker's own look before it makes one: no other device judges a link by it, and the owner's
+ * statement leaves out what has no room.
+ */
+bool HasRoomForALink(const GroupRosterStatement& held, const GroupRosterView& view, const GroupInviteLink& link);
 
 /** What OwnerDraft left out of the view it folds, for the log: counts only. */
 struct OwnerDraftLeftOut {
   std::size_t past_bounds = 0;    // members, removed accounts and links that no change can name (GroupChange's bounds)
-  std::size_t links_for_room = 0; // live links left out for the statement to fit (MakeRoomInLinks)
+  std::size_t links_for_room = 0; // live links left out for the statement to fit (MakeRoomInLinks, LeaveLinksOut)
   bool settled_all = false;       // the floor went up to the statement itself, for room
   std::size_t removed_for_room = 0; // removed accounts left out for room (MakeRoomInRemoved)
   std::size_t names_for_room = 0;   // changes it takes in, does not name for room and leaves held: a fold has to follow

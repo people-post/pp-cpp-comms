@@ -30,11 +30,12 @@ protected:
   }
 
   /**
-   * A full group with every link it may have, handed on five times, last to Alice, whose device holds as many titles by
-   * a member as there are places for, each made, it says, on a statement far ahead: no floor settles one.
+   * A full group with every link it may have, handed on nine times, more than G027 lets it be, last to Alice, whose
+   * device holds as many titles by a member as there are places for, each made, it says, on a statement far ahead: no
+   * floor settles one. Without all its links the statement is still about at its most.
    */
   void AliceHolds(const pp::ExtArea& area) {
-    GroupRosterStatement s{.group_id = kGroup, .roster_epoch = 9, .title = "Hikers", .title_version = 1, .ext = area};
+    GroupRosterStatement s{.group_id = kGroup, .roster_epoch = 20, .title = "Hikers", .title_version = 1, .ext = area};
     s.members = {
         {.identity = alice.id, .role = MemberRole::Owner}, {.identity = before.Id()}, {.identity = between.Id()}};
     while (s.members.size() < kMaxGroupMembers) {
@@ -51,10 +52,14 @@ protected:
                            .max_uses = 50});
       }
     }
-    for (uint64_t epoch = 1; epoch <= 5; ++epoch) {
-      Person& from = epoch % 2 == 1 ? before : between;
-      const std::string to = epoch == 5 ? alice.id : epoch % 2 == 1 ? between.Id() : before.Id();
-      s.owner_chain.push_back(group_roster_statement::SignTransfer(from, from.Key(), kGroup, to, epoch).value());
+    std::vector<std::unique_ptr<Person>> owners;
+    for (size_t n = 0; n < 9; ++n) {
+      owners.push_back(std::make_unique<Person>("owner" + std::to_string(n)));
+    }
+    for (size_t n = 0; n < owners.size(); ++n) {
+      const std::string to = n + 1 < owners.size() ? owners[n + 1]->Id() : alice.id;
+      s.owner_chain.push_back(
+          group_roster_statement::SignTransfer(*owners[n], owners[n]->Key(), kGroup, to, n + 1).value());
     }
     alice.Hears(alice.Signs(std::move(s)));
     std::vector<GroupChange> titles;
@@ -94,11 +99,13 @@ TEST_F(FoldInPartsTest, TheStatementForTheRestFollowsWithoutBeingAskedFor) {
   ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());
   EXPECT_GT(Held(), 0u) << "no room to name them all";
   EXPECT_LT(Held(), kPlacesFromLater);
-  EXPECT_EQ(RunsLater(), 1u);
+  const size_t followed = RunsLater();
+  EXPECT_GE(followed, 1u);
+  EXPECT_LT(followed, 10u) << "and no more than it takes";
   EXPECT_EQ(Held(), 0u);
 }
 
-// Over the most with nothing left to give, as an older app may have left it: no statement after another for ever.
+// Over the most with nothing left to give: no statement after another for ever.
 TEST_F(FoldInPartsTest, OneWithNoRoomForAnyNameIsNotFollowedByAnother) {
   AliceHolds(pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4000, 1)}}).value());
   ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());

@@ -38,7 +38,8 @@ class ControlLane;
  *   asked for (`relay_grant_ask`) goes at once; a current one goes again when the grantee's card lists a new device
  *   (NoteNewDevices).
  * - **Hold:** grants given to us, checked with the grantor's account key, attached to each relay send to its inbox
- *   (SendHooks); one the relay refuses is dropped and asked for again, the send going once as a stranger's meanwhile.
+ *   (SendHooks). One a relay refuses stays while it verifies and has not ended by our clock: the refusal is that relay's
+ *   word. Its grantor is asked for a new one beside it, and the send goes on to the next relay (RelaySendCoordinator).
  *   A granted peer we have held no usable grant from for a few minutes is asked for one when heard from, at most
  *   every six hours (not on a send: an ask is a stranger's send too, and the relay allows strangers few). When a grant
  *   arrives, sends to its grantor held back by the stranger quota go at once.
@@ -95,7 +96,7 @@ public:
   void NoteNewDevices(const std::string& account);
   /** The usable grant `recipient` gave us, if any. SendHooks' `grant_for`. */
   std::optional<RelayGrant> GrantFor(const std::string& recipient);
-  /** The relay refused the grant `recipient` gave us. SendHooks' `grant_refused`. */
+  /** A relay refused the grant `recipient` gave us: a new one is asked for, and this one stays. SendHooks' `grant_refused`. */
   void GrantRefused(const std::string& recipient);
   /** The grants given to us that we hold, for the account locker (our other and restored devices take them). */
   Roe<std::vector<RelayGrant>> ReceivedForLocker();

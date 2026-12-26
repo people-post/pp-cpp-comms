@@ -102,7 +102,11 @@ public:
   }
   Roe<void> Send(const RelayEnvelope& envelope) override {
     std::lock_guard lock(mutex_);
-    log_->push_back(envelope.message_id == "notice" ? origin_ + " notice" : origin_);
+    log_->push_back(origin_ + (envelope.message_id == "notice" ? " notice" : "") +
+                    (envelope.relay_as_stranger ? " stranger" : ""));
+    if (refuses_grants_ && !envelope.relay_as_stranger) {
+      return AppError::Auth(Err::Auth::Forbidden, "the grant refused");
+    }
     if (always_) {
       return *always_;
     }
@@ -125,6 +129,8 @@ public:
   Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return ChatHistoryResponse{}; }
 
   bool polled_ = false;
+  /** It takes no grant (`invalid_grant`); what it answers a stranger's send is scripted. */
+  bool refuses_grants_ = false;
 
 private:
   std::string origin_;
@@ -616,6 +622,48 @@ TEST_F(RelaySendCoordinatorTest, ARelayThatAsksForPaymentAgainstAGrantLeavesItTo
   EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
   EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB}));
   EXPECT_TRUE(fetched_later_.empty()) << "his card says he charges: nothing to learn";
+}
+
+// A relay that refuses his grant speaks against what he signed: the next one gets the send with it.
+TEST_F(RelaySendCoordinatorTest, ARelayThatRefusesAGrantLeavesItToTheNext) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  bobs_grant_held_ = true;
+  Relay(kBobsA)->refuses_grants_ = true;
+  for (int sends = 0; sends < 2; ++sends) {
+    EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+    EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB})) << "it keeps its place: not a relay that failed";
+  }
+  EXPECT_EQ(fetched_later_, std::vector<std::string>{kBob}) << "his card may be newer: once, not at every send";
+}
+
+// No relay takes it with the grant: once as a stranger's, at the first that refused it. A price is no answer then.
+TEST_F(RelaySendCoordinatorTest, WithNoRelayForTheGrantTheSendGoesOnceAsAStrangers) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  bobs_grant_held_ = true;
+  std::vector<std::string> taken_at;
+  coordinator_.SetOnCopyAccepted(
+      [&taken_at](const RelayEnvelope&, const std::string& relay_key) { taken_at.push_back(relay_key); });
+  const std::string stranger = std::string(kBobsA) + " stranger";
+  Relay(kBobsA)->refuses_grants_ = true;
+  Relay(kBobsB)->refuses_grants_ = true;
+  EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB, stranger}));
+  EXPECT_EQ(taken_at, std::vector<std::string>{RelayOriginKey(kBobsA)});
+
+  Relay(kBobsB)->refuses_grants_ = false;
+  for (const Error& other : {Down(), NotHere(), AppError::Auth(Err::Auth::RateLimited, "later")}) {
+    Relay(kBobsB)->AnswerAlways(other);
+    EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob))) << other.message;
+    const std::vector<std::string> tried = Tried();
+    ASSERT_FALSE(tried.empty());
+    EXPECT_EQ(tried.back(), stranger) << other.message;
+    now_ms_ += 60 * 60 * 1000; // a relay that was down is healthy again
+  }
+
+  Relay(kBobsA)->AnswerAlways(Price());
+  const Roe<void> sent = coordinator_.Send(EnvelopeTo(kBob));
+  ASSERT_FALSE(sent);
+  EXPECT_TRUE(RelayStrangerQuota(sent.error())) << "we are no stranger to him: held until a new grant comes";
 }
 
 TEST_F(RelaySendCoordinatorTest, APriceIsTheAnswerWhenTheCardHasOneOrNoRelayTakesIt) {

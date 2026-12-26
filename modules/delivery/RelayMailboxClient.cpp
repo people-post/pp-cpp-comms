@@ -4,6 +4,7 @@
 #include "common/Diag.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "delivery/OutboundMessage.h"
 #include "delivery/types/MessagingJson.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/SignedBytes.h"
@@ -151,7 +152,7 @@ Roe<void> RelayMailboxClient::PostSend(RelayWireSendRecord& record, const RelayE
   if (status == 401 && code == "sender_key_required" && record.sender_public_key_b64.empty()) {
     retry = SendRetry::WithKey; // the relay does not hold our key (we are not registered there): it hashes to us
   } else if (status == 401 && (code == "grant_expired" || code == "invalid_grant") && record.grant) {
-    retry = SendRetry::WithoutGrant;
+    return AppError::Auth(Err::Auth::Forbidden, "Relay send: the relay refused the recipient's grant");
   }
   return RelaySendRefusal(audience_.get(), status, code, body);
 }
@@ -163,33 +164,25 @@ Roe<void> RelayMailboxClient::Send(const RelayEnvelope& envelope) {
   }
   const RelaySendHooks hooks = SendHooks();
   // A contact's send carries the recipient's grant; a send to our own mailbox needs none.
-  if (record->recipient_account_id != record->sender_account_id && hooks.grant_for) {
+  if (record->recipient_account_id != record->sender_account_id && hooks.grant_for && !envelope.relay_as_stranger) {
     record->grant = hooks.grant_for(record->recipient_account_id);
   }
-  // At most one change of each kind: our key once, the grant dropped once.
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    SendRetry retry = SendRetry::None;
-    auto sent = PostSend(*record, envelope, retry);
-    if (sent || retry == SendRetry::None) {
+  SendRetry retry = SendRetry::None;
+  auto sent = PostSend(*record, envelope, retry);
+  if (!sent && retry == SendRetry::WithKey) { // our key goes with it, once
+    const std::string held = hooks.sender_public_key ? hooks.sender_public_key() : std::string();
+    auto typed = held.empty() ? Roe<std::string>(Error("no account key"))
+                              : TypedKeyB64(pp::crypto::BlobKind::kSignaturePublicKey, held);
+    if (!typed) {
       return sent;
     }
-    if (retry == SendRetry::WithKey) {
-      const std::string held = hooks.sender_public_key ? hooks.sender_public_key() : std::string();
-      auto typed = held.empty() ? Roe<std::string>(Error("no account key"))
-                                : TypedKeyB64(pp::crypto::BlobKind::kSignaturePublicKey, held);
-      if (!typed) {
-        return sent;
-      }
-      record->sender_public_key_b64 = std::move(*typed);
-    } else {
-      // A grant the relay does not take: ask for a new one, and send this once as a stranger meanwhile.
-      if (hooks.grant_refused) {
-        hooks.grant_refused(record->recipient_account_id);
-      }
-      record->grant.reset();
-    }
+    record->sender_public_key_b64 = std::move(*typed);
+    sent = PostSend(*record, envelope, retry);
   }
-  return Error("Relay send: refused after its retries");
+  if (!sent && RelayGrantRefused(sent.error()) && hooks.grant_refused) {
+    hooks.grant_refused(record->recipient_account_id);
+  }
+  return sent;
 }
 
 Roe<Object> RelayMailboxClient::SignedPollInboxBody(const std::string& requester_account_id,

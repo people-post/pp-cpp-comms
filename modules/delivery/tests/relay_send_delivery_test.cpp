@@ -49,7 +49,11 @@ public:
   Roe<void> Send(const RelayEnvelope& envelope) override {
     std::lock_guard lock(mu_);
     const bool notice = envelope.message_id == "notice";
-    log_->push_back({name_ + (notice ? " notice" : ""), envelope.relay_wake_urgent, envelope.relay_wake_hint});
+    log_->push_back({name_ + (notice ? " notice" : "") + (envelope.relay_as_stranger ? " stranger" : ""),
+                     envelope.relay_wake_urgent, envelope.relay_wake_hint});
+    if (refuses_grants && !envelope.relay_as_stranger) {
+      return AppError::Auth(Err::Auth::Forbidden, "the grant refused");
+    }
     if (fail) {
       return AppError::Network(Err::Network::ConnectFailed, "down");
     }
@@ -60,6 +64,7 @@ public:
   Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return RelayDeleteResult{}; }
   Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return ChatHistoryResponse{}; }
   bool fail = false;
+  bool refuses_grants = false;
 
 private:
   std::string name_;
@@ -198,6 +203,26 @@ TEST_F(RelaySendDeliveryTest, EachRelayThatAcceptsACopyIsToldTheNodeRelaysOnceIt
   posted[0]();
   EXPECT_EQ(accepted, (Accepted{{"thread-1", RelayOriginKey(kBobsB)}, {"thread-1", NodeRelayKey(IdOf(0x52))}}))
       << "the first node relay refused its copy, the second took it";
+}
+
+// A relay over Amp that refuses the recipient's grant: the next one, and only without one the first again, as a stranger's.
+TEST_F(RelaySendDeliveryTest, AnAmpRelayThatRefusesTheGrantLeavesTheCopyToTheNext) {
+  Relay(Amp(0x51))->refuses_grants = true;
+  ASSERT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Got(), (std::vector<std::string>{kBobsA, Amp(0x51), Amp(0x52)}));
+  log_->clear();
+  Relay(Amp(0x52))->refuses_grants = true;
+  ASSERT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Got(), (std::vector<std::string>{kBobsA, Amp(0x51), Amp(0x52), Amp(0x51) + " stranger"}));
+
+  // Every relay: a copy as a stranger's only where no other took one.
+  log_->clear();
+  mode_ = DeliveryMode::All;
+  Relay(kBobsA)->refuses_grants = true;
+  Relay(Amp(0x52))->refuses_grants = false;
+  ASSERT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Got(), (std::vector<std::string>{kBobsA, kBobsB, Amp(0x51), Amp(0x52)}));
+  EXPECT_TRUE(log_->at(1).urgent) << "the first copy accepted carries the push hints";
 }
 
 TEST_F(RelaySendDeliveryTest, TheAmpCopiesRunWhereTheyArePosted) {

@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -65,17 +66,17 @@ protected:
     return all;
   }
 
-  /** `times` handings-over, the last to Alice. */
-  std::vector<GroupOwnerTransfer> HandedOn(const size_t times) {
-    std::vector<Person*> owners = {&alice};
-    while (owners.size() <= times) { // backwards: Alice, from Carol, from Dave, from Carol, ...
-      owners.push_back(owners.back() == &carol ? &hikers.dave : &carol);
-    }
+  /** `times` handings-over by as many people, or by `people` in turn, the last to Alice. */
+  std::vector<GroupOwnerTransfer> HandedOn(const size_t times, size_t people = 0) {
     std::vector<GroupOwnerTransfer> chain;
-    for (size_t n = times; n > 0; --n) {
-      chain.push_back(group_roster_statement::SignTransfer(*owners[n], owners[n]->Key(), test::kGroupId,
-                                                           owners[n - 1]->Id(), chain.size() + 1)
-                          .value());
+    people = people == 0 ? times : people;
+    while (before_.size() < people) {
+      before_.push_back(std::make_unique<Person>("before" + std::to_string(before_.size())));
+    }
+    for (size_t n = 0; n < times; ++n) {
+      Person& from = *before_[n % people];
+      const std::string to = n + 1 < times ? before_[(n + 1) % people]->Id() : alice.Id();
+      chain.push_back(group_roster_statement::SignTransfer(from, from.Key(), test::kGroupId, to, n + 1).value());
     }
     return chain;
   }
@@ -114,6 +115,9 @@ protected:
   Person& alice = hikers.alice;
   Person& bob = hikers.bob;
   Person& carol = hikers.carol;
+
+  /** Who handed the group on (HandedOn), in turn. */
+  std::vector<std::unique_ptr<Person>> before_;
 
 private:
   std::vector<std::unique_ptr<Person>> passing_;
@@ -202,15 +206,23 @@ TEST_F(GroupStatementRoomTest, AfterRowsWentTheNextStatementsNameWhatTheyFold) {
   }
 }
 
-// The most that no floor settles, in a full group that was handed on: with no removed account left to go, names do. Those
-// of who is not in are not missed. Those of members that find no room are named by the statements after.
+// The most that no floor settles, in a full group that was handed on: names have what links leave them. Those of who is not
+// in are not missed. Those of members that find no room are named by the statements after.
 TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNotHeldOrIsNamedByTheStatementsAfter) {
   for (const bool all_find_room : {true, false}) {
     SCOPED_TRACE(all_find_room);
-    GroupRosterStatement start = Full(0);
-    const std::vector<uint8_t> beside(all_find_room ? 4000 : 2000, 1);
-    start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = beside}}).value();
-    start.owner_chain = HandedOn(all_find_room ? 4 : 5);
+    GroupRosterStatement start = Full(0, 9);
+    for (size_t n = 0; !all_find_room && n < grs::kRemovedBeforeLinks; ++n) { // some of the members have cards here
+      GroupRosterStatementMember& m = *std::find_if(start.members.begin(), start.members.end(), [](const auto& one) {
+        return one.identity.find("mmmm") != std::string::npos;
+      });
+      for (GroupInviteLink& link : start.links) {
+        link.maker = link.maker == m.identity ? Passing(n).Id() : link.maker;
+      }
+      m.identity = Passing(n).Id();
+    }
+    start.owner_chain = HandedOn(grs::kMaxHandOversKept);
+    start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4090, 1)}}).value();
     start = test::SignedStatement(alice, start);
     Device owner(hikers), member(hikers), away(hikers);
     for (Device* d : {&owner, &member, &away}) {
@@ -222,7 +234,16 @@ TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNotHeldOrIsNamedByTheStat
       title.base_epoch = 1000;
       all.push_back(carol.Signed(std::move(title)));
     }
-    for (size_t n = 0; n < kPlacesForAny - kPlacesFromLater - 1; ++n) { // by who came and left again
+    for (size_t n = 0; !all_find_room && n < grs::kRemovedBeforeLinks; ++n) { // of members: each leaves, and is removed
+      const Person& who = Passing(n);
+      GroupChange leave = who.Leave({});
+      leave.base_epoch = 1000;
+      all.push_back(who.Signed(std::move(leave)));
+      GroupChange out = bob.Remove(who.Id(), {});
+      out.base_epoch = 1000;
+      all.push_back(bob.Signed(std::move(out)));
+    }
+    for (size_t n = 0; all_find_room && n < kPlacesForAny - kPlacesFromLater - 1; ++n) { // by who came and left again
       const Person& who = Passing(n);
       GroupChange add = bob.Add(who.Id());
       add.base_epoch = start.roster_epoch;
@@ -234,11 +255,11 @@ TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNotHeldOrIsNamedByTheStat
     for (Device* d : {&owner, &member, &away}) {
       ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
       d->Recompute();
-      ASSERT_GT(d->HeldCount(), 300u);
+      ASSERT_GT(d->HeldCount(), all_find_room ? 300u : 100u);
     }
     grs::OwnerDraftLeftOut left_out;
     GroupRosterStatement next = owner.Folds(&left_out);
-    EXPECT_LT(next.folded.size(), kPlacesForAny - 1) << "not all have a name";
+    EXPECT_LT(next.folded.size(), all.size()) << "not all have a name";
     EXPECT_EQ(left_out.names_for_room > 0, !all_find_room);
     EXPECT_EQ(owner.HeldCount(), left_out.names_for_room);
     size_t statements = 1;
@@ -356,6 +377,142 @@ TEST_F(GroupStatementRoomTest, EveryDeviceOfTheOwnersLeavesOutTheSameOfTheOlderO
     rest.insert(burst[n].member);
   }
   EXPECT_EQ(Out(next), rest);
+}
+
+// A group at its most of everything, handed on as often as it can be (G027): it fits, with the last removed kept. Links
+// give way for that: nobody's only one before another's second, and of a maker's two the one that expires first.
+TEST_F(GroupStatementRoomTest, AFullGroupHandedOnSixTimesFitsAndLinksGiveWayInTheirOrder) {
+  GroupRosterStatement start = Full(100, 9);
+  start.title = std::string(group_change::kMaxTitleBytes, 't');
+  start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4090, 1)}}).value();
+  start.owner_chain = HandedOn(grs::kMaxHandOversKept);
+  for (size_t n = 0; n < start.links.size(); ++n) {
+    start.links[n].expires_at += static_cast<int64_t>(start.links.size() - n); // a maker's two one after the other
+  }
+  start = test::SignedStatement(alice, start);
+  Device owner(hikers), member(hikers);
+  owner.Hears(start);
+  member.Hears(start);
+  owner.Hears(bob.Remove(carol.Id(), {}));
+  grs::OwnerDraftLeftOut left_out;
+  const GroupRosterStatement next = owner.Folds(&left_out);
+  EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
+  EXPECT_TRUE(grs::Fits(next, grs::kFreeForNames - 200));
+  EXPECT_EQ(next.owner_chain.size(), grs::kMaxHandOversKept);
+  EXPECT_EQ(next.members.size(), kMaxGroupMembers - 1);
+  EXPECT_EQ(next.removed.size(), grs::kRemovedBeforeLinks);
+  EXPECT_TRUE(Out(next).contains(carol.Id())) << "the last one removed";
+  EXPECT_GT(left_out.links_for_room, 0u);
+  EXPECT_GE(next.links.size(), 15u) << "some are left";
+  std::map<std::string, int64_t> kept;
+  std::map<std::string, size_t> of;
+  for (const GroupInviteLink& link : next.links) {
+    kept[link.maker] = link.expires_at;
+    ++of[link.maker];
+  }
+  EXPECT_TRUE(std::all_of(of.begin(), of.end(), [](const auto& one) { return one.second == 1; }))
+      << "no one has two while someone lost their only one";
+  for (const GroupInviteLink& link : start.links) {
+    if (kept.contains(link.maker)) {
+      EXPECT_LE(link.expires_at, kept.at(link.maker));
+    }
+  }
+  member.Hears(next);
+  EXPECT_EQ(Says(member), Says(owner));
+  EXPECT_EQ(member.View().links.size(), next.links.size());
+  EXPECT_FALSE(owner.HoldsFoldable()) << "and no statement after another for it";
+}
+
+// An owner who had the group before, and a statement with every hand-over in it: the next carries what it needs (G027),
+// and whoever knew any of the owners takes it.
+TEST_F(GroupStatementRoomTest, TheNextStatementCarriesOnlyTheHandOversItNeeds) {
+  GroupRosterStatement start = Full(0, 9);
+  start.owner_chain = HandedOn(3);
+  start.owner_chain.insert(start.owner_chain.begin(),
+                           group_roster_statement::SignTransfer(alice, alice.Key(), test::kGroupId,
+                                                                start.owner_chain.front().from_identity, 1)
+                               .value());
+  for (size_t n = 1; n < start.owner_chain.size(); ++n) { // each an epoch later than HandedOn has it
+    GroupOwnerTransfer& t = start.owner_chain[n];
+    t = group_roster_statement::SignTransfer(*before_[n - 1], before_[n - 1]->Key(), test::kGroupId, t.to_identity,
+                                             n + 1)
+            .value();
+  }
+  Device owner(hikers);
+  owner.Hears(test::SignedStatement(alice, start));
+  owner.Hears(bob.Rename("Walkers", 2));
+  const GroupRosterStatement next = owner.Folds();
+  ASSERT_EQ(next.owner_chain.size(), 3u);
+  EXPECT_EQ(next.owner_chain.front().from_identity, before_[0]->Id());
+  EXPECT_TRUE(group_roster_statement::Verify(next, alice.Id()));
+  for (const auto& past : before_) {
+    EXPECT_TRUE(group_roster_statement::Verify(next, past->Id()));
+  }
+}
+
+TEST_F(GroupStatementRoomTest, UpToThreeHandOversEveryLinkOfAFullGroupFits) {
+  GroupRosterStatement start = Full(0);
+  start.title = std::string(group_change::kMaxTitleBytes, 't');
+  start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4090, 1)}}).value();
+  start.owner_chain = HandedOn(3);
+  Device owner(hikers);
+  owner.Hears(test::SignedStatement(alice, start));
+  owner.Hears(bob.Rename("Walkers", 2));
+  grs::OwnerDraftLeftOut left_out;
+  EXPECT_EQ(owner.Folds(&left_out).links.size(), start.links.size());
+  EXPECT_EQ(left_out.links_for_room, 0u);
+}
+
+// The maker's device says there is no room before it makes a link. An app that does not look makes it all the same: it
+// counts until the owner's next statement, which leaves out as many as it takes, and nothing follows by itself.
+TEST_F(GroupStatementRoomTest, ALinkWithNoRoomIsRefusedToItsMakerAndLeftOutOfTheStatement) {
+  GroupRosterStatement start = Full(0, 9);
+  start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4090, 1)}}).value();
+  start.owner_chain = HandedOn(grs::kMaxHandOversKept);
+  Device owner(hikers), maker(hikers);
+  owner.Hears(test::SignedStatement(alice, start));
+  owner.Hears(bob.Rename("Walkers", 2));
+  const GroupRosterStatement full = owner.Folds();
+  maker.Hears(full);
+  const auto has_link = [](const GroupRosterStatement& s, const std::string& who) {
+    return std::any_of(s.links.begin(), s.links.end(), [&who](const auto& link) { return link.maker == who; });
+  };
+  const std::vector<Person*> all = {&bob, &carol, &hikers.dave, &hikers.erin};
+  const auto found = std::find_if(all.begin(), all.end(), [&](const Person* p) { return !has_link(full, p->Id()); });
+  Person& without = found == all.end() ? carol : **found;
+  const auto drafted =
+      grs::DraftLinkAdd(maker.roster, test::kGroupId, without.Id(), without.Device().peer_id, std::string(50, 'e'),
+                        std::string(64, 'f'), kNowMs + 9'000'000, 5, hikers.book.Lookup(), kNowMs);
+  ASSERT_FALSE(drafted);
+  EXPECT_EQ(drafted.error().message, kGroupLinkNoRoomError);
+
+  GroupChange link = without.LinkAdd(std::string(50, 'e'));
+  link.base_epoch = full.roster_epoch;
+  link.expires_at = kNowMs + 9'000'000; // the last to expire
+  link = without.Signed(std::move(link));
+  owner.Hears(link);
+  EXPECT_TRUE(owner.View().LiveLink(std::string(50, 'e')));
+  const GroupRosterStatement next = owner.Folds();
+  EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
+  EXPECT_TRUE(owner.View().LiveLink(std::string(50, 'e'))) << "another, that expires first, gave way";
+  EXPECT_LE(next.links.size(), full.links.size() + 1);
+  EXPECT_FALSE(owner.HoldsFoldable());
+}
+
+// What gives way before a link does not keep one from being made: accounts removed past those 30, and hand-overs that no
+// statement needs.
+TEST_F(GroupStatementRoomTest, ALinkHasTheRoomThatWhatGoesBeforeItWouldLeave) {
+  GroupRosterStatement start = Full(200, 9);
+  std::erase_if(start.links, [this](const GroupInviteLink& link) { return link.maker == carol.Id(); });
+  start.owner_chain = HandedOn(8, 2);
+  start = test::SignedStatement(alice, start);
+  ASSERT_FALSE(grs::Fits(start, grs::kFreeForNames));
+  Device maker(hikers);
+  maker.Hears(start);
+  const auto drafted =
+      grs::DraftLinkAdd(maker.roster, test::kGroupId, carol.Id(), carol.Device().peer_id, std::string(64, 'e'),
+                        std::string(64, 'f'), kNowMs + 9'000'000, 5, hikers.book.Lookup(), kNowMs);
+  EXPECT_TRUE(drafted) << drafted.error().message;
 }
 
 // One from before the most: the owner's next, whatever it is for, is within it, and a member that never had that one takes it.
