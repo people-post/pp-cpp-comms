@@ -17,8 +17,8 @@ struct AndroidVoicePlatform {
 
 /**
  * Gives them, once, at the app's start (voice_binding's BindAndroidVoice). Until then no sound file plays and no tags are
- * read, as when Android has no environment to give. `platform` lasts as long as the process: any thread may be reading it,
- * also while this is called.
+ * read, as when Android has no environment to give; the first ask then says so in the log. `platform` lasts as long as the
+ * process: any thread may be reading it, also while this is called.
  */
 void SetAndroidVoicePlatform(const AndroidVoicePlatform& platform);
 void SetAndroidVoicePlatform(const AndroidVoicePlatform&& platform) = delete; // a temporary does not last
