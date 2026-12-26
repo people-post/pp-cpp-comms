@@ -271,19 +271,31 @@ TEST_F(HttpRelayClientTest, ARelayWithoutOurKeyGetsItOnTheNextTry) {
       << "the held key, typed";
 }
 
-TEST_F(HttpRelayClientTest, AGrantTheRelayRefusesIsReportedAndTheSendGoesOnceAsAStrangers) {
+TEST_F(HttpRelayClientTest, AGrantTheRelayRefusesIsTheSendsErrorAndIsReported) {
+  held_grant_ = BobsGrant();
   for (const char* code : {"grant_expired", "invalid_grant"}) {
-    held_grant_ = BobsGrant();
     bodies_.clear();
     refused_.clear();
     Script({Reply{.status = 401, .headers = {}, .body = std::string(R"({"error":"x","code":")") + code + R"("})"}});
-    ASSERT_TRUE(client_.Send(EnvelopeTo(kBob))) << code;
-    const auto bodies = Bodies();
-    ASSERT_EQ(bodies.size(), 2u) << code;
-    EXPECT_TRUE(bodies[0].contains("grant"));
-    EXPECT_FALSE(bodies[1].contains("grant")) << code;
-    EXPECT_EQ(refused_, std::vector<std::string>{kBob}) << "asked for a new one: " << code;
+    const auto sent = client_.Send(EnvelopeTo(kBob));
+    ASSERT_FALSE(sent) << code;
+    EXPECT_TRUE(RelayGrantRefused(sent.error())) << code;
+    ASSERT_EQ(Bodies().size(), 1u) << "what comes next is the coordinator's: " << code;
+    EXPECT_TRUE(Bodies()[0].contains("grant"));
+    EXPECT_EQ(refused_, std::vector<std::string>{kBob}) << code;
   }
+}
+
+TEST_F(HttpRelayClientTest, AStrangersSendCarriesNoGrantThoughWeHoldOne) {
+  held_grant_ = BobsGrant();
+  RelayEnvelope envelope = EnvelopeTo(kBob);
+  envelope.relay_as_stranger = true;
+  Script({Reply{.status = 401, .headers = {}, .body = R"({"error":"x","code":"invalid_grant"})"}});
+  const auto sent = client_.Send(envelope);
+  ASSERT_FALSE(sent);
+  EXPECT_FALSE(RelayGrantRefused(sent.error())) << "it carried none";
+  EXPECT_FALSE(Bodies()[0].contains("grant"));
+  EXPECT_TRUE(refused_.empty());
 }
 
 TEST_F(HttpRelayClientTest, ARecipientNotRegisteredHereIsAFinalRefusalByItsCode) {

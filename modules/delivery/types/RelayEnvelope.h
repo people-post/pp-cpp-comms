@@ -139,6 +139,8 @@ struct RelayEnvelope {
    * into the push so a tap can be matched to this message or call after sync. Empty: none.
    */
   std::string relay_wake_hint;
+  /** Not on the wire: sent without the recipient's grant, as a stranger's, though we hold one (RelaySendCoordinator). */
+  bool relay_as_stranger = false;
   /**
    * Not on the wire: this device's thread the envelope's message row is in, for a send of ours (the outbox sets it
    * from its request; empty: no row — the control lane). The relay a copy is accepted by is noted on that row.
