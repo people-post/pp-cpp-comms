@@ -340,6 +340,29 @@ TEST_F(CallUiBackendStackTest, AvailableAndSessionsIdentityStable) {
   EXPECT_FALSE(stack_->WantEphemeralListen());
 }
 
+// The inbound side is unbound once for each bind: where it was bound may be gone by the next teardown, or hold the side of a
+// stack built since.
+TEST_F(CallUiBackendStackTest, TheInboundSideIsUnboundOnceForEachBind) {
+  ASSERT_TRUE(inbound_.Bound());
+  stack_->ResetSessions();
+  EXPECT_FALSE(inbound_.Bound());
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+  inbound_.Port().bind({}); // a later stack's
+  stack_->Shutdown();
+  stack_->Shutdown();
+  EXPECT_TRUE(inbound_.Bound()) << "not this stack's to take away";
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+}
+
+TEST_F(CallUiBackendStackTest, AShutdownWithTheSessionsThereUnbindsToo) {
+  ASSERT_TRUE(inbound_.Bound());
+  stack_->Shutdown();
+  EXPECT_FALSE(inbound_.Bound());
+  ui_.reset();    // it reads the stack
+  stack_.reset(); // shuts down again
+  EXPECT_EQ(inbound_.Unbinds(), 1);
+}
+
 // Privacy: "who can call me" — with contacts only, a stranger's invite never rings (and nothing is sent back); a
 // contact's does.
 TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {

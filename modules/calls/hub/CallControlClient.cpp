@@ -79,7 +79,7 @@ Roe<void> CallControlClient::SendSummary(const std::string& thread_id, const Cal
   if (local) {
     line.from = *local;
   }
-  if (!local_only) {
+  if (!local_only && lines_.Sends()) {
     // A missed call wakes the callee, by the rule its chat counts it.
     if (auto sent = lines_.Send(thread_id, line, CallSummaryIsNewsToCallee(summary)); sent) {
       return {};

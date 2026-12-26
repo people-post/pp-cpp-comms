@@ -26,6 +26,8 @@ public:
     return std::optional<std::string>(CallDetailOf(**row).value_or(""));
   }
 
+  bool Sends() const override { return static_cast<bool>(send_); }
+
   Roe<void> Send(const std::string& chat_id, const calls::CallControl& line, const bool wake) override {
     if (!send_) {
       return Error("no chat stream to send a call's line into");

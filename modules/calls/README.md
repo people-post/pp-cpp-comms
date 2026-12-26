@@ -103,7 +103,7 @@ composition is its calls participant (with its mesh owner and its profile sessio
 
 ## Tests
 
-754 tests, label `capability:calls`: units in each folder's `tests/`, and the call stack composed over loopback Amp
+757 tests, label `capability:calls`: units in each folder's `tests/`, and the call stack composed over loopback Amp
 stacks with calls' in-memory stores and its fakes for what it asks of the records (`hub/tests`); over the records themselves,
 in `calls_binding/tests`. Tests that check the app's wording of call
 lines stay with the app.

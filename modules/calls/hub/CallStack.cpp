@@ -480,6 +480,14 @@ void CallStack::BindCallControlInbound() {
   };
   inbound.has_active_local_call = [this]() { return HasActiveLocalCall(); };
   deps_.inbound.bind(std::move(inbound));
+  inbound_bound_ = true;
+}
+
+void CallStack::UnbindCallControlInbound() {
+  // Once for each bind: where it was bound may be gone after that, or hold a later stack's.
+  if (std::exchange(inbound_bound_, false) && deps_.inbound.unbind) {
+    deps_.inbound.unbind();
+  }
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */
@@ -705,9 +713,7 @@ void CallStack::DropDevice() {
 
 void CallStack::ResetSessionsOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  if (deps_.inbound.unbind) {
-    deps_.inbound.unbind();
-  }
+  UnbindCallControlInbound();
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
@@ -720,6 +726,7 @@ void CallStack::ResetSessionsOnOwner() {
 
 void CallStack::Shutdown() {
   executor_.RunAndWait([this]() {
+    UnbindCallControlInbound(); // what was bound asks this stack: it goes before the stack does
     if (call_sessions_) {
       call_device_->DropFollowUps();
       call_device_->SetOnCallStateChanged({});

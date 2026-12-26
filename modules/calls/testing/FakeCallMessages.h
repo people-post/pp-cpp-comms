@@ -48,6 +48,10 @@ public:
     bool wake = false;
   };
 
+  bool Sends() const override {
+    std::lock_guard lock(mutex_);
+    return !nowhere_to_send_;
+  }
   Roe<std::optional<std::string>> Kept(const std::string& chat_id, const std::string& record_id) const override {
     std::lock_guard lock(mutex_);
     if (fail_reads_) {
@@ -62,6 +66,7 @@ public:
   }
   Roe<void> Send(const std::string& chat_id, const CallControl& line, const bool wake) override {
     std::lock_guard lock(mutex_);
+    ++send_tries_;
     if (refuse_sends_) {
       return Error("not sent (test)");
     }
@@ -80,6 +85,11 @@ public:
     return {};
   }
 
+  /** A host with no chat stream. */
+  void NowhereToSend() {
+    std::lock_guard lock(mutex_);
+    nowhere_to_send_ = true;
+  }
   void RefuseSends(const bool refuse) {
     std::lock_guard lock(mutex_);
     refuse_sends_ = refuse;
@@ -87,6 +97,11 @@ public:
   void FailReads(const bool fail) {
     std::lock_guard lock(mutex_);
     fail_reads_ = fail;
+  }
+  /** How often a line was given to send, gone or not. */
+  int SendTries() const {
+    std::lock_guard lock(mutex_);
+    return send_tries_;
   }
   std::vector<SentLine> Sent() const {
     std::lock_guard lock(mutex_);
@@ -111,8 +126,10 @@ private:
     CallControl line;
   };
   mutable std::mutex mutex_;
+  bool nowhere_to_send_ = false;
   bool refuse_sends_ = false;
   bool fail_reads_ = false;
+  int send_tries_ = 0;
   std::vector<SentLine> sent_;
   std::vector<KeptLine> kept_;
 };
@@ -130,9 +147,14 @@ public:
                 [this]() {
                   std::lock_guard lock(mutex_);
                   bound_.reset();
+                  ++unbinds_;
                 }};
   }
   bool Bound() const { return Now().has_value(); }
+  int Unbinds() const {
+    std::lock_guard lock(mutex_);
+    return unbinds_;
+  }
   /** Bound, and a call goes on. */
   bool Live() const {
     const auto bound = Now();
@@ -155,6 +177,7 @@ private:
   }
   mutable std::mutex mutex_;
   std::optional<CallInbound> bound_;
+  int unbinds_ = 0;
 };
 
 } // namespace pp::calls

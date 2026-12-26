@@ -74,7 +74,10 @@ struct CallStackDeps {
    * probes).
    */
   LiveDevice* live_device = nullptr;
-  /** Where the stack's inbound side is bound (after the session manager is built; unbound with it). Unset: none comes. */
+  /**
+   * Where the stack's inbound side is bound once the session manager is built, and unbound, once: with the sessions, or in
+   * Shutdown when they are still there. Unset: none comes.
+   */
   CallInboundPort inbound;
 
   /**
@@ -216,6 +219,7 @@ private:
   void BuildSessionsOnOwner(const CallStackDeps& deps);
   void BindSessionOutbox();
   void BindCallControlInbound();
+  void UnbindCallControlInbound();
   /** What the sessions ask of this node's mesh and tell it (built once per device). */
   CallNodePorts MakeNodePorts();
   CallPeerCaps LocalPeerCaps() const;
@@ -297,6 +301,8 @@ private:
   CallsWakeSlot mobility_wake_{loop_, calls_event::MobilityWake{}};
   /** Names the current device: its parts' events carry it (a rebuilt one drops the old ones). */
   uint64_t sessions_generation_ = 0;
+  /** This stack is what `CallStackDeps::inbound` has bound now. */
+  bool inbound_bound_ = false;
   void ApplyMobilityOverrideOnOwner();
   /** Route one event to the child it is for (owner). */
   void Dispatch(CallStackEvent& event);

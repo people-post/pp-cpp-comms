@@ -113,6 +113,13 @@ TEST_F(CallControlClientTest, OneThatDoesNotGoIsKeptHereANewLineEachTime) {
   EXPECT_EQ(lines_.KeptIn("chat").size(), 2u);
 }
 
+TEST_F(CallControlClientTest, WithNoChatStreamALineIsKeptWithoutTrying) {
+  lines_.NowhereToSend();
+  ASSERT_TRUE(client_.SendSummary("chat", Missed(false)));
+  EXPECT_EQ(lines_.SendTries(), 0);
+  EXPECT_EQ(lines_.KeptIn("chat").size(), 1u);
+}
+
 TEST_F(CallControlClientTest, OneForThisDeviceAloneIsNeverSent) {
   ASSERT_TRUE(client_.SendSummary("chat", Missed(false), /*local_only=*/true));
   ASSERT_TRUE(client_.SendSummary("chat", Missed(true), /*local_only=*/true));
