@@ -411,7 +411,8 @@ public:
     delivery_.SetOnInboxPolled(std::move(polled));
   }
   void SetCardDirectories(std::vector<std::string> origins) { delivery_.SetCardDirectories(std::move(origins)); }
-  RelayRoutes RecipientRelayRoutes() { return delivery_.RecipientRelayRoutes(); }
+  /** With the fetch of a card for later sends on a worker (RelayRoutes::refresh_later). */
+  RelayRoutes RecipientRelayRoutes();
   static std::optional<std::string> RelayRecipientFor(const std::string& account_id) {
     return DeliveryHost::RelayRecipientFor(account_id);
   }

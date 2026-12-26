@@ -129,11 +129,43 @@ bool RecipientRelays::HasFeatures(const std::string& account_id, const uint32_t 
   return kept && *kept && (*kept)->newest_card && AccountHasFeatures(*(*kept)->newest_card, features);
 }
 
+bool RecipientRelays::FreeByCard(const std::string& account_id) {
+  auto kept = keys_.Kept(account_id);
+  return kept && *kept && KeptInitiationFloor(**kept) == 0;
+}
+
 std::vector<AccountCardRelay> RecipientRelays::Refresh(const std::string& account_id) {
   if (!AskDevices(account_id)) {
     AskDirectories(account_id);
   }
   return Of(account_id);
+}
+
+void RecipientRelays::RefreshIfDue(const std::string& account_id) {
+  std::unique_lock lock(mutex_);
+  const auto now = [this] { return now_ms_ ? now_ms_() : util::MonotonicNowMs(); };
+  if (refreshing_.contains(account_id)) {
+    refreshed_.wait_for(lock, std::chrono::milliseconds(kRefreshWaitMs),
+                        [this, &account_id] { return !refreshing_.contains(account_id); });
+    return;
+  }
+  const int64_t now_ms = now();
+  std::erase_if(refreshed_at_, [now_ms](const auto& entry) { return now_ms - entry.second >= kRefreshAgainAfterMs; });
+  if (refreshed_at_.contains(account_id)) {
+    return;
+  }
+  refreshing_.insert(account_id);
+  lock.unlock();
+  (void)Refresh(account_id);
+  lock.lock();
+  refreshing_.erase(account_id);
+  refreshed_at_[account_id] = now();
+  refreshed_.notify_all();
+}
+
+void RecipientRelays::SetClock(std::function<int64_t()> now_ms) {
+  std::lock_guard lock(mutex_);
+  now_ms_ = std::move(now_ms);
 }
 
 RelayRoutes RecipientRelays::Routes() {
@@ -142,6 +174,7 @@ RelayRoutes RecipientRelays::Routes() {
       .refresh_relays_of = [this](const std::string& account_id) { return Refresh(account_id); },
       .amp_relays_of = [this](const std::string& account_id) { return AmpOf(account_id); },
       .delivery_of = [this](const std::string& account_id) { return DeliveryOf(account_id); },
+      .free_by_card = [this](const std::string& account_id) { return FreeByCard(account_id); },
   };
 }
 

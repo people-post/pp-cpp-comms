@@ -7,9 +7,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "delivery/types/Names.h"
@@ -120,6 +123,19 @@ TEST_F(RecipientRelaysTest, AnAccountHasAFeatureWhenItsNewestCardSaysEveryDevice
       << "every bit asked of";
 }
 
+TEST_F(RecipientRelaysTest, AnAccountIsFreeWhenItsNewestCardAsksForNothing) {
+  const RelayRoutes routes = relays_->Routes();
+  EXPECT_FALSE(routes.free_by_card(bob_.account_id)) << "no card";
+  AccountCard card = BobsCard(1000, {kOurs});
+  ASSERT_TRUE(keys_->AddAccountCard(card, 10'000, "device"));
+  EXPECT_TRUE(routes.free_by_card(bob_.account_id));
+  card.initiation_floor = 5;
+  card.issued_at = 2000;
+  card = SignAccountCard(card, [this](const ByteVector& bytes) { return bob_.Sign(bytes); }).value();
+  ASSERT_TRUE(keys_->AddAccountCard(card, 10'000, "device"));
+  EXPECT_FALSE(routes.free_by_card(bob_.account_id));
+}
+
 TEST_F(RecipientRelaysTest, AStartingRelayNamesNoRelayId) {
   relays_->SetStartingRelays([](const std::string&) { return Origins({kLocators}); });
   const auto relays = relays_->Of(bob_.account_id);
@@ -140,6 +156,41 @@ TEST_F(RecipientRelaysTest, NoDeviceAnsweringAsksOurRelaysDirectories) {
   stored_card_ = BobsCard(2000, {kBobsNew});
   EXPECT_EQ(OriginsOf(relays_->Refresh(bob_.account_id)), Origins({kBobsNew}));
   EXPECT_EQ(asked_relays_, Origins({kOurs}));
+}
+
+// However many sends doubt a card at once, it is fetched once, and not again within the minute.
+TEST_F(RecipientRelaysTest, ADoubtedCardIsFetchedOnceAMinuteForAllWhoAsk) {
+  ASSERT_TRUE(keys_->AddAccountCard(BobsCard(1000, {kBobsOld}), 10'000, "device"));
+  std::atomic<int64_t> now{5000};
+  relays_->SetClock([&now] { return now.load(); });
+  std::promise<void> asked;
+  std::promise<void> answer;
+  std::atomic<int> fetches{0};
+  relays_->SetStoredCardFetch([&](const std::string&, const std::string&) -> Roe<std::optional<Object>> {
+    if (++fetches == 1) {
+      asked.set_value();
+      answer.get_future().wait();
+    }
+    return std::optional<Object>(AccountCardToJson(BobsCard(2000, {kBobsNew})));
+  });
+  std::thread first([&] { relays_->RefreshIfDue(bob_.account_id); });
+  asked.get_future().wait();
+  Origins seen;
+  std::thread second([&] {
+    relays_->RefreshIfDue(bob_.account_id); // waits for the first one's
+    seen = OriginsOf(relays_->Of(bob_.account_id));
+  });
+  answer.set_value();
+  first.join();
+  second.join();
+  EXPECT_EQ(seen, Origins({kBobsNew}));
+  EXPECT_EQ(fetches, 1);
+  now += RecipientRelays::kRefreshAgainAfterMs - 1;
+  relays_->RefreshIfDue(bob_.account_id);
+  EXPECT_EQ(fetches, 1);
+  now += 1;
+  relays_->RefreshIfDue(bob_.account_id);
+  EXPECT_EQ(fetches, 2);
 }
 
 TEST_F(RecipientRelaysTest, AnOlderStoredCardChangesNothing) {

@@ -21,10 +21,8 @@ struct InitiationPeerBilling {
   int64_t offer_minor = 0;
   /** Currency id (stub pp_credit). */
   std::string currency = kPaymentCurrencyId;
-  /** The floor a relay refused our send with (`payment_required`); none until one did. */
+  /** The floor a relay refused our send with (`payment_required`) while no card of the peer was kept; none: none did. */
   std::optional<int64_t> relay_floor_minor;
-  /** The issue time of the peer's card we kept when the relay said it (0: none); a newer card speaks over it. */
-  int64_t relay_floor_card_issued_at = 0;
 };
 
 /** What the peer's newest kept account card says: its floor, and when the card was issued. */
@@ -34,9 +32,9 @@ struct InitiationCardFloor {
 };
 
 /**
- * The peer's floor, from the most authoritative source: the relay's `payment_required` when it came after the newest
- * card we keep (the relay reads the card the peer registered, which may be newer than ours); else that card's; else,
- * with no card known, the floor heard otherwise (the directory's entry, `charge_required`).
+ * The peer's floor: what its newest kept card says, which the peer signed. A relay's `payment_required` is the relay's own
+ * word, and counts only while no card is known; then the floor heard otherwise (the directory's entry,
+ * `charge_required`).
  */
 int64_t PeerInitiationFloor(const InitiationPeerBilling& row, const std::optional<InitiationCardFloor>& card);
 

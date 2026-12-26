@@ -66,7 +66,6 @@ Roe<void> InitiationBillingStore::LoadUnlocked() {
     row.offer_minor = row_obj->getIf<int64_t>("offer_minor").value_or(0);
     row.currency = row_obj->getString("currency").value_or(std::string(kPaymentCurrencyId));
     row.relay_floor_minor = row_obj->getIf<int64_t>("relay_floor_minor"); // additive: none before a relay said one
-    row.relay_floor_card_issued_at = row_obj->getIf<int64_t>("relay_floor_card_issued_at").value_or(0);
     rows_[key] = std::move(row);
   }
   return {};
@@ -85,7 +84,6 @@ Roe<void> InitiationBillingStore::SaveUnlocked() const {
     entry.set("currency", row.currency);
     if (row.relay_floor_minor) {
       entry.set("relay_floor_minor", *row.relay_floor_minor);
-      entry.set("relay_floor_card_issued_at", row.relay_floor_card_issued_at);
     }
     peers.set(peer, entry);
   }
@@ -143,16 +141,16 @@ Roe<void> InitiationBillingStore::SetFloor(const std::string& peer_identity, int
   return SaveUnlocked();
 }
 
-Roe<bool> InitiationBillingStore::SetRelayFloor(const std::string& peer_identity, const int64_t floor_minor) {
+Roe<void> InitiationBillingStore::RelayAsksPayment(const std::string& peer_identity, const int64_t floor_minor) {
   const std::optional<InitiationCardFloor> card = CardFloorOf(peer_identity);
   std::lock_guard lock(mutex_);
   InitiationPeerBilling& row = rows_[peer_identity];
-  row.relay_floor_minor = floor_minor;
-  row.relay_floor_card_issued_at = card ? card->issued_at : 0;
-  if (auto saved = SaveUnlocked(); !saved) {
-    return saved.error();
+  row.relay_floor_minor = card ? std::nullopt : std::optional<int64_t>(floor_minor);
+  if (!card || card->floor_minor > 0) {
+    row.state = InitiationBillingState::Closed;
+    row.offer_minor = 0;
   }
-  return !card || card->floor_minor != floor_minor;
+  return SaveUnlocked();
 }
 
 Roe<void> InitiationBillingStore::MarkOffered(const std::string& peer_identity, int64_t offer_minor,
@@ -182,10 +180,7 @@ Roe<void> InitiationBillingStore::MarkClosed(const std::string& peer_identity) {
 }
 
 int64_t PeerInitiationFloor(const InitiationPeerBilling& row, const std::optional<InitiationCardFloor>& card) {
-  if (row.relay_floor_minor && (!card || card->issued_at <= row.relay_floor_card_issued_at)) {
-    return *row.relay_floor_minor;
-  }
-  return card ? card->floor_minor : row.floor_minor;
+  return card ? card->floor_minor : row.relay_floor_minor.value_or(row.floor_minor);
 }
 
 bool InitiationBillingStore::IsOpen(const std::string& peer_identity) const {
