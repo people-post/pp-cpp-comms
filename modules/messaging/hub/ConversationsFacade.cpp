@@ -13,7 +13,7 @@
 #include "messaging/voice/AudioContainerSniff.h"
 #include "core/base/PathUtf8.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "pricing/InitiationPricing.h"
+#include "pricing/InitiationOffers.h"
 #include "account/hub/PeopleSearch.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
@@ -1105,12 +1105,7 @@ bool ConversationsFacade::IsInitiationOutboundBlocked(const std::string& peer_id
   if (peer_identity.empty()) {
     return false;
   }
-  auto* store = hub_.InitiationBilling();
-  if (!store || store->IsOpen(peer_identity)) {
-    return false;
-  }
-  const int64_t offer = InitiationPricing::DefaultOfferForFloor(store->Get(peer_identity).floor_minor);
-  return !CanPayAmount(offer);
+  return !InitiationOfferDue(hub_.InitiationBilling(), peer_identity); // no book (no profile open): nothing is due
 }
 
 int64_t ConversationsFacade::InitiationFloorOf(const std::string& peer_identity) {

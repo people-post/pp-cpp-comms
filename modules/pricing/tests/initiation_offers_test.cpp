@@ -68,6 +68,14 @@ TEST_F(InitiationOffersTest, AnOfferDueCannotBePaidUntilThePairIsOpen) {
   EXPECT_FALSE(*open) << "an open peer is owed nothing";
 }
 
+TEST_F(InitiationOffersTest, WhatIsDueNeedsTheBookAloneAndBooksNothing) {
+  ASSERT_TRUE(store_.SetFloor("paid", 5));
+  EXPECT_FALSE(InitiationOfferDue(&store_, "paid"));
+  EXPECT_EQ(InitiationOfferDue(&store_, "free").value(), InitiationOffer{});
+  EXPECT_FALSE(store_.IsOpen("free")) << "asking opens no pair";
+  EXPECT_FALSE(InitiationOfferDue(nullptr, "paid").value()) << "no book: nothing has a price";
+}
+
 TEST_F(InitiationOffersTest, TakingAnOfferNeedsPaymentRails) {
   EXPECT_FALSE(InitiationOffers::CheckDecision(InitiationChargeDecision::TakeAll, 5));
   EXPECT_TRUE(InitiationOffers::CheckDecision(InitiationChargeDecision::TakeAll, 0));

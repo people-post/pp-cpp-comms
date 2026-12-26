@@ -1,3 +1,5 @@
+#include "messaging/hub/ConversationsFacade.h"
+#include "pricing/testing/FirstContactRows.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
@@ -132,6 +134,45 @@ TEST_F(HubProfileLifetimeTest, TheHubBorrowsTheSessionsStoresAndFreesNoneOfThem)
   EXPECT_NE(profile_->peer_cards, nullptr);
   EXPECT_NE(profile_->content, nullptr);
   EXPECT_NE(profile_->initiation_billing, nullptr);
+}
+
+// The composer's question before a first message: held only for a price of a pair not open yet, by the send's own rule. The
+// answer books nothing.
+TEST_F(HubProfileLifetimeTest, TheComposerIsHeldForThePriceASendWouldBeRefusedFor) {
+  ConversationsFacade facade(*hub_);
+  EXPECT_FALSE(facade.IsInitiationOutboundBlocked("account:bob")) << "no profile open: no book";
+  ASSERT_TRUE(Open());
+  EXPECT_FALSE(facade.IsInitiationOutboundBlocked(""));
+  InitiationBillingStore& book = *profile_->initiation_billing;
+  for (const auto& row : pricing::testing::FirstContactRows()) {
+    SCOPED_TRACE(row.Text());
+    book.SetCardFloors([&row](const std::string&) -> std::optional<InitiationCardFloor> {
+      return row.card_floor ? std::optional<InitiationCardFloor>({.floor_minor = *row.card_floor}) : std::nullopt;
+    });
+    ASSERT_TRUE(book.Set("account:bob", row.kept.value_or(InitiationPeerBilling{})));
+    const InitiationPeerBilling before = book.Get("account:bob");
+    EXPECT_EQ(facade.IsInitiationOutboundBlocked("account:bob"), !row.open && row.asked > 0);
+    const InitiationPeerBilling after = book.Get("account:bob");
+    EXPECT_EQ(after.state, before.state);
+    EXPECT_EQ(after.offer_minor, before.offer_minor);
+  }
+  book.SetCardFloors(nullptr);
+  Close();
+  EXPECT_FALSE(facade.IsInitiationOutboundBlocked("account:bob")) << "closed: no book";
+}
+
+// After an Initialize that failed the book is still lent and the identity is not: what is due needs the book alone.
+TEST_F(HubProfileLifetimeTest, AFailedInitializeAnswersTheComposerFromTheBookAlone) {
+  SeeingListener session(*hub_);
+  session.refuse = true;
+  hub_->SetLifecycleListener(&session);
+  ASSERT_FALSE(Open());
+  ASSERT_EQ(hub_->InitiationBilling(), profile_->initiation_billing.get()) << "still lent";
+  ASSERT_TRUE(profile_->initiation_billing->SetFloor("account:bob", 7));
+  ConversationsFacade facade(*hub_);
+  EXPECT_TRUE(facade.IsInitiationOutboundBlocked("account:bob"));
+  EXPECT_FALSE(facade.IsInitiationOutboundBlocked("account:carol"));
+  hub_->SetLifecycleListener(nullptr);
 }
 
 TEST_F(HubProfileLifetimeTest, ShutdownLetsGoOfEveryStoreOfTheProfileThePricingStoresToo) {

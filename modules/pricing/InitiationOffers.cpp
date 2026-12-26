@@ -5,16 +5,20 @@
 
 namespace pp::pricing {
 
-Roe<std::optional<InitiationOffer>> InitiationOffers::OfferTo(const std::string& peer) const {
-  if (!book_ || book_->IsOpen(peer)) {
+Roe<std::optional<InitiationOffer>> InitiationOfferDue(const IInitiationBillingBook* book, const std::string& peer) {
+  if (!book || book->IsOpen(peer)) {
     return std::optional<InitiationOffer>{};
   }
-  const InitiationPeerBilling billing = book_->Get(peer);
+  const InitiationPeerBilling billing = book->Get(peer);
   const int64_t amount = InitiationPricing::DefaultOfferForFloor(billing.floor_minor);
   if (auto payable = InitiationPricing::CheckOutboundPayable(amount); !payable) {
     return payable.error();
   }
   return std::optional<InitiationOffer>(InitiationOffer{.amount_minor = amount, .floor_minor = billing.floor_minor});
+}
+
+Roe<std::optional<InitiationOffer>> InitiationOffers::OfferTo(const std::string& peer) const {
+  return InitiationOfferDue(book_, peer);
 }
 
 void InitiationOffers::NoteOffered(const std::string& peer, const InitiationOffer& offer) {
