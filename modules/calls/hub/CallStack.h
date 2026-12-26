@@ -61,8 +61,8 @@ struct CallStackDeps {
   IThreadTranscript* transcript = nullptr;
   IContactBook* contacts = nullptr;
   const ILocalAccount* account = nullptr;
-  /** Initiation pricing between peers (the hub's; may be null). */
-  IInitiationBillingBook* initiation_billing = nullptr;
+  /** What a call to or from someone costs (`calls_binding`'s, over the profile's book); null: calls are free. */
+  std::shared_ptr<ICallBilling> billing;
   /** Delivery + dial registration; filled from MeshDeliveryOrchestrator without typing it here. */
   CallDeliveryPorts delivery;
   /**
@@ -134,7 +134,7 @@ public:
   MobilityClass LocalMobility() const { return mobility_.LocalClass(); }
   /** k6: the path policy of a call (calls owner). */
   /** Privacy: who may call us (applied on the calls owner). */
-  void SetCallInvitePolicy(conversation::LiveInvitePolicy policy);
+  void SetCallInvitePolicy(CallInvitePolicy policy);
   /** CallSessionManager::SetOnInviteBlocked, kept here so a rebuilt session manager has it too. */
   void SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback);
   /** CallDevice::SetOnCallData, kept here so a rebuilt device has it too. */
@@ -258,7 +258,7 @@ private:
   LiveMeshNetwork* network_ = no_network_.get();
   std::optional<LiveNetworkUserId> network_user_;
   /** Written by the owner of the settings (UI), read when the calls owner rebuilds its session manager. */
-  std::atomic<conversation::LiveInvitePolicy> inbound_call_policy_{conversation::LiveInvitePolicy::Everyone};
+  std::atomic<CallInvitePolicy> inbound_call_policy_{CallInvitePolicy::Everyone};
   /** The GUI's listener for dropped invites (owner thread). */
   std::function<void(const BlockedCallInvite&)> on_invite_blocked_;
   std::function<void(const CallDataEvent&)> on_call_data_;

@@ -2,7 +2,8 @@
 # session orchestration (hub/), on the media module's engine and devices and the live session it shares with broadcast
 # (modules/live: the media legs on the mesh are live's). Delivery carries its signaling; it never uses messaging.
 # Includes read "calls/…", namespace pp::calls (cpp-source-layout CS001, CS006). Its targets link only what they name.
-# Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
+# What it needs of the records it asks through ports of its own, one after another (pp-specs programs/dependency-graph
+# DG011); calls_binding answers them. Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
 pp_comms_module(calls)
 
 if(NOT PP_HEADLESS)
@@ -38,7 +39,7 @@ if(NOT PP_HEADLESS)
       pp_media_types
       pp_delivery_types
       pp_conversation_types
-      pp_pricing
+      pp_core_payment
       pp_core_error
       pp_core_crypto
       sodium)
@@ -87,7 +88,6 @@ if(NOT PP_HEADLESS)
       pp_core_crypto
       pp_media
       pp_delivery
-      pp_pricing
       pp_calls
       pp_amp_link
       pp_mesh

@@ -1,6 +1,6 @@
 // live-sessions S4: calls' answers to live's policy port (CallLivePolicy, ILivePolicy) are today's decisions, each the
 // value calls' paths read before the port: the pair policy (K013, the privacy audience, through the stack's source),
-// V050's moves, the device's hop ranking (V054), the quote's payment gate (pricing), the guest reattach's pace and
+// V050's moves, the device's hop ranking (V054), the quote's payment gate (the billing's), the guest reattach's pace and
 // V067's liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then
 // here.
 #include "calls/hub/CallLivePolicy.h"
@@ -12,7 +12,7 @@
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallParticipantLiveness.h"
 #include "live/LivePathPolicy.h"
-#include "pricing/InitiationPricing.h"
+#include "calls/testing/FakeCallBilling.h"
 #include "core/people/ContactsStore.h"
 #include "common/Utilities.h"
 
@@ -106,19 +106,32 @@ TEST(CallLivePolicyTest, TheRankingTakesTheMeshsConfiguredSeedsAsOrgSeeds) {
   std::filesystem::remove_all(dir);
 }
 
-TEST(CallLivePolicyTest, TheQuoteGateIsInitiationPricings) {
-  // Calls take only volunteer / free hops today: the gate is pricing's, whatever the call.
-  const LiveQuoteGate gate = CallLivePolicy().QuoteGate("call:1");
-  for (const double rate : {0.0, 1.25}) {
-    LiveRelayQuote quote;
-    quote.rate = rate;
-    const Roe<void> got = gate(quote);
-    const Roe<void> want = InitiationPricing::CheckRelayQuotePayable(rate);
-    EXPECT_EQ(static_cast<bool>(got), static_cast<bool>(want)) << rate;
-    if (!want) {
-      EXPECT_EQ(got.error().message, want.error().message) << rate;
-    }
+TEST(CallLivePolicyTest, TheQuoteGateAsksTheBillingAndOutlivesThePolicy) {
+  const auto billing = std::make_shared<testing::FakeCallBilling>();
+  billing->most_rate = 1.0;
+  LiveQuoteGate gate;
+  {
+    CallLivePolicy policy;
+    policy.SetBilling(billing);
+    gate = policy.QuoteGate("call:1");
   }
+  LiveRelayQuote quote;
+  quote.rate = 1.0;
+  EXPECT_TRUE(gate(quote));
+  quote.rate = 1.25;
+  const Roe<void> refused = gate(quote);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "too dear");
+}
+
+TEST(CallLivePolicyTest, WithNoBillingACallTakesFreeRelaysAlone) {
+  const LiveQuoteGate gate = CallLivePolicy().QuoteGate("call:1");
+  LiveRelayQuote quote;
+  EXPECT_TRUE(gate(quote));
+  quote.rate = 0.01;
+  const Roe<void> refused = gate(quote);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "payment_unavailable:media_relay");
 }
 
 TEST(CallLivePolicyTest, AGuestReattachesAtOnceThen400MsTimesNThenEvery3S) {

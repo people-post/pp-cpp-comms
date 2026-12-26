@@ -3,7 +3,7 @@
 #include "calls/hub/CallDevice.h"
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallTypes.h"
-#include "pricing/types/PricingTypes.h"
+#include "calls/CallCharge.h"
 #include "common/Error.h"
 #include "common/Module.h"
 #include "conversation/types/ThreadRecordTypes.h"
@@ -39,15 +39,14 @@ public:
   Roe<CallSession> StartCall(const std::string& origin_thread_id, bool video_allowed,
                              const std::vector<std::string>& invitee_identities);
   /** Accept a pending invite (the workflow's; own devices hear it was answered here). */
-  Roe<void> AcceptInvite(const std::string& call_id,
-                         InitiationChargeDecision charge_decision = InitiationChargeDecision::Waive);
+  Roe<void> AcceptInvite(const std::string& call_id, CallCharge charge_decision = CallCharge::Waive);
   Roe<void> DeclineInvite(const std::string& call_id);
   Roe<void> LeaveCall(const std::string& call_id, LiveCallEndReason reason = LiveCallEndReason::LocalLeave);
   Roe<void> InviteParticipant(const std::string& call_id, const std::string& invitee_identity);
   /** V062 3: the group's owner or an admin takes the guest `identity` out of the call (the workflow checks). */
   Roe<void> RemoveFromCall(const std::string& call_id, const std::string& identity);
   /** Set before AcceptClicked — consumed by AcceptInvite. */
-  void SetPendingAcceptChargeDecision(InitiationChargeDecision decision);
+  void SetPendingAcceptChargeDecision(CallCharge decision);
   /** Set before AcceptClicked — consumed (and reset to false) by AcceptInvite. */
   void SetPendingAcceptVoiceOnly(bool voice_only);
   /**
@@ -93,7 +92,7 @@ public:
                                 std::optional<int64_t> relay_created_at_ms = std::nullopt,
                                 std::optional<int64_t> relay_server_time_ms = std::nullopt);
   /** Privacy: who may call us; an invite from outside is dropped silently. */
-  void SetCallInvitePolicy(conversation::LiveInvitePolicy policy) { inbound_call_policy_ = policy; }
+  void SetCallInvitePolicy(CallInvitePolicy policy) { inbound_call_policy_ = policy; }
   /**
    * An invite the audience dropped, told to this device (on the calls owner); nothing goes to the caller. Ones
    * dropped while no callback is set (the newest kUnclaimedBlockedKept) are handed to the callback when it is set.
@@ -159,7 +158,7 @@ private:
   CallControlClient& control_;
   CallMediaKeyExchange& key_exchange_;
   CallReachSignals& reach_signals_;
-  conversation::LiveInvitePolicy inbound_call_policy_ = conversation::LiveInvitePolicy::Everyone;
+  CallInvitePolicy inbound_call_policy_ = CallInvitePolicy::Everyone;
   std::function<void(const BlockedCallInvite&)> on_invite_blocked_;
   /** Dropped while on_invite_blocked_ was unset, oldest first (at most kUnclaimedBlockedKept). */
   std::deque<BlockedCallInvite> unclaimed_blocked_;

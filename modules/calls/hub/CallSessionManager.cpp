@@ -10,7 +10,6 @@
 #include "core/crypto/CryptoUtil.h"
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
-#include "delivery/DirectChatTargetFromContact.h"
 #include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
@@ -326,7 +325,7 @@ Roe<void> CallSessionManager::RemoveFromCall(const std::string& call_id, const s
   return workflow_.RemoveFromCall(call_id, identity);
 }
 
-void CallSessionManager::SetPendingAcceptChargeDecision(const InitiationChargeDecision decision) {
+void CallSessionManager::SetPendingAcceptChargeDecision(const CallCharge decision) {
   workflow_.SetPendingAcceptChargeDecision(decision);
 }
 
@@ -334,7 +333,7 @@ void CallSessionManager::SetPendingAcceptVoiceOnly(const bool voice_only) {
   workflow_.SetPendingAcceptVoiceOnly(voice_only);
 }
 
-Roe<void> CallSessionManager::AcceptInvite(const std::string& call_id, const InitiationChargeDecision charge_decision) {
+Roe<void> CallSessionManager::AcceptInvite(const std::string& call_id, const CallCharge charge_decision) {
   Roe<void> accepted = workflow_.AcceptInvite(call_id, charge_decision);
   if (accepted) {
     TellOwnDevicesAnswered(call_id, true);
@@ -476,11 +475,11 @@ Roe<void> CallSessionManager::HandleInboundEnded(const std::string& detail_json,
 
 bool CallSessionManager::AllowsInboundCall(const std::string& caller) const {
   switch (inbound_call_policy_) {
-    case conversation::LiveInvitePolicy::Everyone:
+    case CallInvitePolicy::Everyone:
       return true;
-    case conversation::LiveInvitePolicy::Nobody:
+    case CallInvitePolicy::Nobody:
       return false;
-    case conversation::LiveInvitePolicy::Contacts:
+    case CallInvitePolicy::Contacts:
       // No gate wired (tests, tools): nothing to judge by — let it ring.
       return !device_.NodePorts().knows_contact || device_.NodePorts().knows_contact(caller);
   }
@@ -493,8 +492,7 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
     case CallControlSender::Anyone:
       if (type == CallControlType::CallInvite && !AllowsInboundCall(sender_identity)) {
         // Silent: a decline would tell the caller we exist and are online.
-        log().info << "call invite dropped (who can call me: "
-                   << conversation::LiveInvitePolicyName(inbound_call_policy_)
+        log().info << "call invite dropped (who can call me: " << CallInvitePolicyName(inbound_call_policy_)
                    << ") from=" << pp::logging::LogId(sender_identity);
         return false;
       }

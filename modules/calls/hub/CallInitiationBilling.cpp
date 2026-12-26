@@ -1,102 +1,85 @@
 #include "calls/hub/CallInitiationBilling.h"
 
-#include "pricing/InitiationPricing.h"
+#include "common/LogText.h"
 
 #include "calls/types/Names.h"
-#include "common/LogText.h"
 
 namespace pp::calls {
 
-CallInitiationBilling::CallInitiationBilling(const ILocalAccount& account) : account_(account) {
+CallInitiationBilling::CallInitiationBilling() {
   redirectLogger("CallInitiationBilling");
 }
 
 Roe<void> CallInitiationBilling::CheckCanPlace(const std::vector<std::string>& invitees,
                                                const std::string& local_identity) const {
-  if (!store_) {
+  if (!billing_) {
     return {};
   }
   for (const std::string& invitee : invitees) {
-    if (invitee.empty() || invitee == local_identity || store_->IsOpen(invitee)) {
+    if (invitee.empty() || invitee == local_identity) {
       continue;
     }
-    const int64_t offer = InitiationPricing::DefaultOfferForFloor(store_->Get(invitee).floor_minor);
-    if (auto payable = InitiationPricing::CheckOutboundPayable(offer); !payable) {
-      return payable.error();
+    if (auto offer = billing_->OfferTo(invitee); !offer) {
+      return offer.error();
     }
   }
   return {};
 }
 
 Roe<void> CallInitiationBilling::FillInviteOffer(const std::string& invitee, CallInviteDetail& invite) const {
-  if (!store_ || store_->IsOpen(invitee)) {
+  if (!billing_) {
     return {};
   }
-  const InitiationPeerBilling billing = store_->Get(invitee);
-  const int64_t offer = InitiationPricing::DefaultOfferForFloor(billing.floor_minor);
-  if (auto payable = InitiationPricing::CheckOutboundPayable(offer); !payable) {
-    return payable.error();
+  const auto offer = billing_->OfferTo(invitee);
+  if (!offer) {
+    return offer.error();
   }
-  invite.offer_amount_minor = offer;
-  invite.floor_minor = billing.floor_minor;
-  invite.currency = kPaymentCurrencyId;
+  if (*offer) {
+    invite.offer_amount_minor = (*offer)->amount_minor;
+    invite.floor_minor = (*offer)->floor_minor;
+    invite.currency = (*offer)->currency;
+  }
   return {};
 }
 
 void CallInitiationBilling::NoteInviteSent(const std::string& invitee, const CallInviteDetail& invite) {
-  if (store_ && invite.offer_amount_minor > 0) {
-    (void)store_->MarkOffered(invitee, invite.offer_amount_minor, invite.floor_minor);
+  if (billing_ && invite.offer_amount_minor > 0) {
+    billing_->NoteOffered(
+        invitee,
+        {.amount_minor = invite.offer_amount_minor, .floor_minor = invite.floor_minor, .currency = invite.currency});
   }
 }
 
 int64_t CallInitiationBilling::OfferFrom(const std::string& peer_identity) const {
-  if (!store_ || peer_identity.empty()) {
-    return 0;
-  }
-  return store_->Get(peer_identity).offer_minor;
+  return billing_ && !peer_identity.empty() ? billing_->OfferFrom(peer_identity) : 0;
 }
 
-Roe<void> CallInitiationBilling::CheckCanAccept(const InitiationChargeDecision decision, const int64_t offer_minor) {
-  if (decision == InitiationChargeDecision::TakeAll && offer_minor > 0 && !PaymentRailsAvailable()) {
-    return Error("payment_unavailable: cannot collect charge yet");
-  }
-  return {};
+Roe<void> CallInitiationBilling::CheckCanAccept(const CallCharge charge, const int64_t offer_minor) const {
+  return billing_ ? billing_->CheckCharge(charge, offer_minor) : Roe<void>();
 }
 
-void CallInitiationBilling::FillAccept(const int64_t offer_minor, const InitiationChargeDecision decision,
+void CallInitiationBilling::FillAccept(const int64_t offer_minor, const CallCharge charge,
                                        CallAcceptDetail& accept) const {
-  // The recipient chooses waive (0) or take_all (rails checked before).
-  if (store_) {
+  // The recipient chooses waive (0) or take_all (checked before).
+  if (billing_ && billing_->Priced()) {
     accept.offer_amount_minor = offer_minor;
-    accept.charge_decision = decision;
+    accept.charge_decision = charge;
   }
 }
 
 void CallInitiationBilling::NoteAccepted(const std::string& inviter) {
-  if (store_) {
-    (void)store_->MarkOpen(inviter);
+  if (billing_) {
+    billing_->NoteOpen(inviter);
   }
 }
 
 bool CallInitiationBilling::TakeInboundOffer(const std::string& sender_identity, const CallInviteDetail& invite) {
-  if (!store_) {
+  if (!billing_ || billing_->TakeOffer(sender_identity, invite.offer_amount_minor)) {
     return true;
   }
-  int64_t local_floor = 0;
-  if (auto floor = account_.InitiationFloor()) {
-    local_floor = *floor;
-  }
-  if (local_floor <= 0) {
-    return true;
-  }
-  // When we charge (local floor > 0), offers below it are refused.
-  if (auto ok = InitiationPricing::CheckOfferAgainstFloor(invite.offer_amount_minor, local_floor); !ok) {
-    log().info << "CallInvite rejected offer_too_low call_id=" << pp::logging::LogId(invite.call_id)
-               << " offer=" << invite.offer_amount_minor << " floor=" << local_floor;
-    return false;
-  }
-  (void)store_->MarkOffered(sender_identity, invite.offer_amount_minor, local_floor);
-  return true;
+  log().info << "CallInvite rejected offer_too_low call_id=" << pp::logging::LogId(invite.call_id)
+             << " offer=" << invite.offer_amount_minor;
+  return false;
 }
 
 } // namespace pp::calls

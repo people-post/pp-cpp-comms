@@ -1,0 +1,10 @@
+# What an app may include of calls_binding (checked by the app's own include check). It moves with the module: its public
+# surface.
+
+[app]
+# Calls' words and the records', turned into each other (who can call me, what to do with an offer).
+CallWords.h
+
+[composition]
+# What the app's product stack gives the call stack.
+CallBilling.h

@@ -4,6 +4,10 @@
 [app]
 # The call's vocabulary and the stores' ports, which the app's storage fills.
 CallTypes.h
+# What to do with an offer, who can call: calls' words for them, and what a call costs, as a port.
+CallCharge.h
+CallInvitePolicy.h
+ICallBilling.h
 ICallSessionStore.h
 CallStores.h
 # The call-control family a feature binds (how its messages show), and its codec.

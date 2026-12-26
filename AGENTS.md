@@ -7,8 +7,8 @@ what is specific to this repository.
 
 The comms modules an app builds its messaging and calls on: `content`, `delivery`, `pricing`, `conversation`, `account`,
 `media`, `live`, `messaging`, `calls`, `peer_rpc` (a protocol on a node's port and one request and one answer on it) and
-`net_binding` (the records' ports bound to Amp and the mesh); the files of the last two keep the delivery and messaging
-namespaces for now. Each is `modules/<name>/` in namespace `pp::<name>` (the table in the [README](README.md)). The modules hold no storage and no words: the app owns the database and fills each module's store
+`net_binding` (the records' ports bound to Amp and the mesh), whose files keep the delivery and messaging namespaces for
+now, and `calls_binding` (calls' own ports bound to the records). Each is `modules/<name>/` in namespace `pp::<name>` (the table in the [README](README.md)). The modules hold no storage and no words: the app owns the database and fills each module's store
 ports, and its catalogs hold the text the modules name by key. Transport, reach and relays are the mesh's and Amp's;
 keys, identity and the base runtime are pp-cpp-core's.
 

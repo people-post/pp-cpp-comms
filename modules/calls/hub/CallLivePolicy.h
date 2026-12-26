@@ -1,11 +1,13 @@
 #pragma once
 
+#include "calls/ICallBilling.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/LiveMobility.h"
 #include "live/LivePathPolicy.h"
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 #include "calls/types/Names.h"
@@ -15,10 +17,10 @@ namespace pp::calls {
 /**
  * Calls' answers to live's `ILivePolicy` (live-sessions S4, LS001: the mechanism live's, the choices the product's):
  * what a call's live session may do, from calls' decisions — the pair's path policy (K013, the privacy audience),
- * topology moves (V050), the quote's payment gate (pricing), how long a joiner
+ * topology moves (V050), the quote's payment gate (the billing's), how long a joiner
  * waits for the hop's attach (V021 / V025), the guest reattach's pace and the participants' liveness windows (V067).
  * One per device (`CallDevice` holds it), answering per call id; it outlives every call's live session. Owner only
- * (`kMediaSessionsOwner`); the quote gate it hands out holds nothing.
+ * (`kMediaSessionsOwner`); the quote gate it hands out holds the billing alone.
  */
 /**
  * A call's pair path policy (call-path-resilience M6 / K013, K015): a function of the two mobility classes only — both
@@ -54,6 +56,9 @@ public:
   /** Where the pair's path policy comes from (unset: `LivePathPolicy{}`, as a 1:1 path without one had). */
   void SetPathPolicySource(PathPolicySource source) { path_policy_ = std::move(source); }
 
+  /** Who answers for a relay's price (null: a call takes free relays alone). */
+  void SetBilling(std::shared_ptr<const ICallBilling> billing) { billing_ = std::move(billing); }
+
   LivePathPolicy PathPolicy(const LiveSessionId& call_id) const override;
   bool MayMigrate(const LiveSessionId& call_id, LiveMigration move) const override;
   LiveQuoteGate QuoteGate(const LiveSessionId& call_id) const override;
@@ -63,6 +68,7 @@ public:
 
 private:
   PathPolicySource path_policy_;
+  std::shared_ptr<const ICallBilling> billing_;
 };
 
 } // namespace pp::calls

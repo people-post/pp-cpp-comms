@@ -2,7 +2,7 @@
 
 <!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-As the top-level project, the root builds the eleven modules, pp-cpp-core's capabilities below them, and the modules'
+As the top-level project, the root builds the twelve modules, pp-cpp-core's capabilities below them, and the modules'
 tests (core's own tests run in core's CI):
 
 ```sh
@@ -13,7 +13,7 @@ ctest --test-dir build -j
 
 | Option | Default | |
 |--------|---------|---|
-| `PP_CAPABILITIES` | `net_binding;calls` (all eleven) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
+| `PP_CAPABILITIES` | `net_binding;calls_binding` (all twelve) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
 | `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3, from pp-cpp-sdl) and what needs them: calls, voice messages |
 | `PP_COMMS_BUILD_TESTS` | `ON` as the top-level project, `OFF` inside another | the tests and the `testing/` kits (`OFF` on iOS and Android); `PP_BUILD_TESTS` and `PP_COMMS_TESTS`, the old names, are no longer read |
 | `PP_COMMS_BUILD_LAB` | `OFF` | the lab's node, `pp-comms-lab-node` (with the `testing/` kits it needs; `tools/lab/README.md`) |
