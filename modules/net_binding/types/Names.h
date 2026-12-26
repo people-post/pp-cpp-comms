@@ -13,7 +13,6 @@ using namespace ::pp::delivery;
 using namespace ::pp::pricing;
 using namespace ::pp::conversation;
 using namespace ::pp::account;
-using namespace ::pp::media;
 using namespace ::pp::messaging;
 using namespace ::pp::peer_rpc;
 } // namespace pp::net_binding

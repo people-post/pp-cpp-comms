@@ -1,6 +1,7 @@
 # pp-cpp-comms: the comms modules — the records plane (content, delivery, pricing, conversation, account, messaging) and
 # the realtime plane (media, live, calls) — on pp-cpp-core, peer_rpc (a protocol on a node's port, one request and one
-# answer), net_binding, the records' ports bound to Amp and the mesh, and calls_binding, calls' ports bound to the records.
+# answer), net_binding, the records' ports bound to Amp and the mesh, calls_binding, calls' ports bound to the records, and
+# voice_binding, messaging's voice ports bound to media's devices.
 #
 # An app adds this repo's cmake/ to its module path after pp-cpp-core's, includes this file, and calls
 # pp_comms_add_modules(<names>): each named module with the modules below it, in their order. This repo's own root
@@ -18,13 +19,14 @@ set(PP_CAPABILITY_BELOW_account base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pricing)
 set(PP_CAPABILITY_BELOW_media base)
 set(PP_CAPABILITY_BELOW_live base people payment net media)
-set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account media)
+set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account)
 set(PP_CAPABILITY_BELOW_calls base people payment net media live)
-set(PP_CAPABILITY_BELOW_net_binding base people payment net content delivery peer_rpc pricing conversation account media
+set(PP_CAPABILITY_BELOW_net_binding base people payment net content delivery peer_rpc pricing conversation account
     messaging)
 set(PP_CAPABILITY_BELOW_calls_binding base people payment net content delivery pricing conversation media live calls)
+set(PP_CAPABILITY_BELOW_voice_binding base people payment net content delivery pricing conversation account media messaging)
 # The order their targets need the ones below them defined first.
-set(PP_COMMS_MODULES content delivery peer_rpc pricing conversation account media live messaging net_binding calls calls_binding)
+set(PP_COMMS_MODULES content delivery peer_rpc pricing conversation account media live messaging net_binding calls calls_binding voice_binding)
 
 include(PpCommsModule)
 
@@ -37,11 +39,15 @@ function(pp_comms_add_modules)
     endif()
     list(APPEND _pp_want ${_pp_m} ${PP_CAPABILITY_BELOW_${_pp_m}})
   endforeach()
-  # Opus and SDL3 are for media's engine and devices (pp_media), and voice messages: a GUI build's. A headless one
-  # (live alone) builds on media's types only, and adds neither.
-  if("media" IN_LIST _pp_want AND NOT PP_HEADLESS)
-    include(PpCommsDependencies) # Opus
-    include(PpCommsSdl) # SDL3 for media's devices
+  # Opus is for media's engine (pp_media) and for messaging's voice messages, SDL3 for media's devices alone: a GUI build's.
+  # A headless one (live alone) builds on media's types only, and adds neither.
+  if(NOT PP_HEADLESS)
+    if("media" IN_LIST _pp_want OR "messaging" IN_LIST _pp_want)
+      include(PpCommsDependencies) # Opus
+    endif()
+    if("media" IN_LIST _pp_want)
+      include(PpCommsSdl)
+    endif()
   endif()
   get_property(_pp_added GLOBAL PROPERTY PP_COMMS_ADDED)
   foreach(_pp_m IN LISTS PP_COMMS_MODULES)

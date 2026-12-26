@@ -4,7 +4,7 @@
 #include "messaging/voice/AudioFilePlayer.h"
 #include "messaging/voice/AudioFilePlayer_Android.h"
 
-#include "media/AndroidPlatform_Android.h"
+#include "messaging/voice/VoicePlatform_Android.h"
 
 #include <jni.h>
 
@@ -24,8 +24,8 @@ AudioFilePlayerCallbacks g_callbacks;
 
 /** Calls a static method of the running activity's class (MainActivity) with a long argument (or none). */
 bool CallActivity(const char* name, const char* signature, const jvalue* args, bool* result) {
-  JNIEnv* env = media::AndroidJniEnv();
-  jobject activity = media::AndroidActivity();
+  JNIEnv* env = AndroidVoiceJniEnv();
+  jobject activity = AndroidVoiceActivity();
   if (env == nullptr || activity == nullptr) {
     return false;
   }
@@ -62,7 +62,7 @@ public:
       g_token = token;
       g_callbacks = std::move(callbacks);
     }
-    JNIEnv* env = media::AndroidJniEnv();
+    JNIEnv* env = AndroidVoiceJniEnv();
     if (env == nullptr) {
       Forget();
       return false;

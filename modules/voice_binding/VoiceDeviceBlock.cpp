@@ -1,10 +1,8 @@
-#include "media/MediaDeviceArbiter.h"
-#include "messaging/voice/VoicePlayer.h"
-#include "messaging/voice/VoiceRecorder.h"
-#include "messaging/voice/VoiceSupport.h"
-#include "messaging/types/Names.h"
+#include "voice_binding/VoiceDevices.h"
 
-namespace pp::messaging {
+#include "voice_binding/types/Names.h"
+
+namespace pp::voice_binding {
 
 std::string VoiceDeviceBlockedBy(MediaDeviceArbiter& devices) {
   for (const MediaDeviceKind kind : {MediaDeviceKind::Mic, MediaDeviceKind::Speaker}) {
@@ -17,4 +15,4 @@ std::string VoiceDeviceBlockedBy(MediaDeviceArbiter& devices) {
   return {};
 }
 
-} // namespace pp::messaging
+} // namespace pp::voice_binding

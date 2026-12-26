@@ -28,7 +28,7 @@ records' network through it when messaging is built. Nothing in comms depends on
 
 **Paths** (`modules/net_binding/`, included as `"net_binding/…"`), namespace `pp::net_binding`.
 
-**Below it:** messaging, account, conversation, pricing, peer_rpc, delivery, content, media and the base; beside calls.
+**Below it:** messaging, account, conversation, pricing, peer_rpc, delivery, content and the base; beside calls.
 
 **Tests:** the transports over real Amp stacks (the mesh's test harness) and the maps, in the default run
 (`pp_net_binding_test`).

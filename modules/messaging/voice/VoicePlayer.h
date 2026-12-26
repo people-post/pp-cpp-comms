@@ -1,7 +1,6 @@
 #pragma once
 
 #include "common/Error.h"
-#include "media/MediaDeviceArbiter.h"
 #include "messaging/voice/OggOpus.h"
 
 #include <atomic>
@@ -14,7 +13,7 @@
 
 namespace pp::messaging {
 
-/** Where decoded 48 kHz mono s16 PCM goes. Real code: the speaker lease; tests: a recording sink. */
+/** Where decoded 48 kHz mono s16 PCM goes. Real code: the speaker (voice_binding's); tests: a recording sink. */
 class IVoicePlaybackSink {
 public:
   static constexpr int32_t kOpenBusy = 1; // a call (or a recording) has the device
@@ -30,10 +29,6 @@ public:
   virtual std::string InterruptedBy() { return {}; }
   virtual void Close() = 0;
 };
-
-/** The speaker through the arbiter. Refused while a call, a ringtone or a recording has the device. */
-std::unique_ptr<IVoicePlaybackSink> CreateArbiterVoicePlaybackSink(
-    MediaDeviceArbiter& devices = MediaDeviceArbiter::Default());
 
 enum class VoicePlayEnd {
   Finished,

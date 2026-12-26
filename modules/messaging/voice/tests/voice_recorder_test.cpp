@@ -9,7 +9,8 @@
 #include <iterator>
 #include "messaging/types/Names.h"
 
-// No test here opens a microphone: every recording reads a scripted source, or the arbiter over a fake backend.
+// No test here opens a microphone: every recording reads a scripted source (voice_binding's tests record through
+// the devices).
 
 namespace pp::messaging {
 namespace {
@@ -272,78 +273,6 @@ TEST(VoiceRecorder, OnlyOneRecordingAtATimeAndTheNextOneWorks) {
   ASSERT_TRUE(recorder.Start(ConfigIn(dir, 2)));
   ASSERT_TRUE(WaitFor([&] { return probe.Done(); }));
   EXPECT_EQ(probe.Get().duration_ms, 2000);
-}
-
-// --- through the arbiter, over a fake backend: a call and a recording exclude each other ---
-
-TEST(VoiceRecorderArbiter, ARunningCallRefusesTheMicrophoneAndNothingIsRecorded) {
-  TempDir dir;
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  AudioLeaseRequest call;
-  call.kind = MediaDeviceKind::Mic;
-  call.holder = "call-1";
-  call.format = AudioDeviceFormat{48000, 1};
-  auto call_mic = arbiter.AcquireAudio(call);
-  ASSERT_TRUE(call_mic);
-
-  RecorderProbe probe;
-  VoiceRecorder recorder([&arbiter]() { return CreateArbiterVoiceCaptureSource(arbiter); }, probe.Callbacks());
-  ASSERT_TRUE(recorder.Start(ConfigIn(dir)));
-  ASSERT_TRUE(WaitFor([&] { return probe.Done(); }));
-  EXPECT_EQ(probe.Get().end, VoiceEnd::Busy);
-  EXPECT_NE(probe.Get().error.find("call-1"), std::string::npos);
-  EXPECT_EQ(dir.FileCount(), 0u);
-}
-
-TEST(VoiceRecorderArbiter, ARecordingHoldsTheMicrophoneAgainstACallUntilItEnds) {
-  TempDir dir;
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  auto source = CreateArbiterVoiceCaptureSource(arbiter);
-  ASSERT_TRUE(source->Open([] { return true; }));
-  EXPECT_EQ(arbiter.Holders(MediaDeviceKind::Mic), std::vector<std::string>{kVoiceRecorderHolder});
-
-  AudioLeaseRequest call;
-  call.kind = MediaDeviceKind::Mic;
-  call.holder = "call-2";
-  call.format = AudioDeviceFormat{48000, 1};
-  EXPECT_FALSE(arbiter.AcquireAudio(call)); // exclusive: the call cannot take it from the recording
-  source->Close();
-  EXPECT_TRUE(arbiter.AcquireAudio(call)); // freed at the end
-}
-
-TEST(VoiceRecorderArbiter, ARingingCallInterruptsButOurOwnPlayerDoesNot) {
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  auto source = CreateArbiterVoiceCaptureSource(arbiter);
-  ASSERT_TRUE(source->Open([] { return true; }));
-  EXPECT_EQ(source->InterruptedBy(), "");
-
-  AudioLeaseRequest player;
-  player.kind = MediaDeviceKind::Speaker;
-  player.holder = kVoicePlayerHolder;
-  player.format = AudioDeviceFormat{48000, 1};
-  auto own = arbiter.AcquireAudio(player);
-  ASSERT_TRUE(own);
-  EXPECT_EQ(source->InterruptedBy(), "");
-
-  AudioLeaseRequest ring;
-  ring.kind = MediaDeviceKind::Speaker;
-  ring.holder = "ringtone";
-  ring.format = AudioDeviceFormat{48000, 1};
-  auto ringing = arbiter.AcquireAudio(ring);
-  ASSERT_TRUE(ringing);
-  EXPECT_EQ(source->InterruptedBy(), "ringtone");
-}
-
-TEST(VoiceRecorderArbiter, RecordsFromTheArbiterMicrophoneUpToTheLimit) {
-  TempDir dir;
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  RecorderProbe probe;
-  VoiceRecorder recorder([&arbiter]() { return CreateArbiterVoiceCaptureSource(arbiter); }, probe.Callbacks());
-  ASSERT_TRUE(recorder.Start(ConfigIn(dir, 1)));
-  ASSERT_TRUE(WaitFor([&] { return probe.Done(); }));
-  EXPECT_EQ(probe.Get().end, VoiceEnd::LimitReached);
-  EXPECT_EQ(probe.Get().duration_ms, 1000);
-  EXPECT_TRUE(arbiter.Holders(MediaDeviceKind::Mic).empty()); // released
 }
 
 } // namespace

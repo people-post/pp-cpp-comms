@@ -9,54 +9,13 @@
 #include <fstream>
 #include "messaging/types/Names.h"
 
-// No test here opens a speaker or a microphone: the sink is recorded in memory or comes from a fake-backend arbiter.
+// No test here opens a speaker or a microphone: the sink is recorded in memory (voice_binding's tests play
+// through the devices).
 
 namespace pp::messaging {
 namespace {
 
 using namespace voice_test;
-
-/** What a player reports. */
-struct PlayerProbe {
-  std::mutex mutex;
-  std::vector<std::pair<std::string, VoicePlayEnd>> ended;
-  std::atomic<int64_t> progress_ms{0};
-  std::atomic<int64_t> duration_ms{0};
-
-  VoicePlayerCallbacks Callbacks() {
-    VoicePlayerCallbacks cb;
-    cb.on_progress = [this](const std::string&, uint64_t, int64_t pos, int64_t total) {
-      progress_ms = pos;
-      duration_ms = total;
-    };
-    cb.on_ended = [this](const std::string& id, uint64_t, VoicePlayEnd end) {
-      std::lock_guard lock(mutex);
-      ended.emplace_back(id, end);
-    };
-    return cb;
-  }
-  size_t Count() {
-    std::lock_guard lock(mutex);
-    return ended.size();
-  }
-  std::pair<std::string, VoicePlayEnd> At(size_t i) {
-    std::lock_guard lock(mutex);
-    return ended.at(i);
-  }
-};
-
-/** A real recording of a tone, made through the recorder with a scripted source. */
-std::string MakeVoiceFile(const TempDir& dir, const int ms) {
-  RecorderProbe probe;
-  VoiceRecorder recorder([ms]() { return std::make_unique<ScriptedSource>(Tone(ms)); }, probe.Callbacks());
-  VoiceRecorderConfig config;
-  config.out_dir = (dir.path / "rec").string();
-  recorder.Start(config);
-  WaitFor([&] { return probe.last_progress_ms.load() >= ms; });
-  recorder.Finish();
-  WaitFor([&] { return probe.Done(); });
-  return probe.Get().path;
-}
 
 VoicePlayer::SinkFactory Sink(const std::shared_ptr<RecordingSink::State>& state) {
   return [state]() { return std::make_unique<RecordingSink>(state); };
@@ -310,86 +269,6 @@ TEST(VoicePlayer, TheSameClipPlayedTwiceHasTwoSerials) {
   EXPECT_NE(first, second);
   player.Stop();
   ASSERT_TRUE(WaitFor([&] { return probe.Count() == 2; }));
-}
-
-// --- through the arbiter, over a fake backend ---
-
-AudioLeaseRequest Lease(const MediaDeviceKind kind, const std::string& holder) {
-  AudioLeaseRequest request;
-  request.kind = kind;
-  request.holder = holder;
-  request.format = AudioDeviceFormat{48000, 1};
-  return request;
-}
-
-TEST(VoicePlayerArbiter, ACallInProgressRefusesPlayback) {
-  TempDir dir;
-  const std::string path = MakeVoiceFile(dir, 1500);
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  auto call_speaker = arbiter.AcquireAudio(Lease(MediaDeviceKind::Speaker, "call-1"));
-  auto call_mic = arbiter.AcquireAudio(Lease(MediaDeviceKind::Mic, "call-1"));
-  ASSERT_TRUE(call_speaker);
-  ASSERT_TRUE(call_mic);
-  PlayerProbe probe;
-  VoicePlayer player([&arbiter]() { return CreateArbiterVoicePlaybackSink(arbiter); }, probe.Callbacks());
-  player.Play("m", path, 120);
-  ASSERT_TRUE(WaitFor([&] { return probe.Count() == 1; }));
-  EXPECT_EQ(probe.At(0).second, VoicePlayEnd::Busy);
-  EXPECT_EQ(arbiter.Holders(MediaDeviceKind::Speaker), std::vector<std::string>{"call-1"}); // we took nothing
-}
-
-TEST(VoicePlayerArbiter, APlayingClipTakesThenFreesTheSpeaker) {
-  TempDir dir;
-  const std::string path = MakeVoiceFile(dir, 1500);
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  PlayerProbe probe;
-  VoicePlayer player([&arbiter]() { return CreateArbiterVoicePlaybackSink(arbiter); }, probe.Callbacks());
-  player.Play("m", path, 120);
-  ASSERT_TRUE(WaitFor([&] { return probe.Count() == 1; }, 10s));
-  EXPECT_EQ(probe.At(0).second, VoicePlayEnd::Finished);
-  EXPECT_TRUE(arbiter.Holders(MediaDeviceKind::Speaker).empty());
-}
-
-TEST(VoicePlayerArbiter, ARingingCallStopsAClipThatIsPlaying) {
-  TempDir dir;
-  const std::string path = MakeVoiceFile(dir, 2000);
-  // A speaker that keeps its queue: the clip is still playing when the ringtone arrives.
-  class FullSpeaker final : public IAudioEndpoint {
-  public:
-    int Read(void*, int) override { return 0; }
-    bool Write(const void*, int) override { return true; }
-    int Queued() const override { return 1 << 20; }
-    void Clear() override {}
-  };
-  class FullBackend final : public IMediaDeviceBackend {
-  public:
-    std::unique_ptr<IAudioEndpoint> OpenAudio(MediaDeviceKind, const AudioDeviceFormat&, const std::function<bool()>&,
-                                              std::string*) override {
-      return std::make_unique<FullSpeaker>();
-    }
-  };
-  MediaDeviceArbiter arbiter(std::make_unique<FullBackend>());
-  PlayerProbe probe;
-  VoicePlayer player([&arbiter]() { return CreateArbiterVoicePlaybackSink(arbiter); }, probe.Callbacks());
-  player.Play("m", path, 120);
-  ASSERT_TRUE(WaitFor([&] { return arbiter.Holders(MediaDeviceKind::Speaker).size() == 1; }));
-  auto ring = arbiter.AcquireAudio(Lease(MediaDeviceKind::Speaker, "ringtone"));
-  ASSERT_TRUE(ring);
-  ASSERT_TRUE(WaitFor([&] { return probe.Count() == 1; }));
-  EXPECT_EQ(probe.At(0).second, VoicePlayEnd::Interrupted);
-}
-
-TEST(VoicePlayerArbiter, ARecordingInProgressRefusesPlayback) {
-  TempDir dir;
-  const std::string path = MakeVoiceFile(dir, 1500);
-  MediaDeviceArbiter arbiter(std::make_unique<FakeBackend>());
-  auto mic = arbiter.AcquireAudio(Lease(MediaDeviceKind::Mic, kVoiceRecorderHolder));
-  ASSERT_TRUE(mic);
-  PlayerProbe probe;
-  VoicePlayer player([&arbiter]() { return CreateArbiterVoicePlaybackSink(arbiter); }, probe.Callbacks());
-  player.Play("m", path, 120);
-  ASSERT_TRUE(WaitFor([&] { return probe.Count() == 1; }));
-  EXPECT_EQ(probe.At(0).second, VoicePlayEnd::Busy);
 }
 
 /** A system player that only records what it is asked. */

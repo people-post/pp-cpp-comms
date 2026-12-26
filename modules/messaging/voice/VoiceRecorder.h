@@ -1,7 +1,6 @@
 #pragma once
 
 #include "common/Error.h"
-#include "media/MediaDeviceArbiter.h"
 
 #include <atomic>
 #include <cstdint>
@@ -13,11 +12,7 @@
 
 namespace pp::messaging {
 
-/** Holder names a voice message takes on the media device arbiter. */
-inline constexpr const char* kVoiceRecorderHolder = "voice-recorder";
-inline constexpr const char* kVoicePlayerHolder = "voice-player";
-
-/** Where the recorder gets 48 kHz mono s16 PCM. Real code: the microphone lease; tests: a script. */
+/** Where the recorder gets 48 kHz mono s16 PCM. Real code: the microphone (voice_binding's); tests: a script. */
 class IVoiceCaptureSource {
 public:
   /** Error::code of an Open() that failed because something else holds the microphone (a call). */
@@ -34,10 +29,6 @@ public:
   virtual std::string InterruptedBy() { return {}; }
   virtual void Close() = 0;
 };
-
-/** The microphone through the arbiter, exclusive with calls. */
-std::unique_ptr<IVoiceCaptureSource> CreateArbiterVoiceCaptureSource(
-    MediaDeviceArbiter& devices = MediaDeviceArbiter::Default());
 
 enum class VoiceEnd {
   Sent,         // the person stopped it (release / Send): the file is ready

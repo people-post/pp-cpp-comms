@@ -30,7 +30,7 @@ hub/MessagingContactsPorts.h
 hub/MessagingUiPorts.h
 hub/MessagingCompatPorts.h
 # Voice messages and sound files, which the screens drive: recording and playing a clip, the gesture and touch-and-hold,
-# the clip's file, the system's player for sound files, what blocks voice now, and the audio session shared with calls.
+# the clip's file, the system's player for sound files. The microphone, the speaker and the audio session: voice_binding's.
 voice/VoicePlayer.h
 voice/VoiceRecorder.h
 voice/VoiceGesture.h
@@ -40,7 +40,6 @@ voice/AudioFilePlayer.h
 # Android: the app binds its audio-file player class's native callbacks here (RegisterAudioFilePlayerNatives).
 voice/AudioFilePlayer_Android.h
 voice/VoiceSupport.h
-voice/VoiceAudioSession.h
 
 [composition]
 # Attachments' content-store binding (the demo data writes through it).
