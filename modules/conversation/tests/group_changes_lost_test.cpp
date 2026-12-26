@@ -126,6 +126,14 @@ TEST_F(GroupChangesLostTest, NoneIsLostBeforeAStatementSettlesIt) {
   EXPECT_EQ(Kinds(Takes(Statement(7))), std::vector<Kind>{Kind::Add});
 }
 
+TEST_F(GroupChangesLostTest, OneThatDoesNotCountHereIsNotLostWhileItIsHeld) {
+  for (const char* link : {"link-1", "link-2", "link-3"}) { // one more than an account may have
+    Holds(carol.LinkAdd(link));
+  }
+  EXPECT_TRUE(Takes(Statement(6, [](GroupRosterStatement& s) { s.change_floor_epoch = 5; })).empty());
+  EXPECT_EQ(roster.ListGroupChanges(kGroupId).value().size(), 3u) << "the owner may still take it in";
+}
+
 TEST_F(GroupChangesLostTest, OneNamedAsFoldedThatDidNotCountIsLost) {
   const GroupChange add = carol.Add(erin.Id());
   Holds(add);
@@ -269,7 +277,9 @@ TEST_F(GroupChangesLostTest, TheLineSaysThisDevicesOwnAndNoOthers) {
       carol.Rename("Walkers", 2), carol.AddByLink(erin.Id(), "link-1"),      carol.LinkAdd("link-1")};
   const std::string device = carol.Device().peer_id;
   ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, lost, carol.Id(), device));
-  ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, {dave.Rename("Climbers", 2)}, carol.Id(), device));
+  GroupChange another = dave.Rename("Climbers", 2);
+  another.signer_device = device;
+  ASSERT_TRUE(group_change_lines::AppendLost(store, kGroupId, {another}, carol.Id(), device));
   const auto rows = store.GetMessages(thread->id).value();
   ASSERT_EQ(rows.size(), 1u) << "and no empty line";
   const auto said = GroupMembershipCodec::DecodeGroupChangesLostFromMessage(rows.front());
