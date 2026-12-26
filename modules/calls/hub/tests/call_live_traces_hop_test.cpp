@@ -302,25 +302,25 @@ TEST_F(HopTraceTest, ShutOutWhenTheKeyMovedOnWithoutUs) {
 TEST_F(HopTraceTest, BehindTheKeyWithAnotherTheLineSaysReconnectingAndTheCallGoesOn) {
   JoinAndTalk();
   sim_.Advance(1'000);
-  EXPECT_EQ(topo_->ShownRecovery(), CallRecovery::None);
+  EXPECT_FALSE(topo_->BehindKey());
   members_["A"].keys[3] = EpochKey(3);
   members_["A"].seal_epoch = 3; // A moved on; B and C did not hear of it
   sim_.Advance(6'500);
-  EXPECT_EQ(topo_->ShownRecovery(), CallRecovery::None) << "a late key, and its second resend, say nothing";
+  EXPECT_FALSE(topo_->BehindKey()) << "a late key, and its second resend, say nothing";
   const auto told = [this] { // how often C's path said that what its screen shows changed
     const auto lines = sim_.Trace().Of("C");
     return std::count_if(lines.begin(), lines.end(), [](const auto& line) { return line.what == "report changed"; });
   };
   const auto told_before = told();
   sim_.Advance(4'500);
-  EXPECT_EQ(topo_->ShownRecovery(), CallRecovery::BehindKey);
+  EXPECT_TRUE(topo_->BehindKey());
   EXPECT_GT(told(), told_before) << "and the screen is told to look";
   EXPECT_EQ(topo_->Recovery(), CallRecovery::None) << "no decision goes by it";
   const size_t heard = members_["B"].opened["C"][1];
   sim_.Advance(30'000);
   EXPECT_GT(members_["B"].opened["C"][1], heard + 500) << "C is heard all along by whoever has its key";
   EXPECT_TRUE(topo_->IsSfuAttached());
-  EXPECT_EQ(topo_->ShownRecovery(), CallRecovery::BehindKey);
+  EXPECT_TRUE(topo_->BehindKey());
 
   net_.SetLinkUp("C", "relay", false); // its seat goes too: that is what the line is about then
   bool recovering = false;
@@ -329,7 +329,7 @@ TEST_F(HopTraceTest, BehindTheKeyWithAnotherTheLineSaysReconnectingAndTheCallGoe
     recovering = topo_->Recovery() != CallRecovery::None;
   }
   ASSERT_TRUE(recovering);
-  EXPECT_EQ(topo_->ShownRecovery(), topo_->Recovery());
+  EXPECT_FALSE(topo_->BehindKey());
   net_.SetLinkUp("C", "relay", true);
   sim_.Advance(20'000);
   ASSERT_EQ(topo_->Recovery(), CallRecovery::None);
@@ -337,7 +337,7 @@ TEST_F(HopTraceTest, BehindTheKeyWithAnotherTheLineSaysReconnectingAndTheCallGoe
   MembersTake(3, /*seal=*/true);
   CTakes(3, CallMediaKeyOrigin::Taken);
   sim_.Advance(5'000);
-  EXPECT_EQ(topo_->ShownRecovery(), CallRecovery::None) << "the key came";
+  EXPECT_FALSE(topo_->BehindKey()) << "the key came";
   Finish("");
 }
 

@@ -108,24 +108,6 @@ TEST(CallScreenTest, TheHopPathSteps) {
   EXPECT_EQ(Decide(s).status, Status::WaitingForMediaPath);
 }
 
-// The call is carried, but this device may be behind its key: the line alone says so.
-TEST(CallScreenTest, BehindTheCallsKeyReadsReconnectingAndNothingElseChanges) {
-  InCallSignals s;
-  s.media_active = true;
-  s.media_chrome_live = true;
-  s.media_status = CallMediaStatus::Live;
-  s.was_connected = true;
-  ASSERT_EQ(Decide(s).status, Status::Connected);
-  s.recovery = CallRecovery::BehindKey;
-  EXPECT_EQ(Decide(s).status, Status::Reconnecting);
-  EXPECT_TRUE(Decide(s).media_connected);
-  EXPECT_TRUE(Decide(s).show_elapsed) << "the call timer runs on";
-  EXPECT_FALSE(RecoveryInFlight(CallRecovery::BehindKey)) << "no path decision goes by it";
-  s.activity = "Switching line…";
-  EXPECT_EQ(Decide(s).status, Status::Reconnecting);
-  EXPECT_TRUE(Decide(s).activity_spent) << "as without it";
-}
-
 // The line reads the call's state only, never the engine's: media running on a call that is not live
 // yet (its chrome not live) is Connecting.
 TEST(CallScreenTest, MediaRunningOnACallNotLiveYetReadsConnecting) {

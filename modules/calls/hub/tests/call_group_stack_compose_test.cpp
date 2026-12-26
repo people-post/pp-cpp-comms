@@ -1097,29 +1097,31 @@ TEST_F(CallGroupStackComposeTest, TwoWhoMissedTheKeyReadReconnectingUntilItComes
            CallControlCodec::ControlTypeFromMessage(env.msg) == CallControlType::CallMediaKey;
   };
   sides_[kA].ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
-  const auto both_read = [&](const CallRecovery recovery) {
-    return sides_[without[0]].ui->Recovery() == recovery && sides_[without[1]].ui->Recovery() == recovery;
+  const auto both_read = [&](const bool behind) {
+    return sides_[without[0]].ui->BehindKey() == behind && sides_[without[1]].ui->BehindKey() == behind;
   };
   DrainUntil(
       [&]() {
         PumpWire();
-        return both_read(CallRecovery::BehindKey);
+        return both_read(true);
       },
       25'000);
-  EXPECT_TRUE(both_read(CallRecovery::BehindKey)) << Describe(call_id);
-  EXPECT_NE(sides_[remaining[0]].ui->Recovery(), CallRecovery::BehindKey) << "it hears neither, and is cut off";
+  EXPECT_TRUE(both_read(true)) << Describe(call_id);
+  EXPECT_FALSE(sides_[remaining[0]].ui->BehindKey()) << "it hears neither, and is cut off";
   for (const size_t side : without) {
     EXPECT_EQ(sides_[side].ui->Phase(), CallPhase::InCall) << "the call goes on";
+    EXPECT_EQ(sides_[side].ui->Recovery(), CallRecovery::None) << "and every reader but the line sees it as it was";
+    EXPECT_EQ(sides_[side].ui->MediaStatus(), CallMediaStatus::Live);
   }
 
   hold_ = nullptr; // the key goes again with the roster
   DrainUntil(
       [&]() {
         PumpWire();
-        return both_read(CallRecovery::None);
+        return both_read(false);
       },
       45'000);
-  EXPECT_TRUE(both_read(CallRecovery::None)) << Describe(call_id);
+  EXPECT_TRUE(both_read(false)) << Describe(call_id);
 }
 
 // C has not heard that the owner left, so the next owner's refusal does not count for it. B has put it out all the same,

@@ -292,6 +292,7 @@ void CallStack::PublishUiState() {
       state.failed_call = *failed->Failure();
     }
     state.recovery = call_device_->Recovery();
+    state.behind_key = call_device_->BehindKey();
     state.last_media_error = call_device_->PeekLastMediaError();
     state.hop_health = call_device_->HopHealth();
     state.session = call_device_->SessionView();

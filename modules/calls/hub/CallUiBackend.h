@@ -160,6 +160,8 @@ public:
   /** The whole snapshot, for readers that want one consistent view. */
   std::shared_ptr<const CallUiState> State() const;
   CallRecovery Recovery() const { return State()->recovery; }
+  /** For the call's line alone (CallUiState::behind_key). */
+  bool BehindKey() const { return State()->behind_key; }
   /** A hop-path recovery is in progress (not None / HopLost). */
   bool IsAwaitingSfuRecovery() const { return RecoveryInFlight(Recovery()); }
   /** The last call that ended on a media failure (empty: none) and its end record (LiveCall::Failure). */

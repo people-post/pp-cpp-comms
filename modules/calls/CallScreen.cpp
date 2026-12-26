@@ -139,8 +139,7 @@ std::vector<std::string> LostConnection(const CallScreen& before, const CallScre
 InCallStatus DecideInCallStatus(const InCallSignals& s) {
   using Status = CallScreen::Status;
   InCallStatus out;
-  const bool behind = s.recovery == CallRecovery::BehindKey; // the call is carried all the same: its line only
-  const bool recovering = s.recovery != CallRecovery::None && !behind;
+  const bool recovering = s.recovery != CallRecovery::None;
   // Connected when the call's media is live (InCall + DirectLive|HopLive): the call's own state, not
   // the seat's (a reattach keeps the seat bound while nothing flows).
   out.media_connected = s.media_chrome_live;
@@ -159,8 +158,8 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
     out.show_elapsed = true;
   } else if (activity) {
     out.status = Status::Activity;
-  } else if (s.media_status == CallMediaStatus::Reconnecting || (behind && out.media_connected)) {
-    // k4: the call lost its path and waits for a new one, or may be behind its key; the call timer keeps running.
+  } else if (s.media_status == CallMediaStatus::Reconnecting) {
+    // k4: the call lost its path and waits for a new one; the call timer keeps running.
     out.status = Status::Reconnecting;
     out.show_elapsed = true;
   } else if (out.media_connected) {

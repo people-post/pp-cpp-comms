@@ -146,8 +146,11 @@ public:
   bool IsSoftMigrateInFlight() const;
   /** Why the hop path is being recovered, for the screen (one reason; path decisions use the above). */
   CallRecovery Recovery() const;
-  /** What the screen says of it: Recovery, or that this device may be behind the call's key (BehindKey). */
-  CallRecovery ShownRecovery() const;
+  /**
+   * The hop carries the call, but as many of the others send what no key held here opens as send what one does: this
+   * device may be behind the call's key. For the call's line alone ("Reconnecting…"): no decision goes by it.
+   */
+  bool BehindKey() const;
   bool IsSfuAttachWaitActive() const;
 
   void BeginSfuAttachWait(const std::string& call_id);

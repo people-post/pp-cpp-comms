@@ -168,9 +168,8 @@ CallRecovery CallHopPath::Recovery() const {
   return CallRecovery::None;
 }
 
-CallRecovery CallHopPath::ShownRecovery() const {
-  const CallRecovery recovery = Recovery();
-  return recovery == CallRecovery::None && session_.Liveness().Behind() ? CallRecovery::BehindKey : recovery;
+bool CallHopPath::BehindKey() const {
+  return Recovery() == CallRecovery::None && session_.Liveness().Behind();
 }
 
 bool CallHopPath::IsSfuAttachWaitActive() const {
@@ -437,7 +436,7 @@ void CallHopPath::OnLiveEvent(const live_event::CutOff& cut_off) {
 }
 
 void CallHopPath::OnLiveEvent(const live_event::Behind& /*behind*/) {
-  reports_.Emit(hop_report::Changed{call_id_}); // the call's line (ShownRecovery)
+  reports_.Emit(hop_report::Changed{call_id_}); // the call's line (BehindKey)
 }
 
 void CallHopPath::OnLiveEvent(const live_event::TakenAsGone& /*taken*/) {
