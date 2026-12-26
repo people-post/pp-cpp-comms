@@ -5,10 +5,13 @@
 #include "common/Error.h"
 #include "common/Module.h"
 
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 #include "delivery/types/Names.h"
@@ -71,6 +74,15 @@ public:
   bool FreeByCard(const std::string& account_id);
   /** Fetch `account_id`'s newest card and give its relays (blocking, bounded). */
   std::vector<AccountCardRelay> Refresh(const std::string& account_id);
+  /**
+   * The same, for a card that may have changed: not when it was fetched this way under kRefreshAgainAfterMs ago, and a
+   * fetch that runs is waited for, kRefreshWaitMs at most. So relays that make us doubt a card cost one fetch a minute.
+   */
+  void RefreshIfDue(const std::string& account_id);
+  static constexpr int64_t kRefreshAgainAfterMs = 60 * 1000;
+  static constexpr int64_t kRefreshWaitMs = 12 * 1000;
+  /** Test: the clock of RefreshIfDue (monotonic ms). */
+  void SetClock(std::function<int64_t()> now_ms);
   /** For the relay sends (RelaySendCoordinator::SetRoutes); valid while this lives. */
   RelayRoutes Routes();
 
@@ -85,6 +97,11 @@ private:
   std::mutex mutex_;
   std::vector<std::string> directories_;
   std::function<std::vector<std::string>(const std::string& account_id)> starting_;
+  std::function<int64_t()> now_ms_;
+  /** RefreshIfDue: the accounts being fetched, and when each was last (monotonic ms). */
+  std::set<std::string> refreshing_;
+  std::map<std::string, int64_t> refreshed_at_;
+  std::condition_variable refreshed_;
 };
 
 } // namespace pp::delivery

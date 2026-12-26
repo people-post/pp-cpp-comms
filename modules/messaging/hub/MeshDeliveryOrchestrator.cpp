@@ -289,7 +289,7 @@ void MeshDeliveryOrchestrator::NotePaymentRequired(const std::string& recipient,
   // relay's word does.
   log().info << "relay refused a stranger's send: " << pp::logging::LogId(recipient) << " charges floor=" << floor;
   AppRuntime::PostWorkerNormal(copies_lifetime_.Bind([this, recipient, floor]() {
-    (void)delivery_.Recipients().Refresh(recipient);
+    delivery_.Recipients().RefreshIfDue(recipient);
     if (!initiation_billing_ || delivery_.RelayGrants().GrantFor(recipient)) {
       return; // whose grant we hold does not charge us, whatever their relays say
     }
@@ -306,7 +306,7 @@ RelayRoutes MeshDeliveryOrchestrator::RecipientRelayRoutes() {
   RelayRoutes routes = delivery_.RecipientRelayRoutes();
   routes.refresh_later = [this](const std::string& recipient) {
     AppRuntime::PostWorkerNormal(
-        copies_lifetime_.Bind([this, recipient]() { (void)delivery_.Recipients().Refresh(recipient); }));
+        copies_lifetime_.Bind([this, recipient]() { delivery_.Recipients().RefreshIfDue(recipient); }));
   };
   return routes;
 }
