@@ -26,7 +26,7 @@
 #include "delivery/DirectChatTargetFromContact.h"
 #include "core/people/PeerDisplayLabel.h"
 #include "pricing/InitiationBillingCodec.h"
-#include "pricing/InitiationPricing.h"
+#include "pricing/InitiationOffers.h"
 #include "pricing/types/PricingTypes.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ChatPayloadValidator.h"
@@ -1740,19 +1740,16 @@ Roe<void> MeshDeliveryOrchestrator::StartNextPairEpochIfRestored(const PeerSessi
 
 Roe<void> MeshDeliveryOrchestrator::PrepareDirectDispatch(const Thread& thread, const bool system_control) {
   // First initiate blocked when peer floor > 0 and payment rails unavailable.
-  if (!system_control && initiation_billing_ && !initiation_billing_->IsOpen(thread.peer_identity_value)) {
-    const InitiationPeerBilling billing = initiation_billing_->Get(thread.peer_identity_value);
-    const int64_t offer = InitiationPricing::DefaultOfferForFloor(billing.floor_minor);
-    if (auto payable = InitiationPricing::CheckOutboundPayable(offer); !payable) {
-      return payable.error();
+  if (!system_control) {
+    InitiationOffers offers(initiation_billing_, identity_);
+    const auto due = offers.OfferTo(thread.peer_identity_value);
+    if (!due) {
+      return due.error();
     }
-    if (auto floor_ok = InitiationPricing::CheckOfferAgainstFloor(offer, billing.floor_minor); !floor_ok) {
-      return floor_ok.error();
-    }
-    if (offer > 0) {
-      (void)initiation_billing_->MarkOffered(thread.peer_identity_value, offer, billing.floor_minor);
-    } else {
-      (void)initiation_billing_->MarkOpen(thread.peer_identity_value);
+    if (*due && (*due)->amount_minor > 0) {
+      offers.NoteOffered(thread.peer_identity_value, **due);
+    } else if (*due) {
+      offers.NoteOpen(thread.peer_identity_value); // free: a message to them opens the pair
     }
   }
   if (thread.kind == ThreadKind::Direct && thread.channel == ThreadChannel::E2ePublic) {

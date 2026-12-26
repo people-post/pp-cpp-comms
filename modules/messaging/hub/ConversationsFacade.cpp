@@ -14,7 +14,7 @@
 #include "messaging/voice/AudioContainerSniff.h"
 #include "core/base/PathUtf8.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "pricing/InitiationPricing.h"
+#include "pricing/InitiationOffers.h"
 #include "core/net/RegistrationClient.h"
 #include "account/hub/PeopleSearch.h"
 #include "core/crypto/RecoveryPhrase.h"
@@ -1188,12 +1188,8 @@ bool ConversationsFacade::IsInitiationOutboundBlocked(const std::string& peer_id
   if (peer_identity.empty()) {
     return false;
   }
-  auto* store = hub_.InitiationBilling();
-  if (!store || store->IsOpen(peer_identity)) {
-    return false;
-  }
-  const int64_t offer = InitiationPricing::DefaultOfferForFloor(store->Get(peer_identity).floor_minor);
-  return !CanPayAmount(offer);
+  InitiationBillingStore* const book = hub_.InitiationBilling();
+  return book && !InitiationOffers(book, hub_.Identity()).OfferTo(peer_identity); // no book: no profile open
 }
 
 int64_t ConversationsFacade::InitiationFloorOf(const std::string& peer_identity) {
