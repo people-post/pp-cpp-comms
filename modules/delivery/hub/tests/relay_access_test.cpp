@@ -75,7 +75,7 @@ TEST(OurRelaysTest, WithoutPortsMessagingIsNotUpAndNoAccountIsRegistered) {
 
 // The stores a device may ask unasked, by relay id: the relay the app comes with, once its certificate proves its id.
 TEST(OurRelaysTest, TheAppsRelayGivesItsStoreOnceItProvesItsId) {
-  const auto dir = std::filesystem::temp_directory_path() / "pp_relay_access_stores";
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_relay_access_stores_" + pp::util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   {
