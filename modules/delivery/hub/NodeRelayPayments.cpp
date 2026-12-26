@@ -6,14 +6,16 @@
 #include "common/Logger.h"
 #include "common/Utilities.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
 
-NodeRelayPayments::NodeRelayPayments(OurNodeRelaysStore& store, Ports ports)
-    : store_(store), ports_(std::move(ports)) {}
+NodeRelayPayments::NodeRelayPayments(OurNodeRelaysStore& store, RelayOfferMarks& marks, Ports ports)
+    : store_(store), marks_(marks), ports_(std::move(ports)) {}
 
 int64_t NodeRelayPayments::Now() const {
   return ports_.now_ms ? ports_.now_ms() : util::NowUnixMs();
@@ -63,21 +65,22 @@ Roe<RelayOffersAnswer> NodeRelayPayments::ReadOffers(const RelayId& relay_id, co
   if (!key || key->empty()) {
     return Error("node relay: its owner's key is not known");
   }
-  return RelayPaymentClient(reach.transport, reach.audience).OffersAnswer(relay_id, owner, *key);
+  return RelayPaymentClient(reach.transport, reach.audience).OffersAnswer(relay_id, owner, *key, marks_);
 }
 
-Roe<std::optional<RelayOffer>> NodeRelayPayments::FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
-                                                               const std::string& owner) const {
+Roe<NodeRelayPayments::ForFriends> NodeRelayPayments::FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
+                                                                   const std::string& owner) const {
   auto answer = ReadOffers(relay_id, reach, owner);
   if (!answer) {
     return answer.error();
   }
   for (const RelayOffer& offer : answer->offers) {
     if (offer.who == RelayOfferWho::Friends) {
-      return std::optional<RelayOffer>(offer);
+      return ForFriends{.offer = offer};
     }
   }
-  return std::optional<RelayOffer>(); // none: the relay is free
+  const std::vector<RelayOfferWho>& older = answer->older_than_seen;
+  return ForFriends{.not_current = std::find(older.begin(), older.end(), RelayOfferWho::Friends) != older.end()};
 }
 
 Roe<RelayOffersAnswer> NodeRelayPayments::OffersAnswer(const RelayId& relay_id) {
@@ -96,6 +99,9 @@ Roe<std::vector<RelayOffer>> NodeRelayPayments::Offers(const RelayId& relay_id) 
   auto answer = OffersAnswer(relay_id);
   if (!answer) {
     return answer.error();
+  }
+  if (!answer->older_than_seen.empty()) {
+    return Error(kOfferNotCurrent); // a list without it would read as no price
   }
   return std::move(answer->offers);
 }
@@ -139,7 +145,11 @@ Roe<RelayOfferSetResult> NodeRelayPayments::SetOfferResult(const RelayId& relay_
   if (!offer) {
     return offer.error();
   }
-  return RelayPaymentClient(reach->transport, reach->audience).OfferSet(*offer);
+  auto result = RelayPaymentClient(reach->transport, reach->audience).OfferSet(*offer);
+  if (result && result->outcome == RelayOfferSetOutcome::kTaken) {
+    marks_.Note({*offer}); // our own word: an older one of ours is not current from now on
+  }
+  return result;
 }
 
 Roe<RelayEndSetOutcome> NodeRelayPayments::SetEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
@@ -183,8 +193,10 @@ Roe<RelayPayQuoteResult> NodeRelayPayments::Ask(const NodeRelayReach& reach, con
 }
 
 NodeRelayPayment NodeRelayPayments::Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
-                                            const std::optional<RelayOffer>& offer) const {
-  NodeRelayPayment payment{.outcome = answer.outcome, .quote = answer.quote, .offer = offer};
+                                            const ForFriends& friends) const {
+  const std::optional<RelayOffer>& offer = friends.offer;
+  NodeRelayPayment payment{
+      .outcome = answer.outcome, .quote = answer.quote, .offer = offer, .offer_not_current = friends.not_current};
   if (answer.membership == RelayMembership::kRevoked) {
     payment.revoked = true;
     if (ports_.revoked) {
@@ -227,6 +239,10 @@ Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const ui
     auto offer = FriendsOffer(relay_id, *reach, relay->owner);
     if (!offer) {
       return offer.error();
+    }
+    if (offer->not_current) {
+      logging::getLogger("NodeRelays").warning << "the node relay serves an older offer than one seen: no quote";
+      return Error(kOfferNotCurrent);
     }
     auto answer = Ask(*reach, periods, relay->invite);
     if (!answer) {

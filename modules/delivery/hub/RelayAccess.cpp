@@ -3,6 +3,8 @@
 #include "delivery/hub/PushDeviceCoordinator.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/net/certificate/RelayOrigins.h"
+#include "core/net/certificate/RelayOwnership.h"
+#include "core/people/OwnedRelays.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
 
@@ -622,6 +624,27 @@ std::optional<ProviderRegistrar> RelayAccess::Registrar(const std::string& name)
     return node_relays_.Registrar(name);
   }
   return clients_.Registrar(name);
+}
+
+std::string RelayAccess::ProviderOf(
+    const std::string& name,
+    const std::function<std::optional<AccountCard>(const std::string& account)>& card_of) const {
+  if (IsNodeRelayKey(name)) {
+    return node_relays_.OwnerAt(name);
+  }
+  const std::shared_ptr<RelayPins> pins = Pins();
+  const std::optional<RelayId> relay_id = pins ? pins->PinnedRelayId(name) : std::nullopt;
+  const std::optional<RelayCertificate> certificate = relay_id ? pins->CertificateFor(*relay_id) : std::nullopt;
+  const std::string owner = certificate ? RelayCertificateOwner(*certificate).value_or("") : std::string();
+  if (owner.empty() || !card_of) {
+    return {};
+  }
+  const std::optional<AccountCard> card = card_of(owner);
+  if (!card) {
+    return {};
+  }
+  const auto owned = ReadOwnedRelays(card->ext);
+  return owned && OwnsRelayBothWays(owner, *owned, *certificate) ? owner : std::string();
 }
 
 std::vector<RelayAccess::StoreRelay> RelayAccess::StoreRelays() const {

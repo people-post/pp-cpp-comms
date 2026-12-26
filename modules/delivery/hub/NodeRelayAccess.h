@@ -115,6 +115,8 @@ public:
   /** The card's node-relay entries (amp_relays; owned_relays: those naming `account_id` as owner). */
   std::vector<AmpRelay> CardEntries() const;
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
+  /** The owner of our relay of `key` (NodeRelayKey), as its Add checked it; "" for one not ours. */
+  std::string OwnerAt(const std::string& key) const;
   /** How contacts deliver to us (our card's `delivery`). */
   DeliveryMode Delivery() const;
   /**
@@ -207,6 +209,8 @@ private:
 
   Ports ports_;
   std::unique_ptr<OurNodeRelaysStore> store_;
+  /** The newest offer seen of each relay (`<data_dir>/relay_offer_marks.json`). */
+  std::unique_ptr<RelayOfferMarks> offer_marks_;
   std::unique_ptr<NodeRelaysWorkflow> workflow_;
   std::unique_ptr<RelayInvites> invites_;
   std::unique_ptr<NodeRelayPayments> payments_;
