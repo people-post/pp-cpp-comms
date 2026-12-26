@@ -1,0 +1,10 @@
+# What an app may include of voice_binding (checked by the app's own include check). It moves with the module: its public
+# surface.
+
+[app]
+# The microphone and the speaker for the recorder and the player, who else has them now, and the audio session shared with
+# calls.
+VoiceDevices.h
+VoiceAudioSession.h
+# Android: what the app calls once at its start, where it registers the sound file player's natives.
+AndroidVoice_Android.h

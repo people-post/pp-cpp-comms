@@ -1,10 +1,10 @@
 # The messaging module: chat on top of delivery — the inbox, its stores' ports, attachments, history and the
 # conversations hub; voice messages. Includes read "messaging/…", namespace pp::messaging (cpp-source-layout CS001,
-# CS006). It uses account, conversation, delivery, pricing, content, media and what is below them; its targets link only
+# CS006). It uses account, conversation, delivery, pricing, content and what is below them; its targets link only
 # what they name (no pp_base / pp_feature bundles).
 pp_comms_module(messaging)
 
-# Built with the app only: its voice messages need media's devices; its stores are the app's, behind ports.
+# Built with the app only: its voice messages need Opus, which a GUI build brings; its stores are the app's, behind ports.
 if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_messaging
     SOURCES
@@ -62,20 +62,19 @@ if(NOT PP_HEADLESS)
   endif()
   pp_add_test_subdirectory(tests)
 
-  # Voice messages: recording and playing a clip as Ogg Opus, the touch-and-hold gesture, and the audio session they
-  # share with calls, on the media module's device leases.
+  # Voice messages: recording and playing a clip as Ogg Opus, and the touch-and-hold gesture. The microphone and the
+  # speaker come through ports (IVoiceCaptureSource, IVoicePlaybackSink), which voice_binding answers.
   pp_comms_add_library(pp_messaging_voice
     SOURCES
       voice/AudioContainerSniff.cpp
       voice/AudioFilePlayer.cpp
       voice/OggOpus.cpp
-      voice/VoiceAudioSession.cpp
-      voice/VoiceDeviceBlock.cpp
       voice/VoiceFile.cpp
       voice/VoicePlayer.cpp
       voice/VoiceRecorder.cpp
     PUBLIC_LIBS
-      pp_media)
+      pp_core_base
+      Opus::opus)
   # Sound-file attachments (MP3 ...) play through the system's player: AVAudioPlayer on Apple, MediaPlayer on
   # Android; elsewhere they open in the system's app. Their card's title, artist and cover come from the system's tag
   # reader (AVAsset / MediaMetadataRetriever); elsewhere the card shows the name and a placeholder.
@@ -84,7 +83,8 @@ if(NOT PP_HEADLESS)
     target_link_libraries(pp_messaging_voice PRIVATE "-framework AVFoundation" "-framework CoreMedia"
                                                      "-framework Foundation")
   elseif(ANDROID)
-    target_sources(pp_messaging_voice PRIVATE voice/AudioFilePlayer_Android.cpp voice/AudioFileTags_Android.cpp)
+    target_sources(pp_messaging_voice PRIVATE voice/AudioFilePlayer_Android.cpp voice/AudioFileTags_Android.cpp
+                                              voice/VoicePlatform_Android.cpp)
   else()
     target_sources(pp_messaging_voice PRIVATE voice/AudioFilePlayer_Default.cpp voice/AudioFileTags_Default.cpp)
   endif()

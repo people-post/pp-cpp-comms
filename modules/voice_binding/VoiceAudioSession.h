@@ -1,8 +1,8 @@
 #pragma once
 
-#include "messaging/types/Names.h"
+#include "voice_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::voice_binding {
 
 /**
  * The phone's audio session for voice messages. It forwards to the three voice functions of
@@ -26,4 +26,4 @@ void Release();
 
 } // namespace VoiceAudioSession
 
-} // namespace pp::messaging
+} // namespace pp::voice_binding

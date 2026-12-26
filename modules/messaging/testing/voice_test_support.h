@@ -1,6 +1,5 @@
 #pragma once
 
-#include "media/MediaDeviceArbiter.h"
 #include "messaging/voice/VoicePlayer.h"
 #include "messaging/voice/VoiceRecorder.h"
 
@@ -14,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "messaging/types/Names.h"
 
@@ -201,33 +201,46 @@ private:
   std::shared_ptr<State> state_;
 };
 
-/** Backend for the arbiter with no hardware: a mic that gives silence and a speaker that swallows. */
-class FakeBackend final : public IMediaDeviceBackend {
-public:
-  class Mic final : public IAudioEndpoint {
-  public:
-    int Read(void* dst, int bytes) override {
-      std::memset(dst, 0, static_cast<size_t>(bytes));
-      return bytes;
-    }
-    bool Write(const void*, int) override { return false; }
-    int Queued() const override { return 0; }
-    void Clear() override {}
-  };
-  class Speaker final : public IAudioEndpoint {
-  public:
-    int Read(void*, int) override { return 0; }
-    bool Write(const void*, int) override { return true; }
-    int Queued() const override { return 0; }
-    void Clear() override {}
-  };
-  std::unique_ptr<IAudioEndpoint> OpenAudio(MediaDeviceKind kind, const AudioDeviceFormat&,
-                                            const std::function<bool()>&, std::string*) override {
-    if (kind == MediaDeviceKind::Mic) {
-      return std::make_unique<Mic>();
-    }
-    return std::make_unique<Speaker>();
+/** What a player reports. */
+struct PlayerProbe {
+  std::mutex mutex;
+  std::vector<std::pair<std::string, VoicePlayEnd>> ended;
+  std::atomic<int64_t> progress_ms{0};
+  std::atomic<int64_t> duration_ms{0};
+
+  VoicePlayerCallbacks Callbacks() {
+    VoicePlayerCallbacks cb;
+    cb.on_progress = [this](const std::string&, uint64_t, int64_t pos, int64_t total) {
+      progress_ms = pos;
+      duration_ms = total;
+    };
+    cb.on_ended = [this](const std::string& id, uint64_t, VoicePlayEnd end) {
+      std::lock_guard lock(mutex);
+      ended.emplace_back(id, end);
+    };
+    return cb;
+  }
+  size_t Count() {
+    std::lock_guard lock(mutex);
+    return ended.size();
+  }
+  std::pair<std::string, VoicePlayEnd> At(size_t i) {
+    std::lock_guard lock(mutex);
+    return ended.at(i);
   }
 };
+
+/** A real recording of a tone, made through the recorder with a scripted source. */
+inline std::string MakeVoiceFile(const TempDir& dir, const int ms) {
+  RecorderProbe probe;
+  VoiceRecorder recorder([ms]() { return std::make_unique<ScriptedSource>(Tone(ms)); }, probe.Callbacks());
+  VoiceRecorderConfig config;
+  config.out_dir = (dir.path / "rec").string();
+  recorder.Start(config);
+  WaitFor([&] { return probe.last_progress_ms.load() >= ms; });
+  recorder.Finish();
+  WaitFor([&] { return probe.Done(); });
+  return probe.Get().path;
+}
 
 } // namespace pp::messaging::voice_test

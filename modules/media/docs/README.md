@@ -14,7 +14,7 @@ platform files include SDL: `SdlMediaDeviceBackend`, `SdlAudioBootstrap`, `SdlAu
 `PlatformLog`, `AndroidPlatform_Android` and the per-platform audio session, permission and camera-orientation files.
 `pp_media` links SDL privately, so the modules above cannot include it: they reach the platform through media —
 `PlatformLog` (the platform's own log: the console, logcat), `LoadWavAsMonoS16` (calls' ring sound) and
-`AndroidJniEnv` / `AndroidActivity` (messaging's voice files' Java glue). A camera is named by the backend's id as a
+`AndroidJniEnv` / `AndroidActivity` (the Java glue of messaging's sound files, which voice_binding gives them). A camera is named by the backend's id as a
 `uint32_t` (`ResolveCameraCaptureTransform`). SDL's camera and audio are media's concern in pp-cpp-sdl: their patches
 there are reviewed here.
 

@@ -16,10 +16,10 @@ links are held by the build itself (a module linking a pp_* target above it fail
 brackets is held to the same rules when its first folder is a module, pp-cpp-core or the network: modules/ is on every
 module's include path, so it compiles just as well.
 
-The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, but for
-messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own; and the
-realtime half, calls and its tests with it, on nothing of the records. calls_binding joins the two: it alone includes
-both, of calls its vocabulary and its ports and never calls/hub/ but in its tests, so that no rule of a call moves there.
+The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, and the
+realtime half on nothing of the records, their tests with them. Two modules join them, and they alone include both
+(JOIN): calls_binding, of calls its vocabulary and its ports and never calls/hub/, so that no rule of a call moves there;
+and voice_binding, messaging's voice on media's devices, of messaging its voice/ alone. Their tests may include more.
 
 Usage: scripts/check/check_module_edges.py [--self-test]
 """
@@ -57,11 +57,11 @@ HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
 
 
 REALTIME = {"media", "live", "calls"}
-# Knows both halves, and is part of neither.
-JOIN = {"calls_binding"}
-# The records' one door to the realtime half: messaging's voice, its tests and their kit, and the module's list of names.
-VOICE = {("messaging", "media")}
-VOICE_FILES = re.compile(r"^modules/messaging/(voice/|testing/voice_|types/Names\.h$)")
+# Knows both halves, and is part of neither: what each may include of the module whose ports it answers, tests left out.
+JOIN = {
+    "calls_binding": ("calls", re.compile(r"^calls/(?!hub/)"), "of calls it takes the vocabulary and the ports alone"),
+    "voice_binding": ("messaging", re.compile(r"^messaging/(voice|types)/"), "of messaging it takes voice/ alone"),
+}
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -132,12 +132,12 @@ def main() -> int:
         return self_test()
     table = below()
     modules = set(table)
-    for half in sorted(REALTIME & modules):
-        if above := sorted(table[half] & (modules - REALTIME)):
-            sys.exit(f"cmake/PpComms.cmake: {half} is said to build on {', '.join(above)}: the realtime half builds on nothing of the records")
+    records = modules - REALTIME - set(JOIN)
+    for one in sorted(modules - set(JOIN)):
+        if across := sorted(table[one] & (records if one in REALTIME else REALTIME | set(JOIN))):
+            sys.exit(f"cmake/PpComms.cmake: {one} is said to build on {', '.join(across)}: neither half builds on the other, and nothing on what joins them")
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
-    records = modules - REALTIME - JOIN
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
     for rel in files:
@@ -178,10 +178,8 @@ def main() -> int:
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
-                elif own in JOIN and header.startswith("calls/hub/") and "/tests/" not in rel:
-                    wrong.append(f"{rel}: {own} includes {header} (of calls it takes the vocabulary and the ports alone)")
-                elif own in records and top in REALTIME and not ((own, top) in VOICE and VOICE_FILES.match(rel)):
-                    wrong.append(f"{rel}: {own} includes {header} (the records build on nothing of the realtime half; voice alone, on media)")
+                elif own in JOIN and top == JOIN[own][0] and not JOIN[own][1].match(header) and "/tests/" not in rel:
+                    wrong.append(f"{rel}: {own} includes {header} ({JOIN[own][2]})")
                 continue
             if top == "core":
                 folder = rest.split("/", 1)[0]
