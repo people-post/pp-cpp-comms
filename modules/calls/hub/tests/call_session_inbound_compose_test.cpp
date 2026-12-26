@@ -1757,6 +1757,18 @@ TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) 
   ASSERT_TRUE(key && key->has_value());
 }
 
+// A chat the user deleted: no call starts from it, and nothing goes to its peer.
+TEST_F(CallSessionInboundComposeTest, NoCallStartsFromAChatThatIsGone) {
+  CallChat chat;
+  chat.id = "thread-dm-gone";
+  chat.kind = CallChatKind::Direct;
+  chats_->Put(chat);
+  chats_->Forget(chat.id);
+  EXPECT_FALSE(OnCallsOwner([&] { return csm_->StartCall(chat.id, false, {"account:peer"}); }));
+  EXPECT_EQ(sent_control_messages_, 0);
+  EXPECT_EQ(device_->Live().Phase(), CallPhase::Idle);
+}
+
 // V070 1: the caller parks at the tap and names where on its 1:1 invite; the park is renewed while the call rings and
 // stops at the ring's end (here the caller's own cancel).
 TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
