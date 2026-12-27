@@ -5,18 +5,12 @@
 #include "delivery/DeviceFeaturesNotice.h"
 #include "core/people/DeviceFeatures.h"
 #include "messaging/attachments/SentRelayFile.h"
-#include "messaging/attachments/FileAskAnswerer.h"
-#include "messaging/attachments/FileOffers.h"
 
 #include "core/tls/RelayClientHeader.h"
 
 #include "conversation/GroupLinkJoinFamily.h"
 #include "core/people/CardKeys.h"
-#include "messaging/attachments/AttachmentContent.h"
-#include "messaging/attachments/AttachmentFetch.h"
 #include "delivery/types/MessagingLimits.h"
-#include "content/AttachmentMetrics.h"
-#include "content/AttachmentContentCipher.h"
 #include "messaging/DeleteForEveryone.h"
 #include "messaging/EditMessage.h"
 #include "core/runtime/AppRuntimeMeshExecutors.h"
@@ -47,17 +41,12 @@
 #include "core/people/RegistrationStatus.h"
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/error/AppError.h"
-#include "core/types/Localized.h"
 #include "core/types/MultiaddrPeerId.h"
-#include "messaging/AttachmentCache.h"
 #include "delivery/DirectChatTargetFromContact.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "conversation/types/GroupTypes.h"
 #include "delivery/types/SendRelayOptions.h"
-#include "messaging/attachments/AttachmentClient.h"
 #include "content/NodeRelayStore.h"
-#include "content/RelayFileTransfer.h"
-#include "core/net/BlobQuota.h"
 #include "core/net/HttpClient.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/net/ProfileIconClient.h"
@@ -73,7 +62,6 @@
 #include "common/Utilities.h"
 
 #include <algorithm>
-#include <fstream>
 #include <future>
 #include <chrono>
 #include <filesystem>
@@ -130,6 +118,7 @@ ConversationsHub::ConversationsHub(std::unique_ptr<SessionRuntimes> own, Session
   registrations_.SetPorts(kOwner, ProviderRegistrationsPorts());
   own_account_.SetPorts(kOwner, OwnAccountPorts());
   known_people_.SetPorts(kOwner, KnownPeoplePorts());
+  files_.SetPorts(kOwner, ChatFilesPorts());
   // The status line's port is bound to each orchestrator while it lives (BindLinkStatus / UnbindLinkStatus).
 }
 
@@ -184,7 +173,7 @@ void ConversationsHub::DetachFromMesh() {
 
 void ConversationsHub::ReleaseTransportHolders() {
   // The hub's holders of the peer blob transport let go of it before it goes (at a detach, and at a re-attach, which
-  // replaces it): the profile key's consumers and the downloads' peer client. WireAttachmentDownloads hands the new
+  // replaces it): the profile key's consumers and the downloads' peer client. ChatFiles::Wire hands the new
   // one out again. A tidy-up: the downloads keep the client weakly, and the detach stops the transport, an empty shell
   // to a job still holding it (PeerTransports). Unregistered first, it is handed no key after the stop.
   if (!mesh_messaging_) {
@@ -193,13 +182,11 @@ void ConversationsHub::ReleaseTransportHolders() {
   if (const auto peer_blob = mesh_messaging_->PeerBlobService(); peer_blob && secrets_ != nullptr) {
     secrets_->UnregisterDekConsumer(peer_blob.get());
   }
-  if (attachment_downloads_) {
-    attachment_downloads_->SetPeerClient({});
-  }
+  files_.LetGoOfPeerClient(kOwner);
 }
 
 ConversationsHub::~ConversationsHub() {
-  transfer_lane_.Shutdown(); // before any member a transfer job uses goes away
+  files_.StopTransfers(kOwner); // before any member a transfer job uses goes away
   Shutdown();
   UnhookRuntimes();
 }
@@ -331,8 +318,7 @@ void ConversationsHub::OnLocalNetworkChanged(const NetworkChange& change) {
   // Offline or an unknown link keeps the last known kind of network.
   if (const AutoDownloadNetwork network = AutoDownloadNetworkOf(change.current, host_.mobile);
       network != AutoDownloadNetwork::Unknown) {
-    attachment_network_.store(network);
-    AppRuntime::PostUI([this]() { FeedAttachmentNetwork(); }); // where the policy is applied
+    files_.OnNetwork(kOwner, network);
   }
 }
 
@@ -374,9 +360,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
     mesh_messaging_->SetOnOwnCardChanged(nullptr);
     mesh_messaging_->SetAttachmentDownloads(nullptr);
   }
-  if (attachment_downloads_) {
-    attachment_downloads_->SetNodeStores({});
-  }
+  files_.LetGoOfNodeStores(kOwner);
   if (inbox_) {
     inbox_->SetGroupMembership(nullptr);
     inbox_->SetAttachmentDownloads(nullptr);
@@ -410,9 +394,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   group_messaging_.reset();
   // Unregister DEK consumers before StopMesh: DetachAmpTransports stops peer_blob.
   if (secrets_ != nullptr) {
-    if (attachment_downloads_) {
-      secrets_->UnregisterDekConsumer(attachment_downloads_.get());
-    }
+    files_.LetGoOfSecrets(kOwner);
     if (mesh_messaging_) {
       if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
         secrets_->UnregisterDekConsumer(peer_blob.get());
@@ -534,6 +516,23 @@ OwnAccount::Ports ConversationsHub::OwnAccountPorts() {
   return ports;
 }
 
+ChatFiles::Ports ConversationsHub::ChatFilesPorts() {
+  ChatFiles::Ports ports;
+  ports.initialized = [this]() { return IsInitialized(); };
+  ports.messaging_ready = [this]() { return IsMessagingReady(); };
+  ports.stopping = [this]() { return shutdown_requested_.load(std::memory_order_acquire); };
+  ports.threads = [this]() { return store_; };
+  ports.contacts = [this]() { return contacts_; };
+  ports.identity = [this]() { return identity_; };
+  ports.rosters = [this]() { return group_roster_; };
+  ports.messaging = [this]() { return mesh_messaging_.get(); };
+  ports.inbox = [this]() { return inbox_.get(); };
+  ports.secrets = [this]() { return secrets_; };
+  ports.mobile = [this]() { return host_.mobile; };
+  ports.transfer_wait = [this]() { return static_cast<const TransferWait*>(mesh_owner_); };
+  return ports;
+}
+
 KnownPeople::Ports ConversationsHub::KnownPeoplePorts() {
   KnownPeople::Ports ports;
   ports.stopping = [this]() { return shutdown_requested_.load(std::memory_order_acquire); };
@@ -581,7 +580,6 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   // Profile reset re-initializes the same hub after Shutdown — without this StartMesh refused
   // forever with "shutdown in progress".
   shutdown_requested_.store(false, std::memory_order_release);
-  transfer_lane_.Reopen(); // and files: the last Shutdown stopped their lane, which every upload asks whether to go on
 
   config_ = settings;
   policy_ = settings.policy;
@@ -610,6 +608,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   peer_cards_ = profile.peer_cards.get();
   watched_cards_ = profile.watched_cards.get();
   backend_data_dir_ = profile.backend_data_dir;
+  files_.Open(kOwner, data_dir_, profile_id_, content_, policy_);
   // The session published the mesh config and who may learn our address before this (it opened the profile).
   contacts_->SetOnChanged([this]() {
     // Contacts decide who may learn our address: the session republishes it on every change.
@@ -966,7 +965,7 @@ void ConversationsHub::BuildMessagingObjects() {
                           [late](const std::string& account) { late->CardChanged(account); });
   }
   mesh_messaging_->SetInitiationBillingStore(initiation_billing_);
-  WireAttachmentDownloads();
+  files_.Wire(kOwner);
   CleanStaleAttachmentFiles(); // once per start: staged sends older than a day, half-finished downloads
   group_messaging_ = std::make_unique<HubGroupMembershipMessaging>(*mesh_messaging_);
   group_membership_ = std::make_unique<GroupMembershipWorkflow>(*store_, *contacts_, *identity_, *group_roster_,
@@ -979,12 +978,12 @@ void ConversationsHub::BuildMessagingObjects() {
       mesh_messaging_->CancelPendingSend(message_id);
     }
   });
-  inbox_->SetFileAskSenders(FileAskSenders());
+  inbox_->SetFileAskSenders(files_.AskSenders(kOwner));
   BindGroupRosterSyncFamily();
   BindCopyAskFamily();
   BindCardAskFamily();
   BindDeviceFeaturesFamily();
-  BindFileAskFamilies();
+  files_.BindAsks(kOwner);
   WireRelayGrants();
   group_links_ = std::make_unique<GroupInviteLinkWorkflow>(*group_roster_, invite_links_, *group_membership_,
                                                            *group_messaging_, *identity_);
@@ -1065,7 +1064,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
   // Our node relays on the same node: the relay's protocol, the mesh's full reach and no disclosure gate.
   relays_.NodeRelays().AttachMesh(kOwner, mesh_messaging_->Network().RelayLinks(), worker);
   WireOurRelays(); // their inboxes and registrations join ours
-  WireAttachmentDownloads();
+  files_.Wire(kOwner);
   // Same orchestrator, now with Amp transports: what rides the hub keeps what it built on it (rebuilding
   // the call sessions here abandoned a call already ringing over the relay).
   if (HubLifecycleListener* listener = Listener()) {
@@ -1294,30 +1293,26 @@ void ConversationsHub::OnRelayPollChanged(const MeshDeliveryOrchestrator::RelayP
 }
 
 void ConversationsHub::SetOnStoredAttachmentsChanged(std::function<void()> callback) {
-  std::lock_guard lock(storage_callbacks_mu_);
-  on_stored_attachments_changed_ = std::move(callback);
+  files_.SetOnStoredAttachmentsChanged(std::move(callback));
 }
 
 void ConversationsHub::SetOnGridThumbnailReady(
     std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash)> callback) {
-  std::lock_guard lock(storage_callbacks_mu_);
-  on_grid_thumbnail_ready_ = std::move(callback);
+  files_.SetOnGridThumbnailReady(std::move(callback));
 }
 
 void ConversationsHub::SetOnAttachmentProgress(
     std::function<void(const std::map<std::string, int>& percents)> callback) {
-  std::lock_guard lock(storage_callbacks_mu_);
-  on_attachment_progress_ = std::move(callback);
+  files_.SetOnAttachmentProgress(std::move(callback));
 }
 
 int ConversationsHub::AttachmentProgressForKey(const std::string& key) const {
-  return attachment_downloads_ ? attachment_downloads_->ProgressPercentForKey(key) : -1;
+  return files_.AttachmentProgressForKey(key);
 }
 
 void ConversationsHub::SetOnChatPreviewDone(
     std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)> callback) {
-  std::lock_guard lock(storage_callbacks_mu_);
-  on_chat_preview_done_ = std::move(callback);
+  files_.SetOnChatPreviewDone(std::move(callback));
 }
 
 void ConversationsHub::SetOnPeerIconsChanged(std::function<void()> callback) {
@@ -1463,40 +1458,8 @@ Roe<void> ConversationsHub::ClearProfileIcon() {
   return own_account_.ClearProfileIcon();
 }
 
-namespace {
-
-/** The sender-side "too big" error: names the limit, in the words people read. */
-Error AttachmentTooLargeError(const uint64_t max_bytes) {
-  return AppError::Blob(Err::Blob::TooLarge, "Attachment over the size limit")
-      .WithUser(Localized("chat.attachment.too_large", {{"limit", FormatAttachmentLimit(max_bytes)}}));
-}
-
-} // namespace
-
 Roe<BlobQuotaRecoveryPlan> ConversationsHub::PlanRelayQuotaRecovery(const Error& quota_error) {
-  if (!IsInitialized()) {
-    return Error("Messaging hub not initialized");
-  }
-  if (!IsMessagingReady()) {
-    return AppError::Pin(Err::Pin::Required, "Unlock profile PIN to manage relay blob storage");
-  }
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  if (!blob) {
-    return Error("Blob client not configured");
-  }
-  auto identity = Identity().Get();
-  if (!identity) {
-    return identity.error();
-  }
-  if (!identity->registered || identity->account_id.empty()) {
-    return Error("Register on the network before using relay blob storage");
-  }
-  if (!IsRelayFileQuotaError(quota_error)) {
-    // `cdn/` holds the profile photo alone, under its own limit: nothing there for this device to free.
-    return quota_error;
-  }
-  // An attachment found the files relay full: free the oldest sent files until this one fits.
-  return PlanOldestRelayFileDeletion(*blob, identity->account_id, AttachmentQuotaNeededBytes(quota_error));
+  return files_.PlanRelayQuotaRecovery(quota_error);
 }
 
 Roe<void> ConversationsHub::DeleteMessageForEveryone(const std::string& thread_id, const std::string& message_id) {
@@ -1664,103 +1627,24 @@ Roe<ThreadMessage> ConversationsHub::ResendEdit(const std::string& thread_id, co
 }
 
 void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
-  if (message.content_type != ChatContentType::Attachment) {
-    return;
-  }
-  auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
-  if (!fields) {
-    return;
-  }
-  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
-  // Version 2: our holds go with it, by blob id (FD010), and a re-share made for an asker.
-  ReleaseNodeHolds(node_store, *fields);
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  auto identity = Identity().Get();
-  const std::string account = identity ? identity->account_id : std::string();
-  if (std::optional<FileOffer> reshare = file_ask_answerer_ ? file_ask_answerer_->Forget(message.id) : std::nullopt) {
-    if (auto relay_id = RelayId::Parse(reshare->relay_id); relay_id && fields->IsVersion2()) {
-      ContentRef held = *fields;
-      held.holders = {*relay_id};
-      ReleaseNodeHolds(node_store, held);
-    } else if (!reshare->url.empty() && blob && !account.empty()) {
-      (void)DeleteRelayFileCopy(*blob, account, reshare->url);
-    }
-  }
-  if (fields->url.empty() || !blob || account.empty()) {
-    return; // sent peer-direct or to a node alone: nothing on the HTTPS relay
-  }
-  if (auto removed = DeleteRelayFileCopy(*blob, account, fields->url); !removed) {
-    // The copy expires on its own (7 days); the detail names the blob id, never the link.
-    log().warning << "uploaded copy not deleted: " << AppError::Log(removed.error());
-  }
+  files_.DeleteUploadedCopy(kOwner, message);
 }
 
 Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::string>& blob_ids,
                                                       const Error& quota_error) {
-  if (!IsInitialized()) {
-    return Error("Messaging hub not initialized");
-  }
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  const std::string account = OwnAccountId();
-  if (!blob || account.empty()) {
-    return Error("Blob client not configured");
-  }
-  // Read beside the client the list is asked of: another relay may be preferred by the time it answers.
-  const std::string relay_base = relays_.Registration()->BaseUrl();
-  auto listed = blob->FileList(account, "complete");
-  if (!listed) {
-    return listed.error();
-  }
-  RelayFilesAsked asked{.relay_base = relay_base,
-                        .listed = std::move(*listed),
-                        .blob_ids = blob_ids,
-                        .needed_bytes = AttachmentQuotaNeededBytes(quota_error)};
-  if (file_ask_answerer_) {
-    asked.placed_again = file_ask_answerer_->PlacedOnHttps();
-  }
-  asked.holds = [content = Content()](const std::vector<uint8_t>& content_hash) {
-    return content && AttachmentLocalBytes(*content, content_hash) > 0;
-  };
-  asked.speaks_for = [this](const std::string& device) { return own_account_.SpeaksFor(device); };
-  return AttachmentFetchWorkflow::OurRelayFiles(Store(), asked, util::NowUnixMs());
+  return files_.OurRelayFiles(blob_ids, quota_error);
 }
 
 Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {
-  if (!IsInitialized()) {
-    return Error("Messaging hub not initialized");
-  }
-  if (!IsMessagingReady()) {
-    return AppError::Pin(Err::Pin::Required, "Unlock profile PIN to manage relay blob storage");
-  }
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  if (!blob) {
-    return Error("Blob client not configured");
-  }
-  auto identity = Identity().Get();
-  if (!identity) {
-    return identity.error();
-  }
-  if (!identity->registered || identity->account_id.empty()) {
-    return Error("Register on the network before using relay blob storage");
-  }
-  if (auto deleted = DeleteRelayFile(*blob, identity->account_id, blob_id); !deleted) {
-    return deleted;
-  }
-  // The file's node holds go with its HTTPS copy (FD010): the messages that name it are read from their rows.
-  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
-  for (const ContentRef& held : Attachments().OurHeldFilesWithRelayCopy(Store(), blob_id)) {
-    ReleaseNodeHolds(node_store, held);
-  }
-  return {};
+  return files_.DeleteRelayFileById(blob_id);
 }
 
 AttachmentLimits ConversationsHub::CurrentAttachmentLimits() const {
-  return DefaultAttachmentLimits();
+  return files_.CurrentAttachmentLimits();
 }
 
 void ConversationsHub::SetOnBlobSpaceWarning(std::function<void(int percent)> callback) {
-  std::lock_guard lock(blob_space_mutex_);
-  on_blob_space_warning_ = std::move(callback);
+  files_.SetOnBlobSpaceWarning(std::move(callback));
 }
 
 void ConversationsHub::SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback) {
@@ -1769,79 +1653,6 @@ void ConversationsHub::SetOnRelayRegistrationSignal(std::function<void(RelayRegi
 
 void ConversationsHub::InvalidateRelayRegistrationSignals() {
   relays_.InvalidateRelayRegistrationSignals(kOwner);
-}
-
-void ConversationsHub::CheckBlobSpace(const bool after_quota_error) {
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  if (!blob_space_monitor_.ShouldCheck(util::MonotonicNowMs(), after_quota_error) || !blob) {
-    return;
-  }
-  auto identity = Identity().Get();
-  if (!identity || !identity->registered || identity->account_id.empty()) {
-    return;
-  }
-  // Attachments live on the files relay: its byte quota is the space that fills.
-  auto listed = blob->FileList(identity->account_id, "");
-  if (!listed) {
-    return;
-  }
-  const AttachmentLimits limits = CurrentAttachmentLimits();
-  const int percent = BlobSpaceUsedPercent(
-      BlobSpaceUse{.bytes_used = listed->usage.bytes_used, .quota_bytes = listed->usage.quota_bytes});
-  if (blob_space_monitor_.NextWarning(percent, limits) == 0) {
-    return;
-  }
-  std::function<void(int)> callback;
-  {
-    std::lock_guard lock(blob_space_mutex_);
-    callback = on_blob_space_warning_;
-  }
-  if (callback) {
-    AppRuntime::PostUI([callback = std::move(callback), percent]() { callback(percent); });
-  }
-}
-
-Roe<Thread> ConversationsHub::AttachmentTargetThread(const std::string& thread_id) {
-  if (!IsInitialized()) {
-    return Error("Messaging hub not initialized");
-  }
-  if (!IsMessagingReady()) {
-    return AppError::Pin(Err::Pin::Required, "Unlock profile PIN to send attachments");
-  }
-  if (!BlobClient()) {
-    return Error("Blob client not configured");
-  }
-  if (thread_id.empty()) {
-    return Error("No active thread");
-  }
-  auto thread = Store().GetThread(thread_id);
-  if (!thread) {
-    return thread.error();
-  }
-  if (!*thread) {
-    return Error("Thread not found");
-  }
-  if ((*thread)->kind == ThreadKind::Ai) {
-    return Error("Attachments are not supported in assistant threads");
-  }
-  if ((*thread)->kind != ThreadKind::Direct && (*thread)->kind != ThreadKind::Group) {
-    return Error("Attachments are not supported in this thread");
-  }
-  return **thread;
-}
-
-std::shared_ptr<NodeRelayStore> ConversationsHub::OurNodeStore(const RelayId& relay_id) {
-  auto reach = relays_.NodeRelays().StoreReachOf(kOwner, relay_id);
-  if (!reach) {
-    return nullptr;
-  }
-  return std::make_shared<NodeRelayStore>(NodeRelayStore::Parts{.relay_id = reach->relay_id,
-                                                                .transport = std::move(reach->transport),
-                                                                .audience = std::move(reach->audience),
-                                                                .opener = std::move(reach->opener),
-                                                                .account_id = std::move(reach->account_id),
-                                                                .sign = std::move(reach->sign),
-                                                                .now_ms = []() { return util::NowUnixMs(); }});
 }
 
 std::shared_ptr<NodeRelayStore> ConversationsHub::StoreAt(const RelayId& relay_id) {
@@ -1937,568 +1748,61 @@ void ConversationsHub::SetOnGroupPictureChanged(std::function<void(const std::st
   on_group_picture_changed_ = std::move(callback);
 }
 
-void ConversationsHub::SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, const bool large) {
-  // Who reads the file: the 1:1 peer, or the group's other members, as the roster has them now.
-  std::vector<std::string> readers;
-  const std::string own = OwnAccountId();
-  if (thread.kind == ThreadKind::Direct) {
-    if (thread.peer_identity_kind == "account" && !thread.peer_identity_value.empty()) {
-      readers.push_back(thread.peer_identity_value);
-    }
-  } else if (thread.kind == ThreadKind::Group && thread.group_id && group_roster_ != nullptr) {
-    auto members = group_roster_->ListMembers(*thread.group_id);
-    if (!members) {
-      return; // no roster to judge by: version 1
-    }
-    for (const GroupRosterMember& member : *members) {
-      if (member.member_identity != own) {
-        readers.push_back(member.member_identity);
-      }
-    }
-  }
-  options.plan = [this, readers, own](const uint64_t blob_length) {
-    if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
-      return FileSendPlan{};
-    }
-    RecipientRelays& cards = mesh_messaging_->Delivery().Recipients();
-    FileSendFacts facts;
-    for (const std::string& account : readers) {
-      FileReader reader{.reads_v2 = cards.HasFeatures(account, kDeviceFeatureFileRefV2),
-                        .asks = cards.HasFeatures(account, kDeviceFeatureFileAsk),
-                        .delivery = cards.DeliveryOf(account)};
-      for (const AmpRelay& relay : cards.AmpOf(account)) {
-        reader.node_relays.push_back(relay.relay_id);
-      }
-      facts.readers.push_back(std::move(reader));
-    }
-    facts.own_reads_v2 = cards.HasFeatures(own, kDeviceFeatureFileRefV2);
-    facts.our_node_relays = relays_.NodeRelays().StoreRelays();
-    facts.usage = [this](const RelayId& relay_id) -> std::optional<StoreUsage> {
-      const std::shared_ptr<NodeRelayStore> store = OurNodeStore(relay_id);
-      auto usage = store ? store->Usage() : Roe<StoreResult<StoreUsage>>(Error("not reachable"));
-      if (!usage || !usage->outcome.ok() || !usage->answer) {
-        return std::nullopt;
-      }
-      return *usage->answer;
-    };
-    facts.blob_length = blob_length;
-    facts.has_https_store = BlobClient() != nullptr;
-    facts.now_ms = util::NowUnixMs();
-    return PlanFileSend(facts);
-  };
-  options.node.store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
-  options.node.stopping = [this]() { return transfer_lane_.Stopping(); };
-  options.node.run_beside = [this, large](std::function<void()> job) {
-    if (large && AppRuntime::IsRunning()) {
-      transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload, std::move(job));
-    } else if (AppRuntime::IsRunning()) {
-      AppRuntime::PostWorkerNormal(std::move(job));
-    } else {
-      job();
-    }
-  };
-}
-
 void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
                                            std::function<void(Roe<ThreadMessage>)> on_done,
                                            std::function<bool(uint64_t done, uint64_t total)> progress,
                                            std::shared_ptr<const std::atomic<bool>> cancelled) {
-  auto finish = [on_done = std::move(on_done)](Roe<ThreadMessage> value) {
-    if (on_done) {
-      on_done(std::move(value));
-    }
-  };
-  auto target = AttachmentTargetThread(thread_id);
-  if (!target) {
-    finish(target.error());
-    return;
-  }
-  Thread active = std::move(*target);
-
-  const AttachmentLimits limits = CurrentAttachmentLimits();
-  const uint64_t max_bytes = MaxAttachmentSendBytes(limits, attachment.mime, attachment.image_is_shrunk);
-  if (attachment.bytes.size() > max_bytes) {
-    finish(AttachmentTooLargeError(max_bytes));
-    return;
-  }
-  if (!attachment_send_limiter_.TryAcquire(util::MonotonicNowMs(), limits.send_max_per_minute)) {
-    finish(AppError::Blob(Err::Blob::RateLimited, "Attachment send pace exceeded"));
-    return;
-  }
-
-  auto store = std::make_shared<OutgoingAttachmentStore>(data_dir_, profile_id_);
-  auto job = std::make_shared<AttachmentSendJob>();
-  job->thread_id = thread_id;
-  job->kind = active.kind;
-  job->store = store;
-  job->dek = Attachments().CopyDek();
-  job->started_ms = util::MonotonicNowMs();
-  job->bytes = attachment.bytes.size();
-  // The bytes live until the ciphertext is staged on disk (below): the upload streams from that file, and the
-  // sent copy in the content store is then rebuilt from it, so a large file is not held twice while it uploads.
-  job->plaintext = std::make_shared<const ByteVector>(std::move(attachment.bytes));
-
-  ChatAttachmentUploadOptions upload_opts;
-  upload_opts.peer_client = mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr;
-  upload_opts.contacts = contacts_;
-  upload_opts.thread = active;
-  upload_opts.thread_id = thread_id;
-  upload_opts.max_plaintext_bytes = max_bytes;
-  upload_opts.progress = LaneAwareProgress(std::move(progress));
-  upload_opts.cancelled = std::move(cancelled);
-  if (!job->dek.empty() && !profile_id_.empty()) {
-    upload_opts.outgoing = store.get(); // staged: a failed send can be resumed without the original file
-    upload_opts.dek = job->dek;
-    SetFileCopies(upload_opts, active, job->bytes > kMaxDirectAttachmentBytes);
-    upload_opts.on_staged = [job](const OutgoingAttachmentRecord& record) {
-      job->record_id = record.id;
-      job->plaintext.reset();
-    };
-  }
-
-  // The send keeps the client it starts with, wherever the preferred relay moves meanwhile.
-  auto run = [this, job, finish, blob = BlobClient(), name = attachment.filename, mime = attachment.mime,
-              upload_opts = std::move(upload_opts)]() mutable {
-    UploadChatAttachmentAsync(std::move(blob), Identity(), *job->plaintext, name, mime, std::move(upload_opts),
-                              [this, job, finish](Roe<ContentRef> fields) mutable {
-                                auto continue_send = [this, job, finish = std::move(finish),
-                                                      fields = std::move(fields)]() mutable {
-                                  FinishAttachmentSend(job, std::move(fields), finish);
-                                };
-                                if (AppRuntime::IsRunning()) {
-                                  AppRuntime::PostWorkerNormal(std::move(continue_send));
-                                } else {
-                                  continue_send();
-                                }
-                              });
-  };
-  // A large file is encrypted, staged and uploaded on the upload lane, not on a shared worker (minutes).
-  if (job->bytes > kMaxDirectAttachmentBytes && AppRuntime::IsRunning()) {
-    transfer_lane_.Post(LargeTransferLane::Direction::Upload, std::move(run));
-  } else {
-    run();
-  }
+  files_.SendAttachmentAsync(thread_id, std::move(attachment), std::move(on_done), std::move(progress),
+                             std::move(cancelled));
 }
 
 void ConversationsHub::ResumeAttachmentAsync(const std::string& thread_id, const std::string& record_id,
                                              std::function<void(Roe<ThreadMessage>)> on_done,
                                              std::function<bool(uint64_t done, uint64_t total)> progress,
                                              std::shared_ptr<const std::atomic<bool>> cancelled) {
-  // Never on the caller's thread (the UI's): the record is read, a small file may be pushed straight to the
-  // contact, and the upload itself is blocking work. A large file goes to the upload lane.
-  auto body = [this, thread_id, record_id, on_done = std::move(on_done), progress = std::move(progress),
-               cancelled = std::move(cancelled)]() mutable {
-    ResumeAttachmentNow(thread_id, record_id, std::move(on_done), std::move(progress), std::move(cancelled));
-  };
-  if (AppRuntime::IsRunning()) {
-    AppRuntime::PostWorkerNormal(std::move(body));
-  } else {
-    body();
-  }
-}
-
-void ConversationsHub::ResumeAttachmentNow(const std::string& thread_id, const std::string& record_id,
-                                           std::function<void(Roe<ThreadMessage>)> on_done,
-                                           std::function<bool(uint64_t done, uint64_t total)> progress,
-                                           std::shared_ptr<const std::atomic<bool>> cancelled) {
-  auto finish = [on_done = std::move(on_done)](Roe<ThreadMessage> value) {
-    if (on_done) {
-      on_done(std::move(value));
-    }
-  };
-  auto target = AttachmentTargetThread(thread_id);
-  if (!target) {
-    finish(target.error());
-    return;
-  }
-  const ByteVector dek = Attachments().CopyDek();
-  if (dek.empty()) {
-    // Locked: nothing is wrong with the record, it just cannot be read now. Kept; unlock and retry.
-    finish(AppError::Pin(Err::Pin::Required, "Unlock the profile to send the attachment again"));
-    return;
-  }
-  auto store = std::make_shared<OutgoingAttachmentStore>(data_dir_, profile_id_);
-  const auto pick_again = [&](const std::string& why) {
-    return AppError::Blob(Err::Blob::Expired, why).WithUser(Localized("chat.attachment.pick_again"));
-  };
-  auto record = store->Load(record_id, dek);
-  if (!record) {
-    // Only a record that is confirmed gone or damaged is deleted; any other failure leaves it for a later try.
-    if (record.error().code == OutgoingAttachmentStore::kLoadGone) {
-      finish(pick_again("Outgoing attachment record is gone"));
-    } else if (record.error().code == OutgoingAttachmentStore::kLoadDamaged) {
-      store->Remove(record_id);
-      finish(pick_again("Outgoing attachment record is damaged"));
-    } else {
-      finish(record.error());
-    }
-    return;
-  }
-  if (record->thread_id != thread_id) {
-    // A chip left over from another thread: nothing is changed.
-    finish(Error(OutgoingAttachmentStore::kWrongThread, "Outgoing attachment belongs to another thread"));
-    return;
-  }
-  if (!record->delivered && !store->HasCipher(record_id)) {
-    store->Remove(record_id); // the encrypted copy is confirmed lost: the person picks the file again
-    finish(pick_again("Outgoing attachment ciphertext is gone"));
-    return;
-  }
-  auto job = std::make_shared<AttachmentSendJob>();
-  job->thread_id = thread_id;
-  job->kind = target->kind;
-  job->store = store;
-  job->record_id = record_id;
-  job->dek = dek;
-  job->started_ms = util::MonotonicNowMs();
-  job->bytes = record->fields.byte_length;
-
-  ChatAttachmentUploadOptions upload_opts;
-  upload_opts.peer_client = mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr;
-  upload_opts.contacts = contacts_;
-  upload_opts.thread = *target;
-  upload_opts.thread_id = thread_id;
-  upload_opts.progress = LaneAwareProgress(std::move(progress));
-  upload_opts.cancelled = std::move(cancelled);
-  upload_opts.outgoing = store.get();
-  upload_opts.dek = dek;
-  SetFileCopies(upload_opts, *target, job->bytes > kMaxDirectAttachmentBytes);
-  auto run = [this, job, finish, blob = BlobClient(), record = std::move(*record),
-              upload_opts = std::move(upload_opts)]() mutable {
-    ResumeChatAttachmentAsync(std::move(blob), Identity(), record, std::move(upload_opts),
-                              [this, job, finish](Roe<ContentRef> fields) mutable {
-                                auto continue_send = [this, job, finish = std::move(finish),
-                                                      fields = std::move(fields)]() mutable {
-                                  FinishAttachmentSend(job, std::move(fields), finish);
-                                };
-                                if (AppRuntime::IsRunning()) {
-                                  AppRuntime::PostWorkerNormal(std::move(continue_send));
-                                } else {
-                                  continue_send();
-                                }
-                              });
-  };
-  if (job->bytes > kMaxDirectAttachmentBytes && AppRuntime::IsRunning()) {
-    transfer_lane_.Post(LargeTransferLane::Direction::Upload, std::move(run));
-  } else {
-    run();
-  }
-}
-
-std::function<bool(uint64_t done, uint64_t total)> ConversationsHub::LaneAwareProgress(
-    std::function<bool(uint64_t done, uint64_t total)> progress) {
-  // Shutdown aborts a transfer in flight at its next progress tick.
-  return [this, progress = std::move(progress)](const uint64_t done, const uint64_t total) {
-    if (transfer_lane_.Stopping()) {
-      return false;
-    }
-    return progress ? progress(done, total) : true;
-  };
+  files_.ResumeAttachmentAsync(thread_id, record_id, std::move(on_done), std::move(progress), std::move(cancelled));
 }
 
 std::vector<OutgoingAttachmentRecord> ConversationsHub::PendingOutgoingAttachments(const std::string& thread_id) {
-  const ByteVector dek = Attachments().CopyDek();
-  if (dek.empty() || profile_id_.empty() || data_dir_.empty()) {
-    return {};
-  }
-  return OutgoingAttachmentStore(data_dir_, profile_id_).ListForThread(thread_id, dek);
+  return files_.PendingOutgoingAttachments(thread_id);
 }
 
 std::optional<std::vector<OutgoingAttachmentRecord>> ConversationsHub::PendingOutgoingAttachmentsChecked(
     const std::string& thread_id) {
-  const ByteVector dek = Attachments().CopyDek();
-  if (dek.empty() || profile_id_.empty() || data_dir_.empty()) {
-    return std::nullopt;
-  }
-  bool complete = true;
-  auto found = OutgoingAttachmentStore(data_dir_, profile_id_).ListForThread(thread_id, dek, &complete);
-  if (!complete) {
-    return std::nullopt;
-  }
-  return found;
+  return files_.PendingOutgoingAttachmentsChecked(thread_id);
 }
 
 void ConversationsHub::DiscardOutgoingAttachment(const std::string& record_id) {
-  OutgoingAttachmentStore(data_dir_, profile_id_).Remove(record_id);
+  files_.DiscardOutgoingAttachment(record_id);
 }
 
 void ConversationsHub::CleanStaleAttachmentFiles() {
-  if (data_dir_.empty()) {
-    return;
-  }
-  OutgoingAttachmentStore(data_dir_, profile_id_).CleanupStale(OutgoingAttachmentStore::kMaxAgeMs);
-  CleanIncomingCiphertext(data_dir_); // a download that never finished
-  std::error_code picks_ec;
-  std::filesystem::remove_all(std::filesystem::path(data_dir_) / "picked", picks_ec); // copies of content:// picks
-  (void)WipeAllAttachmentViewCaches(data_dir_); // plaintext views live for a session only: none from the last one
-}
-
-void ConversationsHub::FinishAttachmentSend(const std::shared_ptr<AttachmentSendJob>& job, Roe<ContentRef> fields,
-                                            const std::function<void(Roe<ThreadMessage>)>& finish) {
-  const auto elapsed = [&]() { return util::MonotonicNowMs() - job->started_ms; };
-  if (!fields) {
-    EmitAttachmentTransferMetric("send", job->bytes, elapsed(), false);
-    if (IsBlobQuotaError(fields.error())) {
-      CheckBlobSpace(/*after_quota_error=*/true);
-    }
-    // A full space is answered by the delete-and-retry dialog, which resumes from this staged ciphertext (so it
-    // stays); a size the server refuses cannot succeed by retrying. Every other failure keeps it for "Retry".
-    const bool keep = !(fields.error().category == static_cast<int32_t>(ErrorCategory::Blob) &&
-                        fields.error().code == static_cast<int32_t>(Err::Blob::TooLarge));
-    if (!keep && !job->record_id.empty()) {
-      job->store->Remove(job->record_id);
-    }
-    finish(fields.error());
-    return;
-  }
-
-  SendRelayOptions opts;
-  opts.content_type = ChatContentType::Attachment;
-  opts.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(*fields);
-  const std::string display = fields->filename.empty() ? "Attachment" : fields->filename;
-
-  const ByteVector attachment_dek = Attachments().CopyDek();
-  const uint64_t max_receive_bytes = CurrentAttachmentLimits().max_receive_bytes;
-
-  const std::shared_ptr<CasStore> content = content_;
-  const auto keep_sent_copy = [&](const ThreadMessage& sent) {
-    if (!attachment_dek.empty() && content) {
-      if (job->plaintext) {
-        (void)CopyAttachmentPlaintext(data_dir_, *content, job->thread_id, *fields, *job->plaintext, attachment_dek,
-                                      max_receive_bytes);
-        Attachments().MaybeBuildImageThumbnail(job->thread_id, *fields, *job->plaintext); // a large picture we sent
-      } else if (!job->record_id.empty()) {
-        // A resumed send has no plaintext in memory: it is rebuilt from the staged ciphertext and its key. The
-        // ciphertext is moved into Decrypt, which frees it before returning: only the plaintext is held for the copy.
-        if (auto cipher = job->store->ReadCipher(job->record_id)) {
-          if (auto plain = AttachmentContentCipher::Decrypt(fields->content_key, fields->blob_nonce, std::move(*cipher),
-                                                            fields->content_hash)) {
-            (void)CopyAttachmentPlaintext(data_dir_, *content, job->thread_id, *fields, *plain, attachment_dek,
-                                          max_receive_bytes);
-            Attachments().MaybeBuildImageThumbnail(job->thread_id, *fields, *plain);
-          }
-        }
-      }
-    }
-    Attachments().MaybeBuildPoster(job->thread_id, *fields);
-    if (attachment_downloads_) {
-      attachment_downloads_->EnqueueFromMessage(job->thread_id, sent);
-    }
-    if (!fields->url.empty()) {
-      CheckBlobSpace(/*after_quota_error=*/false); // went through the server: it holds our copy
-    }
-    if (!job->record_id.empty()) {
-      job->store->Remove(job->record_id); // sent: the staged ciphertext and key are no longer needed
-    }
-  };
-
-  // Me → Storage may be deleting the same bytes: they are held (without waiting) until the message and the sent copy
-  // are written, so a delete running or scanning meanwhile keeps them.
-  Attachments().AcquireBytesForSend(job->thread_id, fields->content_hash);
-  auto sent = job->kind == ThreadKind::Group ? MeshMessaging().SendGroupMessage(job->thread_id, display, opts)
-                                             : MeshMessaging().SendUserMessage(job->thread_id, display, opts);
-  if (sent) {
-    keep_sent_copy(*sent);
-  }
-  Attachments().ReleaseBytesForSend(fields->content_hash);
-  EmitAttachmentTransferMetric("send", job->bytes, elapsed(), static_cast<bool>(sent));
-  finish(std::move(sent));
+  files_.CleanStaleAttachmentFiles();
 }
 
 AttachmentFetchWorkflow& ConversationsHub::Attachments() {
-  if (!attachment_downloads_) {
-    attachment_downloads_ = std::make_unique<AttachmentFetchWorkflow>();
-    attachment_downloads_->SetProfileDataDir(data_dir_);
-    attachment_downloads_->SetContent(content_);
-    attachment_downloads_->SetLimits(CurrentAttachmentLimits());
-  }
-  return *attachment_downloads_;
-}
-
-void ConversationsHub::FeedAttachmentNetwork() {
-  if (!attachment_downloads_) {
-    return;
-  }
-  // A desktop is always on Wi-Fi; a phone waits for its first network report (until then large files stay queued).
-  const AutoDownloadNetwork network =
-      host_.mobile ? attachment_network_.load() : AutoDownloadNetworkOf(NetworkState{}, /*mobile_host=*/false);
-  if (network == AutoDownloadNetwork::Unknown) {
-    return;
-  }
-  attachment_downloads_->SetAutoAllowedOnNetwork(
-      AutoDownloadAllowedOn(network, policy_.attachment_auto_on_wifi, policy_.attachment_auto_on_cellular));
-}
-
-void ConversationsHub::WireAttachmentDownloads() {
-  if (!attachment_suppressions_) {
-    attachment_suppressions_ = std::make_unique<AttachmentSuppressionStore>(data_dir_);
-  } else {
-    attachment_suppressions_->SetProfileDir(data_dir_);
-  }
-  if (!attachment_downloads_) {
-    attachment_downloads_ = std::make_unique<AttachmentFetchWorkflow>();
-  }
-  attachment_downloads_->SetProfileDataDir(data_dir_);
-  attachment_downloads_->SetContent(content_);
-  attachment_downloads_->SetLimits(CurrentAttachmentLimits());
-  attachment_downloads_->SetTransferLane(&transfer_lane_);
-  // Automatic downloads wait while a call or a live session is on (TC010); the owner outlives the hub.
-  attachment_downloads_->SetBackgroundHold(
-      [wait = static_cast<const TransferWait*>(mesh_owner_)] { return wait && wait->AutomaticDownloadsWait(); });
-  attachment_downloads_->SetFetchDependencies(&Store(), contacts_, identity_,
-                                              mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr);
-  attachment_downloads_->SetSuppressionStore(attachment_suppressions_.get());
-  // A version 2 file's holders: read as our account from our own node relays (projects/file-delivery).
-  attachment_downloads_->SetNodeStores([this](const RelayId& relay_id) { return OurNodeStore(relay_id); });
-  attachment_downloads_->SetDownloadPolicy(EffectiveAttachmentDownloadPolicy(
-      policy_.attachment_download_policy, policy_.attachment_auto_on_wifi, policy_.attachment_auto_on_cellular));
-  FeedAttachmentNetwork();
-  if (host_.mobile && attachment_network_.load() == AutoDownloadNetwork::Unknown &&
-      !attachment_network_timer_armed_.exchange(true)) {
-    // No network report yet (none may ever come without a mesh): after a while count it as the mobile network,
-    // the careful side, so large files show "Download" instead of waiting queued for good. One timer at a time
-    // (a rewire keeps the pending one); bound to the hub's run, so Shutdown (or the hub going) makes it a no-op.
-    AppRuntime::ScheduleCoordinatorOneShot(std::chrono::seconds(15), attachment_network_lifetime_.Bind([this]() {
-      attachment_network_timer_armed_.store(false);
-      AutoDownloadNetwork unknown = AutoDownloadNetwork::Unknown;
-      if (attachment_network_.compare_exchange_strong(unknown, AutoDownloadNetwork::Mobile)) {
-        AppRuntime::PostUI(attachment_network_lifetime_.Bind([this]() { FeedAttachmentNetwork(); }));
-      }
-    }));
-  }
-  // Bound to the hub's run: a report still queued when it shuts down (or goes) never reaches it.
-  attachment_downloads_->SetOnChanged(
-      storage_callbacks_lifetime_.Bind([this](const AttachmentFetchWorkflow::Change& change) {
-        if (change.progress_only) {
-          // Only percents moved: the open chat redraws the rings of these downloads and nothing else (no messages-changed
-          // refresh, no stored-attachments recount).
-          std::function<void(const std::map<std::string, int>&)> callback;
-          {
-            std::lock_guard lock(storage_callbacks_mu_);
-            callback = on_attachment_progress_;
-          }
-          if (callback) {
-            callback(change.progress);
-          }
-          return;
-        }
-        attachment_change_pending_.store(true);
-        if (mesh_messaging_) {
-          mesh_messaging_->NotifyMessagesChanged();
-        }
-        std::function<void()> callback;
-        {
-          std::lock_guard lock(storage_callbacks_mu_);
-          callback = on_stored_attachments_changed_;
-        }
-        if (callback) {
-          AppRuntime::PostUI(storage_callbacks_lifetime_.Bind(std::move(callback)));
-        }
-      }));
-  // A card's file ask changed on this device (asked, or refused): the chat redraws it, as for a download's change. The
-  // book is in memory on this device: our other devices learn neither (they fetch when an offer gives a place).
-  attachment_downloads_->FileOffers().SetOnAskChanged(storage_callbacks_lifetime_.Bind([this](const AskedMessage&) {
-    attachment_change_pending_.store(true);
-    if (mesh_messaging_) {
-      mesh_messaging_->NotifyMessagesChanged();
-    }
-  }));
-  // A grid cell's thumbnail: only that cell is refreshed (no chat re-render, no recount of the storage lists).
-  attachment_downloads_->SetOnGridThumbnailReady(
-      storage_callbacks_lifetime_.Bind([this](const std::string& thread_id, const std::vector<uint8_t>& content_hash) {
-        std::function<void(const std::string&, const std::vector<uint8_t>&)> callback;
-        {
-          std::lock_guard lock(storage_callbacks_mu_);
-          callback = on_grid_thumbnail_ready_;
-        }
-        if (callback) {
-          callback(thread_id, content_hash);
-        }
-      }));
-  // A chat picture's preview: only the rows showing it are redrawn (no whole-chat re-render).
-  attachment_downloads_->SetOnChatPreviewDone(storage_callbacks_lifetime_.Bind(
-      [this](const std::string& thread_id, const std::vector<uint8_t>& content_hash, const bool made) {
-        std::function<void(const std::string&, const std::vector<uint8_t>&, bool)> callback;
-        {
-          std::lock_guard lock(storage_callbacks_mu_);
-          callback = on_chat_preview_done_;
-        }
-        if (callback) {
-          callback(thread_id, content_hash, made);
-        }
-      }));
-  if (inbox_) {
-    inbox_->SetProfileDataDir(data_dir_);
-    inbox_->SetAttachmentDownloads(attachment_downloads_.get());
-  }
-  if (mesh_messaging_) {
-    mesh_messaging_->SetAttachmentDownloads(attachment_downloads_.get());
-    if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
-      // The receiver's own pace and disk limits apply to what a contact pushes straight to this device too.
-      peer_blob->SetPushGate([workflow = attachment_downloads_.get()](const std::string& sender, const uint64_t bytes) {
-        return workflow->TryAcceptDirectPush(sender, bytes);
-      });
-      if (secrets_ != nullptr) {
-        secrets_->RegisterDekConsumer(peer_blob.get());
-        if (secrets_->IsUnlocked()) {
-          (void)secrets_->RedistributeUnlockedDek();
-        }
-      }
-    }
-  }
-  if (secrets_ != nullptr) {
-    secrets_->RegisterDekConsumer(attachment_downloads_.get());
-    if (secrets_->IsUnlocked()) {
-      (void)secrets_->RedistributeUnlockedDek();
-    }
-  }
+  return files_.Downloads(kOwner);
 }
 
 void ConversationsHub::RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  if (!IsInitialized() || thread_id.empty() || message_id.empty()) {
-    return;
-  }
-  Attachments().RequestDownload(thread_id, message_id, Store());
+  files_.RequestAttachmentDownload(thread_id, message_id);
 }
 
 void ConversationsHub::CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  if (!IsInitialized() || thread_id.empty() || message_id.empty()) {
-    return;
-  }
-  auto message = Store().GetMessage(thread_id, message_id);
-  if (!message || !*message || (*message)->content_type != ChatContentType::Attachment) {
-    return;
-  }
-  auto fields = ChatPayloadCodec::DecodeAttachmentJson((*message)->payload_json);
-  if (!fields) {
-    return;
-  }
-  Attachments().CancelDownload(Attachments().JobKeyFor(thread_id, fields->content_hash));
+  files_.CancelAttachmentDownload(thread_id, message_id);
 }
 
 std::vector<StoredAttachmentItem> ConversationsHub::ListStoredAttachments() {
-  if (!IsInitialized()) {
-    return {};
-  }
-  return Attachments().ListStoredAttachments(Store());
+  return files_.ListStoredAttachments();
 }
 
 uint64_t ConversationsHub::ReleasableAttachmentBytes(const std::vector<StoredAttachmentRef>& items) {
-  if (!IsInitialized()) {
-    return 0;
-  }
-  return Attachments().ReleasableBytes(Store(), items);
+  return files_.ReleasableAttachmentBytes(items);
 }
 
 void ConversationsHub::DeleteLocalAttachments(std::vector<StoredAttachmentRef> items,
                                               std::function<void(StoredAttachmentDeleteResult)> done) {
-  if (!IsInitialized()) {
-    if (done) {
-      done(StoredAttachmentDeleteResult{});
-    }
-    return;
-  }
-  Attachments().DeleteLocalAttachments(Store(), std::move(items), std::move(done));
+  files_.DeleteLocalAttachments(std::move(items), std::move(done));
 }
 
 uint64_t ConversationsHub::MessageStoreBytes() const {
@@ -2507,30 +1811,20 @@ uint64_t ConversationsHub::MessageStoreBytes() const {
 
 void ConversationsHub::RequestGridThumbnail(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
                                             const std::string& mime, const uint64_t page_generation) {
-  if (!IsInitialized()) {
-    return;
-  }
-  Attachments().RequestGridThumbnail(thread_id, content_hash, mime, page_generation);
+  files_.RequestGridThumbnail(thread_id, content_hash, mime, page_generation);
 }
 
 void ConversationsHub::CancelGridThumbnails(const uint64_t page_generation) {
-  if (attachment_downloads_) {
-    attachment_downloads_->CancelGridThumbnails(page_generation);
-  }
+  files_.CancelGridThumbnails(page_generation);
 }
 
 void ConversationsHub::CancelChatPreviews() {
-  if (attachment_downloads_) {
-    attachment_downloads_->CancelChatPreviews();
-  }
+  files_.CancelChatPreviews();
 }
 
 std::string ConversationsHub::GridThumbnailPath(const std::string& thread_id,
                                                 const std::vector<uint8_t>& content_hash) {
-  if (!IsInitialized()) {
-    return {};
-  }
-  return Attachments().GridThumbnailPath(thread_id, content_hash);
+  return files_.GridThumbnailPath(thread_id, content_hash);
 }
 
 Roe<void> ConversationsHub::SendChargeRequired(const std::string& peer_identity,
@@ -2737,161 +2031,12 @@ void ConversationsHub::BindDeviceFeaturesFamily() {
       }));
 }
 
-void ConversationsHub::BindFileAskFamilies() {
-  file_ask_answerer_ = std::make_shared<FileAskAnswerer>(FileAskAnswerPorts{
-      .answers = [this](const std::string& to_device) { return own_account_.SpeaksFor(to_device); },
-      .asked_reference = [this](const FileAsk& ask, const std::string& asker) -> std::optional<ContentRef> {
-        return mesh_messaging_ ? mesh_messaging_->AskedFileReference(ask, asker) : std::nullopt;
-      },
-      .reseal = [this](const ContentRef& fields) { return ResealForFileAsk(fields); },
-      .node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); },
-      .https = [this](const std::filesystem::path& path, const uint64_t bytes) -> Roe<RelayFileUpload> {
-        const std::shared_ptr<IBlobClient> blob = BlobClient();
-        const std::string account = OwnAccountId();
-        if (!blob || account.empty()) {
-          return Error("No HTTPS relay to upload to");
-        }
-        return UploadRelayFile(*blob, account, path.string(), bytes, {});
-      },
-      .send_offer = [this](const std::string& asker, const FileOffer& offer) -> Roe<void> {
-        auto notice = file_ask::BuildOffer(offer);
-        if (!notice) {
-          return notice.error();
-        }
-        if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
-          return Error("Messaging stopped");
-        }
-        return mesh_messaging_->Delivery().Lane().Send(asker, *notice);
-      },
-      .now_ms = []() { return util::NowUnixMs(); }});
-  // An ask for a file of ours: answered on the node upload lane (it may upload), one at a time.
-  system_controls_.Bind(file_ask::MakeAskFamily([this, answerer = file_ask_answerer_](FileAsk ask, std::string asker) {
-    if (!AppRuntime::IsRunning()) {
-      return;
-    }
-    transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload,
-                        [answerer, ask = std::move(ask), asker = std::move(asker)]() { answerer->Answer(ask, asker); });
-  }));
-  // An offer for a file we asked about (any device of ours may have asked): its place kept; the asking device
-  // fetches again. The place is checked as any other: the bytes must be the referenced file's.
-  system_controls_.Bind(file_ask::MakeOfferFamily([this](FileOffer offer, std::string /*answerer*/) {
-    if (!attachment_downloads_) {
-      return;
-    }
-    std::optional<AskedMessage> asked = Attachments().FileOffers().Take(offer, util::NowUnixMs());
-    const bool placed = offer.result == FileOfferResult::Node || offer.result == FileOfferResult::Url;
-    if (!asked || !placed || !AppRuntime::IsRunning()) {
-      return;
-    }
-    AppRuntime::PostWorkerNormal([this, asked = std::move(*asked)]() {
-      if (attachment_downloads_ && IsInitialized()) {
-        Attachments().RetryDownload(asked.thread_id, asked.message_id, Store());
-      }
-    });
-  }));
-}
-
-Roe<std::filesystem::path> ConversationsHub::ResealForFileAsk(const ContentRef& fields) {
-  const std::shared_ptr<CasStore> content = Content();
-  const ByteVector dek = Attachments().CopyDek();
-  if (!content || dek.empty()) {
-    return Error("The content store is locked");
-  }
-  auto plaintext = LoadAttachmentPlaintext(*content, fields.content_hash, dek);
-  if (!plaintext) {
-    return plaintext.error();
-  }
-  auto sealed = AttachmentContentCipher::EncryptWithNonce(fields.content_key, *plaintext, fields.blob_nonce);
-  if (!sealed) {
-    return sealed.error();
-  }
-  const std::filesystem::path dir = std::filesystem::path(data_dir_) / "blob_cipher" / "reshare";
-  std::error_code made;
-  std::filesystem::create_directories(dir, made);
-  if (made) {
-    return Error("Cannot write the sealed copy: " + made.message());
-  }
-  const std::filesystem::path path = dir / util::GenerateUuid();
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  out.write(reinterpret_cast<const char*>(sealed->ciphertext.data()),
-            static_cast<std::streamsize>(sealed->ciphertext.size()));
-  out.close();
-  if (!out) {
-    std::error_code ignored;
-    std::filesystem::remove(path, ignored);
-    return Error("Cannot write the sealed copy");
-  }
-  return path;
-}
-
 Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::string& message_id) {
-  if (!IsInitialized() || !mesh_messaging_ || !attachment_downloads_) {
-    return Error("Messaging is not ready");
-  }
-  auto message = Store().GetMessage(thread_id, message_id);
-  if (!message || !*message) {
-    return Error("No such message");
-  }
-  const ThreadMessage& row = **message;
-  FileOfferBook& offers = Attachments().FileOffers();
-  const int64_t now_ms = util::NowUnixMs();
-  const FileAskStanding standing = FileAskStandingOf(offers, row, FileAskSenders(), now_ms);
-  if (standing.why_not) {
-    return Error(static_cast<int32_t>(*standing.why_not), FileAskBlockedText(*standing.why_not));
-  }
-  const std::string& sender = row.sender_contact_id;
-  const AskedFile& file = standing.file;
-  auto self = mesh_messaging_->OwnAccountCards().DevicePeerId();
-  if (!self) {
-    return self.error();
-  }
-  // The device that sent it answers; a message without it is answered by the sender's main device.
-  std::optional<std::string> to_device = row.sender_device;
-  if (!to_device) {
-    to_device = mesh_messaging_->MainDeviceOf(sender);
-  }
-  if (!to_device) {
-    return Error("The sender's devices are not known");
-  }
-  auto thread = Store().GetThread(thread_id);
-  FileAsk ask{.message_id = message_id,
-              .group_id = thread && *thread && (*thread)->group_id ? *(*thread)->group_id : std::string(),
-              .file = file,
-              .to_device = *to_device,
-              .from_device = *self,
-              .can_https = true};
-  for (const RelayId& relay_id : relays_.NodeRelays().StoreRelays()) {
-    if (ask.can_nodes.size() < 8) {
-      ask.can_nodes.push_back(relay_id.ToString());
-    }
-  }
-  auto notice = file_ask::BuildAsk(ask);
-  if (!notice) {
-    return notice.error();
-  }
-  // With our card: the asking device may be one the sender does not know yet.
-  if (auto sent = mesh_messaging_->Delivery().Lane().Send(sender, *notice, false, true); !sent) {
-    return sent.error();
-  }
-  offers.NoteAsked(file, AskedMessage{.thread_id = thread_id, .message_id = message_id}, now_ms);
-  return {};
+  return files_.AskForFile(thread_id, message_id);
 }
 
 std::optional<FileOffer> ConversationsHub::FileAskRefusal(const std::string& thread_id, const std::string& message_id) {
-  if (!IsInitialized() || !attachment_downloads_) {
-    return std::nullopt;
-  }
-  auto message = Store().GetMessage(thread_id, message_id);
-  if (!message || !*message) {
-    return std::nullopt;
-  }
-  return FileAskStandingOf(Attachments().FileOffers(), **message, FileAskSenders(), util::NowUnixMs()).refusal;
-}
-
-std::function<bool(const std::string&)> ConversationsHub::FileAskSenders() {
-  return [this](const std::string& sender) {
-    return mesh_messaging_ && mesh_messaging_->Delivery().Recipients().HasFeatures(sender, kDeviceFeatureFileAsk);
-  };
+  return files_.FileAskRefusal(thread_id, message_id);
 }
 
 void ConversationsHub::BindGroupLinkJoinFamily() {
@@ -3204,11 +2349,7 @@ void ConversationsHub::Apply(const PolicyPrefs& prefs) {
   if (group_membership_) {
     group_membership_->SetInboundPolicy(prefs.group_invite_policy);
   }
-  if (attachment_downloads_) {
-    attachment_downloads_->SetDownloadPolicy(EffectiveAttachmentDownloadPolicy(
-        prefs.attachment_download_policy, prefs.attachment_auto_on_wifi, prefs.attachment_auto_on_cellular));
-    FeedAttachmentNetwork();
-  }
+  files_.SetPolicy(kOwner, prefs);
   NotifyPolicyPrefs(prefs);
 }
 
@@ -3286,9 +2427,7 @@ void ConversationsHub::UnhookMessaging() {
 
 void ConversationsHub::UnregisterDekConsumers() {
   if (secrets_ != nullptr) {
-    if (attachment_downloads_) {
-      secrets_->UnregisterDekConsumer(attachment_downloads_.get());
-    }
+    files_.LetGoOfSecrets(kOwner);
     if (mesh_messaging_) {
       if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
         secrets_->UnregisterDekConsumer(peer_blob.get());
@@ -3320,17 +2459,8 @@ void ConversationsHub::Shutdown() {
   // other relays' registrations (a queued run, a revoke), before the identity they sign with.
   relays_.CloseWorkflows(kOwner);
   registrations_.Close(kOwner);
-  // The unknown-network timer (and its UI post) of this run never reach the hub again; a later run arms its own.
-  attachment_network_lifetime_.InvalidateAndWait();
-  attachment_network_timer_armed_.store(false);
-  link_status_.Stop();                             // the status line's Unknown timer of this run
-  storage_callbacks_lifetime_.InvalidateAndWait(); // the attachment change reports of this run (rewired at Initialize)
-  if (attachment_downloads_) {
-    // The workflow outlives the run (rewired at the next Initialize) and is let go by the secrets before their ClearDek:
-    // its wake stops here and the downloads queued by themselves go (a tapped or running one goes on as before).
-    attachment_downloads_->CancelAutomaticDownloads();
-  }
-  transfer_lane_.Shutdown(); // aborts a transfer at its next progress tick and joins both lane threads
+  link_status_.Stop(); // the status line's Unknown timer of this run
+  files_.Stop(kOwner); // its timer and reports of this run, what waits to download, and the transfers under way
   AppLifecycle::RemoveListener(lifecycle_background_id_);
   AppLifecycle::RemoveListener(lifecycle_foreground_id_);
   lifecycle_background_id_ = 0;
@@ -3441,9 +2571,7 @@ void ConversationsHub::Shutdown() {
   }
   peer_cards_ = nullptr;
   watched_cards_ = nullptr;
-  if (attachment_downloads_) {
-    attachment_downloads_->SetContent(nullptr); // a worker still running keeps its own reference
-  }
+  files_.LetGoOfContent(kOwner);
   content_.reset(); // the hub's share; the session holds the store until it closes the profile
   // What rides the hub frees the rest (its media, key and session stores) after the DEK unregister above.
   // ... and the session's mesh drops its objects and its directory cache.
@@ -3628,7 +2756,7 @@ void AutoDownloadSenderWatch::OnContactsChanged(const ContactsStore& contacts, A
 
 void ConversationsHub::DropDownloadsOfGoneContacts() {
   if (contacts_) {
-    auto_download_senders_.OnContactsChanged(*contacts_, attachment_downloads_.get());
+    auto_download_senders_.OnContactsChanged(*contacts_, files_.DownloadsIfAny(kOwner));
   }
 }
 

@@ -25,22 +25,27 @@ concept ClosesClientsForAnyone =
 template <typename T>
 concept QuotesForAnyone = requires(T& part) { part.Payments(); } || requires(T& part) { part.Payments({}); };
 
+template <typename T>
+concept StoppedByAnyone = requires(T& part) { part.Stop(); } || requires(T& part) { part.Stop({}); };
+
 static_assert(!Complete<OwnerKey>, "an app header includes delivery/hub/OwnerKey.h: every page now holds the key");
 static_assert(!ClosedByAnyone<OwnAccount> && !WiredByAnyone<OwnAccount>);
 static_assert(!ClosedByAnyone<KnownPeople> && !WiredByAnyone<KnownPeople>);
 static_assert(!ClosedByAnyone<ProviderRegistrations> && !WiredByAnyone<ProviderRegistrations>);
 static_assert(!ClosesClientsForAnyone<RelayAccess> && !WiredByAnyone<RelayAccess>);
 static_assert(!ClosedByAnyone<NodeRelayAccess> && !QuotesForAnyone<NodeRelayAccess>);
+static_assert(!StoppedByAnyone<ChatFiles> && !WiredByAnyone<ChatFiles>);
 
 // What a page does call needs nothing.
 static_assert(requires(OwnAccount& account, KnownPeople& people, ProviderRegistrations& registrations,
-                       RelayAccess& relays, RelayOwnerPay& pay, const std::string& id) {
+                       RelayAccess& relays, RelayOwnerPay& pay, ChatFiles& files, const std::string& id) {
   account.OwnDevices();
   people.SetContactTrust(id, TrustLevel::Blocked);
   registrations.BeginRegistration(id);
   relays.Status();
   relays.NodeRelays().Add(id);
   pay.Status(RelayId{});
+  files.CancelAttachmentDownload(id, id);
 });
 
 TEST(AppHeadersTest, NoPageHoldsTheOwnersKey) {

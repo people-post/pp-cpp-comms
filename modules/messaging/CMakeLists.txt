@@ -132,6 +132,7 @@ if(NOT PP_HEADLESS)
   # contact actions, the facade the app and its probes use, and the profile's data and runtimes.
   pp_comms_add_library(pp_messaging_hub
     SOURCES
+      hub/ChatFiles.cpp
       hub/ChatSyncWorkflow.cpp
       hub/ContactActionDispatcher.cpp
       hub/InboxController.cpp

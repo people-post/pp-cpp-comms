@@ -19,6 +19,7 @@
 #include "core/net/testing/TestRelayCertificates.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "delivery/hub/OwnerKey.h"
 #include "delivery/types/MessagingLimits.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
@@ -209,7 +210,7 @@ protected:
     relay_.SetAccount(profile_->identity->Get().value().account_id);
     auto registered = runtimes_.registrations.FinishAndPersistRegistration("Nick");
     ASSERT_TRUE(registered) << registered.error().message;
-    hub_->Attachments().SetAllowLocalCdnForTest(true);
+    hub_->Files().Downloads(kOwner).SetAllowLocalCdnForTest(true);
     ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bo_.DeviceCard(), util::NowUnixMs(), "directory"));
     DirectChatTarget target;
     target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
@@ -247,7 +248,7 @@ protected:
   };
   std::shared_ptr<Sent> Send(const size_t bytes) {
     auto sent = std::make_shared<Sent>();
-    hub_->SendAttachmentAsync(
+    hub_->Files().SendAttachmentAsync(
         thread_id_,
         OutgoingAttachment{.filename = "notes.txt", .mime = "text/plain", .bytes = std::vector<uint8_t>(bytes, 0x42)},
         [sent](Roe<ThreadMessage> answer) {
@@ -259,7 +260,7 @@ protected:
 
   std::shared_ptr<Sent> Resume(const std::string& record_id) {
     auto sent = std::make_shared<Sent>();
-    hub_->ResumeAttachmentAsync(thread_id_, record_id, [sent](Roe<ThreadMessage> answer) {
+    hub_->Files().ResumeAttachmentAsync(thread_id_, record_id, [sent](Roe<ThreadMessage> answer) {
       sent->answer.emplace(std::move(answer));
       sent->done.Set();
     });
@@ -280,8 +281,8 @@ protected:
     const std::shared_ptr<CasStore> content = hub_->Content();
     ASSERT_GT(AttachmentLocalBytes(*content, HashOf(message)), 0u) << "our sent copy";
     Flag deleted;
-    hub_->DeleteLocalAttachments({{thread_id_, HashOf(message)}},
-                                 [&deleted](StoredAttachmentDeleteResult) { deleted.Set(); });
+    hub_->Files().DeleteLocalAttachments({{thread_id_, HashOf(message)}},
+                                         [&deleted](StoredAttachmentDeleteResult) { deleted.Set(); });
     ASSERT_TRUE(deleted.Wait());
     ASSERT_EQ(AttachmentLocalBytes(*content, HashOf(message)), 0u);
   }
@@ -289,7 +290,7 @@ protected:
   void DropAndFetchAgain(const ThreadMessage& message) {
     ASSERT_NO_FATAL_FAILURE(Drop(message));
     const std::shared_ptr<CasStore> content = hub_->Content();
-    hub_->RequestAttachmentDownload(thread_id_, message.id);
+    hub_->Files().RequestAttachmentDownload(thread_id_, message.id);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     while (AttachmentLocalBytes(*content, HashOf(message)) == 0) {
       ASSERT_LT(std::chrono::steady_clock::now(), deadline) << "never downloaded";
@@ -349,7 +350,7 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
   std::optional<ThreadMessage> message;
   if (stop.what == What::Resume) {
     auto first = std::make_shared<Sent>();
-    hub_->SendAttachmentAsync(
+    hub_->Files().SendAttachmentAsync(
         thread_id_,
         OutgoingAttachment{
             .filename = "notes.txt", .mime = "text/plain", .bytes = std::vector<uint8_t>(stop.bytes, 0x42)},
@@ -360,7 +361,7 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
         [](uint64_t, uint64_t) { return false; }); // its upload fails: kept for a retry
     ASSERT_TRUE(first->done.Wait());
     ASSERT_FALSE(*first->answer);
-    const auto pending = hub_->PendingOutgoingAttachments(thread_id_);
+    const auto pending = hub_->Files().PendingOutgoingAttachments(thread_id_);
     ASSERT_EQ(pending.size(), 1u);
     record_id = pending[0].id;
   } else if (stop.what == What::Download) {
@@ -381,7 +382,7 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
   });
   std::shared_ptr<Sent> sent;
   if (stop.what == What::Download) {
-    hub_->RequestAttachmentDownload(thread_id_, message->id);
+    hub_->Files().RequestAttachmentDownload(thread_id_, message->id);
   } else {
     sent = stop.what == What::Send ? Send(stop.bytes) : Resume(record_id);
   }
@@ -394,7 +395,7 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
   ASSERT_NO_FATAL_FAILURE(Open()) << "the hub opens again";
   if (sent) {
     const bool went = sent->answer && *sent->answer;
-    EXPECT_EQ(hub_->PendingOutgoingAttachments(chat).size(), went ? 0u : 1u)
+    EXPECT_EQ(hub_->Files().PendingOutgoingAttachments(chat).size(), went ? 0u : 1u)
         << (went ? "it went" : "what did not go is there to be sent again");
   }
   const auto again = Send(kSmall);
@@ -424,7 +425,7 @@ TEST_F(ChatFilesTeardownTest, WhatWaitsNeverStartsOnceTheProfileCloses) {
   ASSERT_NO_FATAL_FAILURE(Open());
   std::vector<std::function<void()>> wakes;
   std::mutex wakes_mu;
-  AttachmentFetchWorkflow& downloads = hub_->Attachments();
+  AttachmentFetchWorkflow& downloads = hub_->Files().Downloads(kOwner);
   downloads.SetBudgetWakeForTest([&](int64_t, std::function<void()> wake) {
     std::lock_guard lock(wakes_mu);
     wakes.push_back(std::move(wake));
@@ -482,9 +483,9 @@ TEST_F(ChatFilesTeardownTest, ALargeFileBehindAnotherIsNeverAskedForOnceTheProfi
       go_on.Wait();
     }
   });
-  hub_->RequestAttachmentDownload(thread_id_, first.id);
+  hub_->Files().RequestAttachmentDownload(thread_id_, first.id);
   ASSERT_TRUE(reached.Wait());
-  hub_->RequestAttachmentDownload(thread_id_, second.id);
+  hub_->Files().RequestAttachmentDownload(thread_id_, second.id);
   EXPECT_TRUE(Close({}, [&go_on]() { go_on.Set(); }));
   relay_.SetOnStep(nullptr);
   EXPECT_EQ(relay_.Count("download"), 1);
@@ -501,25 +502,36 @@ TEST_F(ChatFilesTeardownTest, WithNoProfileOpenEveryFunctionSaysSo) {
     refused(Send(kSmall), "send");
     refused(Send(kLarge), "send large");
     refused(Resume("record"), "resume");
-    EXPECT_EQ(hub_->AskForFile("t", "m").error().message, "Messaging is not ready") << when;
-    EXPECT_EQ(hub_->OurRelayFiles({}, Error("x")).error().message, "Messaging hub not initialized") << when;
-    EXPECT_EQ(hub_->PlanRelayQuotaRecovery(Error("x")).error().message, "Messaging hub not initialized") << when;
-    EXPECT_EQ(hub_->DeleteRelayFileById("b").error().message, "Messaging hub not initialized") << when;
-    EXPECT_TRUE(hub_->PendingOutgoingAttachments("t").empty()) << when;
-    EXPECT_FALSE(hub_->PendingOutgoingAttachmentsChecked("t").has_value()) << when;
-    EXPECT_FALSE(hub_->FileAskRefusal("t", "m").has_value()) << when;
-    EXPECT_TRUE(hub_->ListStoredAttachments().empty()) << when;
-    EXPECT_EQ(hub_->ReleasableAttachmentBytes({{"t", {1}}}), 0u) << when;
-    EXPECT_EQ(hub_->GridThumbnailPath("t", {1}), "") << when;
-    EXPECT_EQ(hub_->AttachmentProgressForKey("k"), -1) << when;
+    EXPECT_EQ(hub_->Files().AskForFile("t", "m").error().message, "Messaging is not ready") << when;
+    EXPECT_EQ(hub_->Files().OurRelayFiles({}, Error("x")).error().message, "Messaging hub not initialized") << when;
+    EXPECT_EQ(hub_->Files().PlanRelayQuotaRecovery(Error("x")).error().message, "Messaging hub not initialized")
+        << when;
+    EXPECT_EQ(hub_->Files().DeleteRelayFileById("b").error().message, "Messaging hub not initialized") << when;
+    EXPECT_TRUE(hub_->Files().PendingOutgoingAttachments("t").empty()) << when;
+    EXPECT_FALSE(hub_->Files().PendingOutgoingAttachmentsChecked("t").has_value()) << when;
+    EXPECT_FALSE(hub_->Files().FileAskRefusal("t", "m").has_value()) << when;
+    EXPECT_TRUE(hub_->Files().ListStoredAttachments().empty()) << when;
+    EXPECT_EQ(hub_->Files().ReleasableAttachmentBytes({{"t", {1}}}), 0u) << when;
+    EXPECT_EQ(hub_->Files().GridThumbnailPath("t", {1}), "") << when;
+    EXPECT_EQ(hub_->Files().AttachmentProgressForKey("k"), -1) << when;
     bool answered = false;
-    hub_->DeleteLocalAttachments({{"t", {1}}}, [&answered](StoredAttachmentDeleteResult) { answered = true; });
+    hub_->Files().DeleteLocalAttachments({{"t", {1}}}, [&answered](StoredAttachmentDeleteResult) { answered = true; });
     EXPECT_TRUE(answered) << when;
-    hub_->RequestAttachmentDownload("t", "m");
-    hub_->CancelAttachmentDownload("t", "m");
-    hub_->RequestGridThumbnail("t", {1}, "image/png", 1);
-    hub_->CancelGridThumbnails(1);
-    hub_->CancelChatPreviews();
+    hub_->Files().RequestAttachmentDownload("t", "m");
+    hub_->Files().CancelAttachmentDownload("t", "m");
+    hub_->Files().RequestGridThumbnail("t", {1}, "image/png", 1);
+    hub_->Files().CancelGridThumbnails(1);
+    hub_->Files().CancelChatPreviews();
+    hub_->Files().EnsureThreadAttachments("t");
+    hub_->Files().RetryAttachmentDownload("t", "m");
+    EXPECT_FALSE(hub_->Files().AttachmentInfoForMessage("t", "m").has_value()) << when;
+    EXPECT_FALSE(hub_->Files().AttachmentLocalPathForMessage("t", "m").has_value()) << when;
+    EXPECT_FALSE(hub_->Files().AttachmentOpenPathForMessage("t", "m").has_value()) << when;
+    EXPECT_TRUE(hub_->Files().AttachmentOpenNeedsConfirmForMessage("t", "m")) << when << ": not known, so asked";
+    EXPECT_EQ(hub_->Files().AttachmentStoredBytes({1}), 0u) << when;
+    EXPECT_FALSE(hub_->Files().StoredAttachmentPlaintext({1})) << when;
+    EXPECT_FALSE(hub_->Files().StoreAiImage("t", {1}, "image/png")) << when;
+    EXPECT_FALSE(hub_->Files().AiImageViewPath("t", {1}, "image/png").has_value()) << when;
   };
   AppRuntime::Initialize(AppRuntimeConfig{});
   closed("before the first");
@@ -532,8 +544,8 @@ TEST_F(ChatFilesTeardownTest, WithNoProfileOpenEveryFunctionSaysSo) {
 TEST_F(ChatFilesTeardownTest, ACallbackSetWithNoProfileOpenIsHeardOnceOneOpensAndAfterItOpensAgain) {
   std::atomic<int> warned{0};
   std::atomic<int> stored{0};
-  hub_->SetOnBlobSpaceWarning([&warned](const int percent) { warned = percent; });
-  hub_->SetOnStoredAttachmentsChanged([&stored]() { ++stored; });
+  hub_->Files().SetOnBlobSpaceWarning([&warned](const int percent) { warned = percent; });
+  hub_->Files().SetOnStoredAttachmentsChanged([&stored]() { ++stored; });
   relay_.SetSpaceUsed(85);
   for (const char* run : {"the first profile", "opened again"}) {
     ASSERT_NO_FATAL_FAILURE(Open()) << run;

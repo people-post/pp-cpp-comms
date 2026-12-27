@@ -39,6 +39,7 @@
 #include "messaging/types/ContactShareResult.h"
 #include "conversation/hub/GroupInviteBatch.h"
 #include "messaging/hub/AgentInboundPorts.h"
+#include "messaging/hub/ChatFiles.h"
 #include "messaging/hub/ChatSyncWorkflow.h"
 #include "messaging/hub/MessageRouter.h"
 #include "messaging/hub/MessagingUiPorts.h"
@@ -601,10 +602,7 @@ public:
   void SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback);
   void EnsureThreadAttachments(const std::string& thread_id);
   void RetryAttachmentDownload(const std::string& thread_id, const std::string& message_id);
-  struct AttachmentInfo {
-    std::string mime;
-    uint64_t byte_length = 0;
-  };
+  using AttachmentInfo = ChatFiles::AttachmentInfo;
   /** Declared type and size of an attachment message (none: not an attachment). */
   std::optional<AttachmentInfo> AttachmentInfoForMessage(const std::string& thread_id, const std::string& message_id);
   /** `made_view` (optional) is set when this call had to create the view file (it did not exist yet). */
@@ -624,10 +622,7 @@ public:
   std::optional<std::string> AttachmentOpenPathForMessage(const std::string& thread_id, const std::string& message_id,
                                                           bool* made_view = nullptr);
   bool AttachmentOpenNeedsConfirmForMessage(const std::string& thread_id, const std::string& message_id);
-  struct StoredAiImage {
-    std::vector<uint8_t> content_hash;
-    std::string view_path;
-  };
+  using StoredAiImage = ChatFiles::StoredAiImage;
   /** An image the user sends to the AI: private CAS + this thread's view file. Fails while locked. */
   Roe<StoredAiImage> StoreAiImage(const std::string& thread_id, const std::vector<uint8_t>& bytes,
                                   const std::string& mime);
