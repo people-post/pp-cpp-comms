@@ -72,4 +72,9 @@ void LargeTransferLane::Shutdown() {
   }
 }
 
+void LargeTransferLane::Reopen() {
+  Shutdown(); // idempotent: no thread or job of before is left
+  stopping_.store(false, std::memory_order_release);
+}
+
 } // namespace pp::content

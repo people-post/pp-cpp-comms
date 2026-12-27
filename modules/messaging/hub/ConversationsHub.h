@@ -1197,14 +1197,15 @@ private:
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
   std::function<void(const std::string& account_id)> on_account_devices_removed_;
-  bool initialized_ = false;
+  /** Written on the hub's thread, read by any (a worker asks before it goes on), as messaging_ready_ is. */
+  std::atomic<bool> initialized_{false};
   /** WithGroups may run: set when the messaging stack built the groups, cleared (CloseGroups) before they go. */
   std::atomic<bool> groups_open_{false};
   /** The steps WithGroups runs: CloseGroups waits for one under way. */
   pp::Lifetime groups_lifetime_;
   /** The kept account cards are read once, after unlock (they live in the chat store). */
   bool kept_cards_loaded_ = false;
-  bool messaging_ready_ = false;
+  std::atomic<bool> messaging_ready_{false};
   /** AppLifecycle listeners (OnAppBackground / OnAppForeground), removed at Shutdown. */
   uint64_t lifecycle_background_id_ = 0;
   uint64_t lifecycle_foreground_id_ = 0;
