@@ -219,8 +219,9 @@ std::vector<IssuedInvite> NodeRelayAccess::IssuedInvites(const RelayId& relay_id
 
 void NodeRelayAccess::ReadInvitesSoon(const std::optional<RelayId>& relay_id,
                                       const std::optional<std::string>& invitee) {
-  AppRuntime::PostWorkerNormal([this, relay_id, invitee]() {
-    if (!ports_.ready || !ports_.ready()) {
+  // Its own copy of the question: the next profile's opening replaces the ports, and a read may still be queued then.
+  AppRuntime::PostWorkerNormal([this, ready = ports_.ready, relay_id, invitee]() {
+    if (!ready || !ready()) {
       return; // the owner stops, or messaging is not up: the invites are not touched
     }
     if (invites_) {
