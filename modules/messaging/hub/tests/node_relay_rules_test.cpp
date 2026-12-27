@@ -27,6 +27,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -138,7 +139,10 @@ protected:
                                                                  .signature = "c2ln"},
                                            .link = NodeRelayLink{.peer_id = "QmNode", .relay_id = relay_id_}});
     ASSERT_TRUE(kept->Replace(list));
-    runtimes_.relays.NodeRelays().AttachMesh(kOwner, std::make_shared<OneRelay>(relay_), {});
+    runtimes_.relays.NodeRelays().AttachMesh(kOwner, std::make_shared<OneRelay>(relay_),
+                                             [this](std::function<void()> task) {
+                                               posted_.push_back(std::move(task)); // on a worker, later
+                                             });
 
     RelayOffer offer{.provider = ann_.account_id,
                      .relay_id = relay_id_,
@@ -184,6 +188,7 @@ protected:
   const core::test::TestAccount ann_ = core::test::TestAccount::Make();
   const RelayId relay_id_ = RelayOf(0x21);
   std::shared_ptr<FriendsRelay> relay_ = std::make_shared<FriendsRelay>();
+  std::vector<std::function<void()>> posted_;
   std::filesystem::path data_dir_;
   ProfileSecretsEngine secrets_;
   std::unique_ptr<ProfileData> profile_;
@@ -289,7 +294,9 @@ TEST_F(NodeRelayRulesTest, ARefusalAndAnAnswerThatRevokedUsWriteNoLine) {
   auto revoked = hub_->OwnerPay().Status(relay_id_);
   ASSERT_TRUE(revoked) << revoked.error().message;
   EXPECT_TRUE(revoked->revoked);
-  EXPECT_TRUE(Lines().empty());
+  EXPECT_TRUE(revoked->quote.HasQuote()) << "the quote of before comes with it";
+  EXPECT_TRUE(Lines().empty()) << "the relay still ours here: its going runs on a worker";
+  EXPECT_EQ(posted_.size(), 1u);
 }
 
 } // namespace
