@@ -19,7 +19,7 @@ namespace pp::content {
  * Owned by ConversationsHub and stopped by it: `RequestStop()` (shutdown begins) makes `Stopping()` true, which
  * the jobs' progress callbacks read to abort their transfer; `Shutdown()` does that and joins the threads, so
  * no job runs once the hub starts to be destroyed. Threads are started by the first job of their direction.
- * Jobs posted after the stop are dropped.
+ * Jobs posted after the stop are dropped, until the owner opens again on another profile (`Reopen()`).
  */
 class LargeTransferLane {
 public:
@@ -34,6 +34,8 @@ public:
   bool Stopping() const { return stopping_.load(std::memory_order_acquire); }
   void RequestStop();
   void Shutdown();
+  /** After Shutdown, by its owner: jobs are taken again. Nothing of before the stop runs. */
+  void Reopen();
 
 private:
   struct Lane {

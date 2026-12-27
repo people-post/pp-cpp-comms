@@ -581,6 +581,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   // Profile reset re-initializes the same hub after Shutdown — without this StartMesh refused
   // forever with "shutdown in progress".
   shutdown_requested_.store(false, std::memory_order_release);
+  transfer_lane_.Reopen(); // and files: the last Shutdown stopped their lane, which every upload asks whether to go on
 
   config_ = settings;
   policy_ = settings.policy;
