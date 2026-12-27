@@ -13,6 +13,7 @@
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/runtime/AppRuntime.h"
+#include "core/base/PathUtf8.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/directory/DirectoryCodecs.h"
@@ -21,6 +22,7 @@
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/hub/OwnerKey.h"
 #include "delivery/types/MessagingLimits.h"
+#include "messaging/AttachmentCache.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 
@@ -31,7 +33,9 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -684,6 +688,63 @@ TEST_F(ChatFilesTeardownTest, TheRelaysCopyOfADeletedMessageGoes) {
   EXPECT_EQ(relay_.Count("delete"), 0);
   hub_->DeleteUploadedCopy(message);
   EXPECT_EQ(relay_.Count("delete"), 1);
+}
+
+// What a page draws by: percents alone reach the rings' callback and nothing else; a file that came is a change of the
+// chat and of the storage lists.
+TEST_F(ChatFilesTeardownTest, PercentsAloneReachOnlyTheRingsAndAFileThatCameTheChatAndTheLists) {
+  ASSERT_NO_FATAL_FAILURE(Open());
+  const ThreadMessage message = OurFileMessage(kSmall);
+  ASSERT_NO_FATAL_FAILURE(Drop(message));
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  std::atomic<int> rings{0};
+  std::atomic<int> chat{0};
+  std::atomic<int> lists{0};
+  hub_->Files().SetOnAttachmentProgress([&rings](const std::map<std::string, int>&) { ++rings; });
+  hub_->Files().SetOnStoredAttachmentsChanged([&lists]() { ++lists; });
+  hub_->MeshMessaging().SetOnMessagesChanged([&chat]() { ++chat; });
+  (void)hub_->Files().TakeAttachmentChange();
+  hub_->Files().Downloads(kOwner).SetProgress("a download", 10);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(rings, 1);
+  EXPECT_EQ(chat, 0) << "no redraw of the chat for percents";
+  EXPECT_EQ(lists, 0) << "no recount of the lists for percents";
+  EXPECT_FALSE(hub_->Files().TakeAttachmentChange());
+
+  hub_->Files().RequestAttachmentDownload(thread_id_, message.id);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+  while (chat == 0 || lists == 0) {
+    ASSERT_LT(std::chrono::steady_clock::now(), deadline) << "chat=" << chat << " lists=" << lists;
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  }
+  EXPECT_TRUE(hub_->Files().TakeAttachmentChange());
+  hub_->MeshMessaging().SetOnMessagesChanged(nullptr);
+}
+
+// What a tap opens is the message's own file, made from its stored bytes when no view is there yet, under its name.
+TEST_F(ChatFilesTeardownTest, ATapOpensTheMessagesOwnFileUnderItsName) {
+  ASSERT_NO_FATAL_FAILURE(Open());
+  const ThreadMessage message = OurFileMessage(kSmall);
+  const auto holds = [](const std::string& path) {
+    std::ifstream in(PathFromUtf8(path), std::ios::binary);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {}) == std::vector<uint8_t>(kSmall, 0x42);
+  };
+  (void)WipeAllAttachmentViewCaches(
+      data_dir_.string()); // as at every start and lock: the stored bytes are what is left
+  bool made = false;
+  const auto view = hub_->Files().AttachmentLocalPathForMessage(thread_id_, message.id, &made);
+  ASSERT_TRUE(view.has_value());
+  EXPECT_TRUE(made);
+  EXPECT_TRUE(holds(*view)) << "the whole file, as sent";
+  const auto open = hub_->Files().AttachmentOpenPathForMessage(thread_id_, message.id, &made);
+  ASSERT_TRUE(open.has_value());
+  EXPECT_FALSE(made) << "the view is there already";
+  EXPECT_TRUE(holds(*open));
+  EXPECT_NE(open->find("notes"), std::string::npos) << *open;
+  const auto info = hub_->Files().AttachmentInfoForMessage(thread_id_, message.id);
+  ASSERT_TRUE(info.has_value());
+  EXPECT_EQ(info->mime, "text/plain");
+  EXPECT_EQ(info->byte_length, kSmall);
 }
 
 } // namespace
