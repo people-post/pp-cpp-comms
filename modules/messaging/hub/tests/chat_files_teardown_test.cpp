@@ -67,7 +67,7 @@ public:
     std::lock_guard lock(mu_);
     account_id_ = std::move(account_id);
   }
-  /** Called with each step's name (start, put, complete, download) before its answer, on the server's thread. */
+  /** Called with each step's name (start, put, complete, download, delete) before its answer, on the server's thread. */
   void SetOnStep(std::function<void(const std::string& step)> on_step) {
     std::lock_guard lock(mu_);
     on_step_ = std::move(on_step);
@@ -110,7 +110,7 @@ private:
       stored_ = request.body;
     } else if (path == "/v1/blob/complete") {
       step = "complete";
-      answer.set("share_path", std::string("/v1/blob/11111111-2222-3333-4444-555555555555/download?t=token"));
+      answer.set("share_path", std::string("/api/relay/v1/blob/11111111-2222-3333-4444-555555555555/download?t=token"));
     } else if (path == "/v1/blob/list") {
       answer.set("files", ArrayValue({}));
       std::lock_guard lock(mu_);
@@ -120,7 +120,9 @@ private:
       answer.set("usage", usage);
     } else if (path.ends_with("/download")) {
       step = "download";
-    } else if (path != "/v1/blob/delete") {
+    } else if (path == "/v1/blob/delete") {
+      step = "delete";
+    } else {
       return {.status = 404, .headers = {}, .body = "{}"};
     }
     reply.body = DumpJson(answer);
@@ -183,7 +185,7 @@ protected:
   }
 
   /** The profile opens, registered at our relay, in a chat with Bo. */
-  void Open() {
+  void Open(const HubPolicyPrefs& policy = {}) {
     AppRuntime::Initialize(AppRuntimeConfig{});
     AppRuntime::ReopenAfterTeardown();
     std::filesystem::create_directories(data_dir_);
@@ -202,6 +204,7 @@ protected:
     settings.registration = settings.relay;
     settings.org_relay_certificate_b64 = relay_.Certificate();
     settings.developer_relays = true;
+    settings.policy = policy;
     auto initialized = hub_->Initialize(settings, *profile_);
     ASSERT_TRUE(initialized) << initialized.error().message;
     ASSERT_TRUE(secrets_.Unlock(SecretText("1234")));
@@ -242,6 +245,27 @@ protected:
     return quiet;
   }
 
+  /**
+   * The same while a transfer is held at the relay: `go_on` lets it go once the hub's Shutdown told the transfers to
+   * stop, and Shutdown comes back only after it ended.
+   */
+  void CloseUnderATransfer(Flag& go_on) {
+    std::atomic<bool> told{false};
+    std::thread relay;
+    EXPECT_TRUE(Close({}, [&]() {
+      relay = std::thread([&]() {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!hub_->Files().TransfersStopping(kOwner) && std::chrono::steady_clock::now() < deadline) {
+          std::this_thread::yield();
+        }
+        told = hub_->Files().TransfersStopping(kOwner);
+        go_on.Set();
+      });
+    }));
+    EXPECT_TRUE(told) << "Shutdown came back while the transfer ran, or never told it to stop";
+    relay.join();
+  }
+
   struct Sent {
     Flag done;
     std::optional<Roe<ThreadMessage>> answer;
@@ -272,6 +296,35 @@ protected:
     EXPECT_TRUE(sent->done.Wait());
     EXPECT_TRUE(*sent->answer) << sent->answer->error().message;
     return **sent->answer;
+  }
+  /** A message of Bo's with a file (`fields`) comes into the chat. */
+  void FromBo(const std::string& id, const ContentRef& fields) {
+    ThreadMessage from_bo;
+    from_bo.id = id;
+    from_bo.thread_id = thread_id_;
+    from_bo.sender_contact_id = bo_.account_id;
+    from_bo.content_type = ChatContentType::Attachment;
+    from_bo.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(fields);
+    hub_->Files().Downloads(kOwner).EnqueueFromMessage(thread_id_, from_bo);
+  }
+  /** The fields of a file like one we sent, but another: `bytes` long, as its message says. */
+  ContentRef AnotherFile(const uint64_t bytes) {
+    if (!sent_fields_) {
+      sent_fields_ = ChatPayloadCodec::DecodeAttachmentJson(OurFileMessage(kSmall).payload_json).value();
+    }
+    sent_fields_->content_hash.front() = static_cast<uint8_t>(sent_fields_->content_hash.front() + 1);
+    sent_fields_->byte_length = bytes;
+    return *sent_fields_;
+  }
+  /** The relay is asked for `count` downloads in all, and for no more once the workers are done. */
+  void ExpectDownloads(const int count, const char* why) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (relay_.Count("download") < count) {
+      ASSERT_LT(std::chrono::steady_clock::now(), deadline) << why;
+      ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    }
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    EXPECT_EQ(relay_.Count("download"), count) << why;
   }
   static std::vector<uint8_t> HashOf(const ThreadMessage& message) {
     return ChatPayloadCodec::DecodeAttachmentJson(message.payload_json).value().content_hash;
@@ -306,6 +359,7 @@ protected:
   SessionRuntimes runtimes_;
   test::TestOwner<ConversationsHub> hub_{runtimes_};
   std::string thread_id_;
+  std::optional<ContentRef> sent_fields_;
 };
 
 TEST_F(ChatFilesTeardownTest, FilesGoAgainAfterTheProfileOpensAgainOnTheSameHub) {
@@ -330,7 +384,7 @@ struct Stop {
   What what;
   size_t bytes;
   const char* step;
-  /** The step under way ends only once the hub's Shutdown is next (the lane's thread: no quiesce waits for it). */
+  /** The step under way ends only once the hub's Shutdown stopped the transfers (their threads: no quiesce waits). */
   bool late;
 };
 
@@ -387,8 +441,15 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
     sent = stop.what == What::Send ? Send(stop.bytes) : Resume(record_id);
   }
   ASSERT_TRUE(reached.Wait()) << "the relay was never asked to " << stop.step;
-  const auto let_go = [&go_on]() { go_on.Set(); };
-  EXPECT_TRUE(stop.late ? Close({}, let_go) : Close(let_go)) << "a worker still ran";
+  if (stop.late) {
+    const int puts = relay_.Count("put");
+    CloseUnderATransfer(go_on);
+    if (std::string(stop.step) == "start") {
+      EXPECT_EQ(relay_.Count("put"), puts) << "told to stop, it did not go on";
+    }
+  } else {
+    EXPECT_TRUE(Close([&go_on]() { go_on.Set(); })) << "a worker still ran";
+  }
   relay_.SetOnStep(nullptr);
 
   const std::string chat = thread_id_;
@@ -433,16 +494,8 @@ TEST_F(ChatFilesTeardownTest, WhatWaitsNeverStartsOnceTheProfileCloses) {
   AttachmentLimits limits;
   limits.auto_download_max_count_per_minute = 1;
   downloads.SetLimits(limits);
-  ContentRef fields = ChatPayloadCodec::DecodeAttachmentJson(OurFileMessage(kSmall).payload_json).value();
-  for (uint8_t i = 0; i < 3; ++i) { // three files Bo sent, one a minute allowed
-    fields.content_hash.front() = static_cast<uint8_t>(fields.content_hash.front() + 1); // another file
-    ThreadMessage from_bo;
-    from_bo.id = "from-bo-" + std::to_string(i);
-    from_bo.thread_id = thread_id_;
-    from_bo.sender_contact_id = bo_.account_id;
-    from_bo.content_type = ChatContentType::Attachment;
-    from_bo.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(fields);
-    downloads.EnqueueFromMessage(thread_id_, from_bo);
+  for (int i = 0; i < 3; ++i) { // three files Bo sent, one a minute allowed
+    FromBo("from-bo-" + std::to_string(i), AnotherFile(kSmall));
   }
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
   while (downloads.AwaitingBudgetForTest("") < 2) {
@@ -486,7 +539,7 @@ TEST_F(ChatFilesTeardownTest, ALargeFileBehindAnotherIsNeverAskedForOnceTheProfi
   hub_->Files().RequestAttachmentDownload(thread_id_, first.id);
   ASSERT_TRUE(reached.Wait());
   hub_->Files().RequestAttachmentDownload(thread_id_, second.id);
-  EXPECT_TRUE(Close({}, [&go_on]() { go_on.Set(); }));
+  CloseUnderATransfer(go_on);
   relay_.SetOnStep(nullptr);
   EXPECT_EQ(relay_.Count("download"), 1);
 }
@@ -564,6 +617,73 @@ TEST_F(ChatFilesTeardownTest, ACallbackSetWithNoProfileOpenIsHeardOnceOneOpensAn
     ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
     EXPECT_EQ(stored, 0) << "nothing is heard of a closed profile";
   }
+}
+
+TEST_F(ChatFilesTeardownTest, AClosedProfileIsHeardOfNoMoreAndItsContentIsLetGoOf) {
+  std::atomic<int> moved{0};
+  hub_->Files().SetOnAttachmentProgress([&moved](const std::map<std::string, int>&) { ++moved; });
+  ASSERT_NO_FATAL_FAILURE(Open());
+  std::atomic<int64_t> now{1};
+  hub_->Files().Downloads(kOwner).SetClockForTest(
+      [&now]() { return now += 60'000; }); // no report held back as too soon
+  hub_->Files().Downloads(kOwner).SetProgress("a download", 10);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(moved, 1) << "while it is open";
+  const std::weak_ptr<CasStore> content = hub_->Content();
+  ASSERT_FALSE(content.expired());
+  EXPECT_TRUE(Close());
+  AppRuntime::ReopenAfterTeardown();
+  hub_->Files().Downloads(kOwner).SetProgress("another", 20); // a transfer's last word
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(moved, 1);
+  EXPECT_TRUE(content.expired()) << "nothing keeps the closed profile's files";
+}
+
+TEST_F(ChatFilesTeardownTest, WhatDownloadsByItselfFollowsThePolicyOfTheProfileAndItsChanges) {
+  HubPolicyPrefs on_demand;
+  on_demand.attachment_download_policy = AttachmentDownloadPolicy::OnDemand;
+  ASSERT_NO_FATAL_FAILURE(Open(on_demand));
+  FromBo("a", AnotherFile(kSmall));
+  ASSERT_NO_FATAL_FAILURE(ExpectDownloads(0, "the person asks for each"));
+  hub_->Apply(HubPolicyPrefs{});
+  FromBo("b", AnotherFile(kSmall));
+  ASSERT_NO_FATAL_FAILURE(ExpectDownloads(1, "a small one comes by itself"));
+}
+
+TEST_F(ChatFilesTeardownTest, OnAPhoneTheKindOfNetworkDecidesWhatALargeFileDoes) {
+  hub_->SetHost({.mobile = true, .desktop = false});
+  HubPolicyPrefs everything_on_wifi;
+  everything_on_wifi.attachment_download_policy = AttachmentDownloadPolicy::AlwaysAuto;
+  ASSERT_NO_FATAL_FAILURE(Open(everything_on_wifi));
+  FromBo("a", AnotherFile(kLarge));
+  ASSERT_NO_FATAL_FAILURE(ExpectDownloads(0, "no network known yet: it waits"));
+  NetworkChange wifi;
+  wifi.current.online = true;
+  wifi.current.transport = NetworkTransport::Wifi;
+  hub_->OnLocalNetworkChanged(wifi);
+  ASSERT_NO_FATAL_FAILURE(ExpectDownloads(1, "Wi-Fi: it comes"));
+}
+
+TEST_F(ChatFilesTeardownTest, AsksAndOffersAreBoundWhileTheProfileIsOpen) {
+  ASSERT_NO_FATAL_FAILURE(Open());
+  const auto bound = [this]() {
+    int found = 0;
+    for (const auto& family : *runtimes_.system_controls.Snapshot()) {
+      found += family.name == kFileAskFamily || family.name == kFileOfferFamily ? 1 : 0;
+    }
+    return found;
+  };
+  EXPECT_EQ(bound(), 2);
+  EXPECT_TRUE(Close());
+  EXPECT_EQ(bound(), 0);
+}
+
+TEST_F(ChatFilesTeardownTest, TheRelaysCopyOfADeletedMessageGoes) {
+  ASSERT_NO_FATAL_FAILURE(Open());
+  const ThreadMessage message = OurFileMessage(kSmall);
+  EXPECT_EQ(relay_.Count("delete"), 0);
+  hub_->DeleteUploadedCopy(message);
+  EXPECT_EQ(relay_.Count("delete"), 1);
 }
 
 } // namespace

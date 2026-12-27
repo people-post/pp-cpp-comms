@@ -279,6 +279,8 @@ public:
   void Stop(const OwnerKey&);
   /** The transfers alone (the owner's destructor). */
   void StopTransfers(const OwnerKey&);
+  /** The transfers were told to stop (Stop, StopTransfers): one under way ends at its next progress tick. Any thread. */
+  bool TransfersStopping(const OwnerKey&) const { return transfer_lane_.Stopping(); }
   /** Shutdown's, each where what it lets go of goes: the peers' transport, the node stores, the vault, the content. */
   void LetGoOfPeerClient(const OwnerKey&);
   void LetGoOfNodeStores(const OwnerKey&);
