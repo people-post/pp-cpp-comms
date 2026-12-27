@@ -220,7 +220,10 @@ std::vector<IssuedInvite> NodeRelayAccess::IssuedInvites(const RelayId& relay_id
 void NodeRelayAccess::ReadInvitesSoon(const std::optional<RelayId>& relay_id,
                                       const std::optional<std::string>& invitee) {
   AppRuntime::PostWorkerNormal([this, relay_id, invitee]() {
-    if (invites_ && ports_.ready && ports_.ready()) {
+    if (!ports_.ready || !ports_.ready()) {
+      return; // the owner stops, or messaging is not up: the invites are not touched
+    }
+    if (invites_) {
       invites_->Read(relay_id, invitee); // each relay at most once per RelayInvites::kReadAgainMs
     }
   });

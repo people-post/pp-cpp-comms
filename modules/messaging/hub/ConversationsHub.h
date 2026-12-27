@@ -458,7 +458,10 @@ public:
   OwnAccount& Account() { return own_account_; }
   KnownPeople& People() { return known_people_; }
   ProviderRegistrations& Registrations() { return registrations_; }
-  /** Paying the owner of a node relay: what the relay answers and its line in the chat, in one call. */
+  /**
+   * Paying the owner of a node relay: what the relay answers and its line in the chat, in one call. For the app's
+   * composition root, which hands it to the pages beside the session's four parts.
+   */
   RelayOwnerPay& OwnerPay() { return owner_pay_; }
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const;

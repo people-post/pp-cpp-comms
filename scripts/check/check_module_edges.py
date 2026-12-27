@@ -21,6 +21,10 @@ realtime half on nothing of the records, their tests with them. Two modules join
 (JOIN): calls_binding, of calls its vocabulary and its ports and never calls/hub/, so that no rule of a call moves there;
 and voice_binding, messaging's voice on media's devices, of messaging its voice/ alone. Their tests may include more.
 
+The key to what only the owner does to a part (OWNER_KEY) is included by source files alone, in the whole repository: a
+header that included it would hand it to every page that reaches that header. What it guards is messaging/hub/tests/
+app_headers_test.cpp's.
+
 Usage: scripts/check/check_module_edges.py [--self-test]
 """
 
@@ -54,6 +58,11 @@ SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
 # The one header of core/product/ a module may include, by name: the host's mesh settings as values, which the app hands
 # to the modules that run on its mesh (pp-specs programs/dependency-graph DG008, 2.4). The rest of product/ is the apps'.
 HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
+
+# The parts' owner's key, and the files that count as headers for it. Its own file aside, no header includes it, by
+# whatever path (beside it, with ..).
+OWNER_KEY = "delivery/hub/OwnerKey.h"
+HEADER = (".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp")
 
 
 REALTIME = {"media", "live", "calls"}
@@ -117,8 +126,31 @@ def includes_of(text: str, modules: set[str]) -> list[str]:
     return QUOTED.findall(text) + [header for header in ANGLED.findall(text) if header.split("/", 1)[0] in ours]
 
 
+def hands_out_the_key(rel: str, text: str) -> bool:
+    """The file `rel` is a header that includes the owner's key."""
+    if not rel.endswith(HEADER) or rel == f"modules/{OWNER_KEY}":
+        return False
+    name = OWNER_KEY.rsplit("/", 1)[1]
+    return any(h.rsplit("/", 1)[-1] == name for h in QUOTED.findall(text) + ANGLED.findall(text))
+
+
 def self_test() -> int:
     wrong = 0
+    key = f'#include "{OWNER_KEY}"'
+    for rel, text, want in (
+        ("modules/messaging/hub/ConversationsHub.h", key, True),
+        ("modules/net_binding/HubMeshBinding.h", f"#pragma once\n  #  include <{OWNER_KEY}>  // why", True),
+        ("modules/delivery/hub/RelayAccess.h", '#include "OwnerKey.h"', True),
+        ("modules/account/hub/OwnAccount.h", '#include "../../delivery/hub/OwnerKey.h"', True),
+        ("tools/lab/Bed.hpp", key, True),
+        ("modules/messaging/hub/ConversationsHub.cpp", key, False),
+        (f"modules/{OWNER_KEY}", '#include "delivery/types/Names.h"', False),
+        ("modules/delivery/hub/RelayAccess.h", "struct OwnerKey;\n// " + key, False),
+        ("modules/delivery/hub/RelayAccess.h", '#include "delivery/hub/NotTheOwnerKey.h"', False),
+    ):
+        if hands_out_the_key(rel, text) != want:
+            print(f"FAIL: {rel} with {text!r} is {'let through' if want else 'refused'}")
+            wrong = 1
     for text, want in (
         ('#include "content/a.h"', ["content/a.h"]),
         ('#include"content/a.h"', ["content/a.h"]),
@@ -216,6 +248,10 @@ def main() -> int:
                     wrong.append(f"{rel}: {own} includes {header} (core/{folder} is not below {own})")
                 continue
             wrong.append(f"{rel}: {own} includes {header} (not a module, pp-cpp-core or a pinned library)")
+    everything = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
+    for rel in everything:
+        if rel.endswith(HEADER) and hands_out_the_key(rel, (ROOT / rel).read_text(encoding="utf-8", errors="ignore")):
+            wrong.append(f"{rel}: a header includes {OWNER_KEY}: every page that reaches it would hold the owner's key (source files alone include it)")
     for (file, header), section in sorted(listed.items()):
         if (file, header) not in seen:
             wrong.append(f"scripts/check/network_includes.txt [{section}]: modules/{file} no longer includes {header}: take it off the list")

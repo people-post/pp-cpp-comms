@@ -11,7 +11,7 @@ namespace pp::delivery {
  *
  * The parts' headers only declare it. Without this header no key can be made, so a page that calls such a function does
  * not compile. Included by .cpp files alone (the owner's, the parts', tests): a header that includes it would hand the
- * key to every page that reaches that header (messaging/hub/tests/app_headers_test.cpp checks the app's headers).
+ * key to every page that reaches that header (scripts/check/check_module_edges.py refuses one).
  */
 struct OwnerKey {
   explicit OwnerKey() = default;

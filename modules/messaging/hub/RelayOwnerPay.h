@@ -24,7 +24,8 @@ namespace pp::messaging {
  * writes what the answer says into the 1:1 chat with the owner (NodeRelayChat), in one step, so no page can take a
  * quote and leave the chat without its line. A refusal, and an answer that says we were revoked, write none.
  *
- * The hub's, for its life. With no profile open every call says NodeRelaysWorkflow::kClosed. The calls block (Amp): a
+ * The hub's, for its life: the app's composition root takes it from the hub (ConversationsHub::OwnerPay) and hands it to
+ * its pages in the same bundle as the session's four parts, not through the facade. With no profile open every call says NodeRelaysWorkflow::kClosed. The calls block (Amp): a
  * worker.
  */
 class RelayOwnerPay {
