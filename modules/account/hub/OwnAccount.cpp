@@ -1,5 +1,6 @@
 #include "account/hub/OwnAccount.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/AccountKeyResolver.h"
 #include "account/hub/OwnProfileIconSync.h"
 #include "account/hub/ProviderRegistrations.h"
@@ -90,7 +91,7 @@ OwnAccount::OwnAccount(RelayAccess& relays, ProviderRegistrations& registrations
              OwnCards* const own = Own();
              return own != nullptr && own->SetDeviceFeatures(peer_id, features);
            },
-       .reissue = [this]() { AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(); }); },
+       .reissue = [this]() { AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(kOwner); }); },
        .notify_own_devices = [this](const ThreadMessage& notice) -> Roe<void> {
          if (Stopping() || !MessagingReady() || !ports_.notify_own_devices) {
            return Error("messaging is not up");
@@ -103,7 +104,7 @@ OwnAccount::~OwnAccount() = default;
 
 // --- The profile's lifetime -------------------------------------------------------------
 
-void OwnAccount::Open(const std::string& profile_data_dir) {
+void OwnAccount::Open(const OwnerKey&, const std::string& profile_data_dir) {
   data_dir_ = profile_data_dir;
   own_icon_sync_ = std::make_unique<OwnProfileIconSync>(
       data_dir_, relays_.Directory(),
@@ -126,7 +127,7 @@ void OwnAccount::Open(const std::string& profile_data_dir) {
       []() { return util::MonotonicNowMs(); });
 }
 
-void OwnAccount::Close() {
+void OwnAccount::Close(const OwnerKey&) {
   own_icon_sync_.reset();
 }
 
@@ -148,10 +149,10 @@ std::optional<AccountCard> OwnAccount::NewestOwnCard() const {
 
 // --- Our card ---------------------------------------------------------------------------
 
-bool OwnAccount::SetCardRelays() {
+bool OwnAccount::SetCardRelays(const OwnerKey&) {
   // Our card lists the relays we register on, preferred first, each with the relay id its address names (a relay not
   // pinned yet, or not proving its address, is left off); OwnCards keeps the https ones.
-  const auto pins = relays_.Pins();
+  const auto pins = relays_.Pins(kOwner);
   OwnCards* const own = Own();
   if (own == nullptr || !pins) {
     return false;
@@ -169,14 +170,14 @@ bool OwnAccount::SetCardRelays() {
   return https_changed || (node_changed && *node_changed);
 }
 
-void OwnAccount::OnRelayPinsSettled() {
-  if (SetCardRelays() && IsMainDevice()) {
+void OwnAccount::OnRelayPinsSettled(const OwnerKey&) {
+  if (SetCardRelays(kOwner) && IsMainDevice()) {
     // A relay pinned now (an Add) or one that does not match its address: our card lists it, or leaves it off.
-    AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(); });
+    AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(kOwner); });
   }
 }
 
-void OwnAccount::ReissueAndAnnounceCard() {
+void OwnAccount::ReissueAndAnnounceCard(const OwnerKey&) {
   OwnCards* const own = Own();
   if (Stopping() || own == nullptr || !MessagingReady()) {
     return; // the next start issues the card (and the registrations carry it)
@@ -186,16 +187,16 @@ void OwnAccount::ReissueAndAnnounceCard() {
     log().warning << "account card not re-issued: " << card.error().message;
     return;
   }
-  AnnounceOwnDevicesToContacts();
+  AnnounceOwnDevicesToContacts(kOwner);
   registrations_.RegisterOnOtherRelaysSoon();
-  if (auto published = MaybeAutoRenewRegistration(*relays_.Registration(), Identity(), false, RegistrationCard(),
+  if (auto published = MaybeAutoRenewRegistration(*relays_.Registration(), Identity(), false, RegistrationCard(kOwner),
                                                   registrations_.PreferredRegistrationHome());
       !published) {
     log().info << "the re-issued card did not reach the preferred relay yet: " << published.error().message;
   }
 }
 
-RegistrationPublishOpts OwnAccount::RegistrationCard() {
+RegistrationPublishOpts OwnAccount::RegistrationCard(const OwnerKey&) {
   OwnCards* const own = Own();
   if (own == nullptr) {
     return {};
@@ -229,7 +230,7 @@ bool OwnAccount::SpeaksFor(const std::string& device) {
   return !listed && devices->devices.front().peer_id == devices->self_peer_id;
 }
 
-void OwnAccount::WireDeviceJoined() {
+void OwnAccount::WireDeviceJoined(const OwnerKey&) {
   OwnCards* const own = Own();
   if (own == nullptr) {
     return;
@@ -237,29 +238,29 @@ void OwnAccount::WireDeviceJoined() {
   // A device just joined our list (we are the master): our contacts hear of it, so their next message reaches it;
   // the locker is read now, so the new device's name is here without waiting for the 10-minute round.
   own->SetOnDeviceJoined([this](const AccountCard&) {
-    AppRuntime::PostWorkerNormal([this]() { AnnounceOwnDevicesToContacts(); });
+    AppRuntime::PostWorkerNormal([this]() { AnnounceOwnDevicesToContacts(kOwner); });
     PublishAccountLockerSoon();
   });
 }
 
-void OwnAccount::WireOwnCardRecovery() {
+void OwnAccount::WireOwnCardRecovery(const OwnerKey&) {
   OwnCards* const own = Own();
   if (own == nullptr) {
     return;
   }
   own->SetOwnCardLookup([this](const std::string& account_id, std::function<void(OwnCardAnswers)> done) {
     AppRuntime::PostWorkerNormal([this, account_id, done = std::move(done)]() {
-      done(Stopping() ? OwnCardAnswers{} : AskOurRelaysForOwnCard(account_id));
+      done(Stopping() ? OwnCardAnswers{} : AskOurRelaysForOwnCard(kOwner, account_id));
     });
   });
-  own->SetOnRecoveryChanged([this]() { NotifyOwnDevicesChanged(); });
+  own->SetOnRecoveryChanged([this]() { NotifyOwnDevicesChanged(kOwner); });
 }
 
-OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const std::string& account_id) const {
+OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const OwnerKey&, const std::string& account_id) const {
   // The card each relay keeps is the newest we registered there; it is ours only if our account key signed it
   // (OwnCards checks). Our relays first (preferred first), then the org's directory (Ports::card_directories).
   OwnCardAnswers answers;
-  const auto pins = relays_.Pins();
+  const auto pins = relays_.Pins(kOwner);
   const std::vector<std::string> directories =
       ports_.card_directories ? ports_.card_directories() : std::vector<std::string>{};
   for (const std::string& origin : directories) {
@@ -281,7 +282,7 @@ OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const std::string& account_id)
   return answers;
 }
 
-void OwnAccount::RetryOwnCardRecoverySoon() {
+void OwnAccount::RetryOwnCardRecoverySoon(const OwnerKey&) {
   AppRuntime::PostWorkerNormal([this]() {
     if (Stopping() || !MessagingReady()) {
       return;
@@ -292,7 +293,7 @@ void OwnAccount::RetryOwnCardRecoverySoon() {
   });
 }
 
-void OwnAccount::CheckDeviceFeaturesSoon() {
+void OwnAccount::CheckDeviceFeaturesSoon(const OwnerKey&) {
   AppRuntime::PostWorkerNormal([this]() {
     if (Stopping() || !MessagingReady()) {
       return; // the next change of our card checks it
@@ -303,8 +304,8 @@ void OwnAccount::CheckDeviceFeaturesSoon() {
   });
 }
 
-void OwnAccount::OnOwnCardChanged(const AccountCard& card) {
-  NotifyOwnDevicesChanged();
+void OwnAccount::OnOwnCardChanged(const OwnerKey&, const AccountCard& card) {
+  NotifyOwnDevicesChanged(kOwner);
   AppRuntime::PostWorkerNormal([this, card]() {
     if (Stopping()) {
       return;
@@ -314,10 +315,10 @@ void OwnAccount::OnOwnCardChanged(const AccountCard& card) {
       return; // the main device's list and pins are its own
     }
     // A linked device takes our own card's word on each relay's identity (its relay id), then follows its list.
-    if (const auto relay_pins = relays_.Pins()) {
+    if (const auto relay_pins = relays_.Pins(kOwner)) {
       relay_pins->TakeOwnCard(card.relays);
     }
-    if (const auto workflow = relays_.MyRelays()) {
+    if (const auto workflow = relays_.MyRelays(kOwner)) {
       workflow->FollowCard(card.relays);
     }
   });
@@ -339,7 +340,7 @@ std::vector<DeviceNameEntry> OwnAccount::OwnDeviceNames() {
 
 Roe<void> OwnAccount::RenameOwnDevice(const std::string& peer_id, const std::string& name) {
   OwnCards* const own = Own();
-  AccountLockerWorkflow* const locker = Locker();
+  AccountLockerWorkflow* const locker = Locker(kOwner);
   if (!MessagingReady() || own == nullptr || locker == nullptr) {
     return Error("Messaging is not ready");
   }
@@ -368,12 +369,12 @@ Roe<void> OwnAccount::RemoveOwnDevice(const std::string& peer_id) {
   }
   // Siblings hear through our own mailbox (OwnCards::SetOnChanged) — the removed device too, which then stops; contacts
   // stop sending to it once they hold this card (eventually, not at once).
-  if (AccountLockerWorkflow* const locker = Locker()) {
+  if (AccountLockerWorkflow* const locker = Locker(kOwner)) {
     locker->ForgetDeviceName(peer_id, util::NowUnixMs());
   }
   log().info << "Device " << pp::logging::LogId(peer_id) << " taken off the account; " << card->devices.size()
              << " left";
-  AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(); });
+  AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(kOwner); });
   return {};
 }
 
@@ -387,7 +388,7 @@ Roe<void> OwnAccount::MakeMainDevice(const std::string& peer_id) {
     return card.error();
   }
   log().info << "Main device handed to " << pp::logging::LogId(peer_id);
-  AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(); });
+  AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(kOwner); });
   return {};
 }
 
@@ -403,7 +404,7 @@ Roe<void> OwnAccount::LeaveRelaysOnReset() {
     return PushDeviceCoordinator::UnregisterEverywhere(relays_);
   }
   // Our other relays first (best effort), while the identity still says it is registered.
-  if (const auto others = registrations_.OtherRelayRegistrations()) {
+  if (const auto others = registrations_.OtherRelayRegistrations(kOwner)) {
     others->RevokeAll();
   }
   auto identity = Identity().Get();
@@ -422,7 +423,7 @@ Roe<void> OwnAccount::StartNewDeviceList() {
   }
   log().info << "A new device list started on this device, its main device";
   // Siblings heard already (OwnCards::SetOnChanged); our contacts and every relay of ours take the new card too.
-  AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(); });
+  AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(kOwner); });
   return {};
 }
 
@@ -436,7 +437,7 @@ void OwnAccount::SetDeviceRemovedWatch(std::function<void()> callback) {
   device_removed_watch_ = std::move(callback);
 }
 
-void OwnAccount::NotifyOwnDevicesChanged() {
+void OwnAccount::NotifyOwnDevicesChanged(const OwnerKey&) {
   std::function<void()> callback;
   std::function<void()> removed_watch;
   {
@@ -452,7 +453,7 @@ void OwnAccount::NotifyOwnDevicesChanged() {
   }
 }
 
-void OwnAccount::AnnounceOwnDevicesToContacts() {
+void OwnAccount::AnnounceOwnDevicesToContacts(const OwnerKey&) {
   if (!MessagingReady() || Own() == nullptr || Stopping()) {
     return;
   }
@@ -472,22 +473,23 @@ void OwnAccount::AnnounceOwnDevicesToContacts() {
   }
 }
 
-void OwnAccount::SyncLockerThenAnnounceOwnDevices() {
+void OwnAccount::SyncLockerThenAnnounceOwnDevices(const OwnerKey&) {
   // The address book first: a device that just became the master may not have synced its contacts yet (its
   // first sync runs a few seconds after start), and the announce goes to them.
-  if (AccountLockerWorkflow* const locker = Locker()) {
+  if (AccountLockerWorkflow* const locker = Locker(kOwner)) {
     if (auto seed = Identity().RecoverySeed(); seed && *seed) {
       if (auto published = locker->Publish(); !published) {
         log().info << "Account locker not synced before the device announce: " << published.error().message;
       }
     }
   }
-  AnnounceOwnDevicesToContacts();
+  AnnounceOwnDevicesToContacts(kOwner);
 }
 
 // --- The account locker and a restore ------------------------------------------------------
 
-void OwnAccount::OpenLocker(IdentityStore& identity, ContactsStore& contacts, const std::string& backend_data_dir) {
+void OwnAccount::OpenLocker(const OwnerKey&, IdentityStore& identity, ContactsStore& contacts,
+                            const std::string& backend_data_dir) {
   // What the locker keeps of other layers is the owner's (groups, card floors, grants); our devices, this device's name
   // and our relays are ours.
   AccountLockerWorkflow::Sources sources =
@@ -510,11 +512,11 @@ void OwnAccount::OpenLocker(IdentityStore& identity, ContactsStore& contacts, co
   locker_->SetOnWritten([this]() { NudgeSiblings(); });
 }
 
-void OwnAccount::CloseLocker() {
+void OwnAccount::CloseLocker(const OwnerKey&) {
   locker_.reset();
 }
 
-void OwnAccount::UseLockerClient() {
+void OwnAccount::UseLockerClient(const OwnerKey&) {
   if (locker_) {
     locker_->SetClient(relays_.Clients().Locker());
   }
@@ -568,7 +570,7 @@ void OwnAccount::PublishAccountLockerSoon() {
       }
       report(published ? AccountSyncResult::Synced : AccountSyncResult::Failed);
       if (published) {
-        RefreshOwnProfileIconSoon(); // a photo set on another device of the account: ours has none yet
+        RefreshOwnProfileIconSoon(kOwner); // a photo set on another device of the account: ours has none yet
       }
     });
   });
@@ -625,7 +627,7 @@ Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const 
       return RestoreFailed(upserted.error());
     }
   }
-  relays_.Restore(state.extras.relays); // before the first card: it lists them, not the deployment's default
+  relays_.Restore(kOwner, state.extras.relays); // before the first card: it lists them, not the deployment's default
   log().info << "Account restored from its recovery phrase: locker version " << (*fetched)->version << ", "
              << state.contacts.size() << " contact(s); " << state.extras.groups.size() << " group(s) and "
              << state.extras.card_floors.size() << " card floor(s) once messaging is up";
@@ -648,17 +650,17 @@ void OwnAccount::QueueRestoredState(AccountStateExtras extras) {
     restored_.announce = true;
   }
   if (MessagingReady()) {
-    ApplyRestoredCardFloors();
+    ApplyRestoredCardFloors(kOwner);
     AppRuntime::PostWorkerNormal([this]() {
       if (ports_.resume_group_checks) {
         ports_.resume_group_checks();
       }
-      ApplyRestoredGrantsThenAnnounce();
+      ApplyRestoredGrantsThenAnnounce(kOwner);
     });
   }
 }
 
-void OwnAccount::ApplyRestoredGrantsThenAnnounce() {
+void OwnAccount::ApplyRestoredGrantsThenAnnounce(const OwnerKey&) {
   // Both taken in one step: a second run (the restore's and messaging's, racing) finds neither, so the announce never
   // goes before the grants another run is still checking.
   std::vector<AccountStateGrant> restored;
@@ -672,11 +674,11 @@ void OwnAccount::ApplyRestoredGrantsThenAnnounce() {
     ports_.take_grants(restored, true); // a restore keeps no key yet: each grantor's is looked up
   }
   if (announce) {
-    AnnounceOwnDevicesToContacts();
+    AnnounceOwnDevicesToContacts(kOwner);
   }
 }
 
-void OwnAccount::ApplyRestoredCardFloors() {
+void OwnAccount::ApplyRestoredCardFloors(const OwnerKey&) {
   std::vector<AccountCardFloor> restored;
   {
     std::lock_guard lock(restored_mutex_);
@@ -696,7 +698,7 @@ void OwnAccount::ApplyRestoredCardFloors() {
   }
 }
 
-std::vector<AccountStateGroup> OwnAccount::TakeRestoredGroups() {
+std::vector<AccountStateGroup> OwnAccount::TakeRestoredGroups(const OwnerKey&) {
   std::vector<AccountStateGroup> restored;
   {
     std::lock_guard lock(restored_mutex_);
@@ -806,7 +808,7 @@ Roe<void> OwnAccount::UploadProfileIcon(const PreparedProfileIcon& prepared) {
   if (!MessagingReady()) {
     return AppError::Pin(Err::Pin::Required, "Unlock profile PIN to change profile icon");
   }
-  const std::shared_ptr<IBlobClient> blob = relays_.BlobClient();
+  const std::shared_ptr<IBlobClient> blob = relays_.BlobClient(kOwner);
   if (!blob) {
     return Error("Blob client not configured");
   }
@@ -825,7 +827,7 @@ Roe<void> OwnAccount::ClearProfileIcon() {
   if (!MessagingReady()) {
     return AppError::Pin(Err::Pin::Required, "Unlock profile PIN to change profile icon");
   }
-  const std::shared_ptr<IBlobClient> blob = relays_.BlobClient();
+  const std::shared_ptr<IBlobClient> blob = relays_.BlobClient(kOwner);
   if (!blob) {
     return Error("Blob client not configured");
   }
@@ -848,7 +850,7 @@ std::string OwnAccount::OwnIconLocalPath(const std::string& identity) {
   return {};
 }
 
-void OwnAccount::RefreshOwnProfileIconSoon() {
+void OwnAccount::RefreshOwnProfileIconSoon(const OwnerKey&) {
   if (!own_icon_sync_ || !relays_.HasDirectory() || Stopping()) {
     return;
   }
@@ -876,7 +878,7 @@ Roe<ContactLocator> OwnAccount::OwnLocator() const {
   // Our preferred relay (the one we register on) and the relay id it proves, so a contact adding us can write before it
   // has our card; an `http://` lab relay, or one not pinned, is left out, as our card leaves it.
   const std::string preferred = NormalizeRegistrationBackend(relays_.Registration()->BaseUrl());
-  if (const auto pins = relays_.Pins()) {
+  if (const auto pins = relays_.Pins(kOwner)) {
     locator.relay = RelayAddress{.origin = preferred, .relay_id = pins->PinnedRelayId(preferred).value_or(RelayId{})};
   }
   if (auto self = DevicePeerIdFromKey(identity->public_key_b64)) {
@@ -985,13 +987,13 @@ Roe<ByteVector> OwnAccount::SealLinkReply(const std::string& scanned_or_pasted) 
   if (!reply) {
     return reply.error();
   }
-  ExpectDeviceJoin(kLinkWindowMs);
+  ExpectDeviceJoin(kOwner, kLinkWindowMs);
   log().info << "Link: sealed a reply for a new device (its confirmation code shown)";
   return reply;
 }
 
 std::optional<RelayAddress> OwnAccount::LinkRelayHint() const {
-  const OurRelaysStore* our_relays = relays_.Store();
+  const OurRelaysStore* our_relays = relays_.Store(kOwner);
   if (our_relays == nullptr) {
     return std::nullopt;
   }
@@ -1025,15 +1027,15 @@ Roe<void> OwnAccount::ImportLinkReply(const std::string& scanned_or_pasted, cons
   }
   link_offer_.Forget(); // the account is here: the one-time key has done its job
   if (bundle->relay && IsCardRelayOrigin(bundle->relay->origin)) {
-    if (const auto workflow = relays_.MyRelays()) {
+    if (const auto workflow = relays_.MyRelays(kOwner)) {
       workflow->Restore({*bundle->relay}); // the account's preferred relay: asked first for our card, registered on
     }
   }
   // Our card, as our relays keep it: it lists the main device, and this device appends itself on its first card. Not
   // reached now, OwnCards asks again once messaging is up (a device without its card waits for it).
   const int64_t now = util::NowUnixMs();
-  if (std::optional<AccountCard> card = OwnCardAmong(*imported, AskOurRelaysForOwnCard(imported->account_id), now,
-                                                     [this](const std::string& why) { log().warning << why; })) {
+  if (std::optional<AccountCard> card = OwnCardAmong(*imported, AskOurRelaysForOwnCard(kOwner, imported->account_id),
+                                                     now, [this](const std::string& why) { log().warning << why; })) {
     if (auto kept = KeepLinkedAccountCard(*card); !kept) {
       log().warning << "link: our card not kept now (asked again later): " << kept.error().message;
     }
@@ -1075,7 +1077,7 @@ Roe<void> OwnAccount::KeepLinkedAccountCard(const AccountCard& card) {
   return {};
 }
 
-void OwnAccount::ExpectDeviceJoin(const int64_t window_ms) {
+void OwnAccount::ExpectDeviceJoin(const OwnerKey&, const int64_t window_ms) {
   if (OwnCards* const own = Own()) {
     own->ExpectJoinFor(window_ms);
   }

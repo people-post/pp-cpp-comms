@@ -14,11 +14,14 @@ NodeRelayMembers.h
 ChatPayloadCodec.h
 TextSpans.h
 DeliveryNotice.h
+# What the app's session holds and a page calls: our relays, and our node relays they hold.
+hub/RelayAccess.h
+hub/NodeRelayAccess.h
 
 [composition]
 # The backend's clients our relays' access holds, which the session's settings project into.
 BackendClientSet.h
 # A peer request's signature, which the app's probes drive (direct chat's transport is net_binding's).
 PeerRequestAuth.h
-# Our relays' access, which the app's session owns.
-hub/RelayAccess.h
+# The key to what only the owner does to the parts above and to account's: start, stop, wire. For .cpp files alone.
+hub/OwnerKey.h

@@ -5,6 +5,7 @@
 // both of its forms; the push bindings follow a backend switch; a registration is stored for the account and the
 // preferred relay of the moment it is stored. No AppRuntime until a test starts one: what is posted before does not run.
 #include "messaging/hub/ConversationsHub.h"
+#include "delivery/hub/OwnerKey.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/hub/tests/InMemoryProfileStorage.h"
@@ -169,8 +170,8 @@ protected:
     settings.developer_relays = true;
     auto initialized = hub_->Initialize(settings, *profile_);
     ASSERT_TRUE(initialized) << initialized.error().message;
-    ASSERT_TRUE(runtimes_.relays.Pins()->Expect(other_.Origin(), other_.Id()));
-    ASSERT_TRUE(runtimes_.relays.Pins()->OfferCertificate(other_.Id(), other_.Certificate(), "a test"));
+    ASSERT_TRUE(runtimes_.relays.Pins(kOwner)->Expect(other_.Origin(), other_.Id()));
+    ASSERT_TRUE(runtimes_.relays.Pins(kOwner)->OfferCertificate(other_.Id(), other_.Certificate(), "a test"));
   }
   /** The PIN opens the vault and messaging comes up. */
   void Unlock() {
@@ -187,7 +188,7 @@ protected:
     ASSERT_NO_FATAL_FAILURE(Unlock());
     auto registered = runtimes_.registrations.FinishAndPersistRegistration("Nick");
     ASSERT_TRUE(registered) << registered.error().message;
-    runtimes_.registrations.OtherRelayRegistrations()->RunDue(util::NowUnixMs());
+    runtimes_.registrations.OtherRelayRegistrations(kOwner)->RunDue(util::NowUnixMs());
     ASSERT_TRUE(runtimes_.registrations.RegisteredAt(other_.Origin()));
     (void)asked_.Take();
   }
@@ -349,7 +350,7 @@ TEST_F(PartsRulesTest, AnAccountCopyIsGivenOnlyWithMessagingUp) {
   ASSERT_FALSE(closed);
   EXPECT_EQ(closed.error().message, "Messaging is not ready");
   ASSERT_NO_FATAL_FAILURE(Open());
-  ASSERT_NE(runtimes_.own_account.Locker(), nullptr) << "the locker is there before messaging is up";
+  ASSERT_NE(runtimes_.own_account.Locker(kOwner), nullptr) << "the locker is there before messaging is up";
   auto locked = runtimes_.own_account.ExportAccountCopy();
   ASSERT_FALSE(locked);
   EXPECT_EQ(locked.error().message, "Messaging is not ready");
@@ -422,14 +423,14 @@ TEST_F(PartsRulesTest, AContactsPhotoIsAskedForAndItsPathGivenOnceItIsHere) {
   std::vector<std::string> asked;
   std::vector<std::function<void()>> background;
   runtimes_.known_people.SetRunner(
-      {.running = []() { return true; },
-       .post_background = [&background](std::function<void()> task) { background.push_back(std::move(task)); },
-       .post_ui = [](std::function<void()>) {},
-       .fetch_icon = [&asked](const std::string& dir, const std::string& key,
-                              const core::ProfileIconRef& icon) -> Roe<void> {
-         asked.push_back(icon.url);
-         return SaveProfileIconCache(dir, {1, 2, 3}, "png", {.url = icon.url, .blob_id = icon.blob_id}, key);
-       }});
+      kOwner, {.running = []() { return true; },
+               .post_background = [&background](std::function<void()> task) { background.push_back(std::move(task)); },
+               .post_ui = [](std::function<void()>) {},
+               .fetch_icon = [&asked](const std::string& dir, const std::string& key,
+                                      const core::ProfileIconRef& icon) -> Roe<void> {
+                 asked.push_back(icon.url);
+                 return SaveProfileIconCache(dir, {1, 2, 3}, "png", {.url = icon.url, .blob_id = icon.blob_id}, key);
+               }});
   ASSERT_NO_FATAL_FAILURE(Open());
   EXPECT_EQ(runtimes_.known_people.ContactIconPath(""), "");
   EXPECT_EQ(runtimes_.known_people.ContactIconPath("nobody"), "");
@@ -464,7 +465,7 @@ TEST_F(PartsRulesTest, ThisDevicesPushIsBoundAtEveryRelayThatHoldsOurRegistratio
   (void)asked_.Take();
   ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   EXPECT_EQ(asked_.Take(), Lines{"preferred /v1/devices/register phone"}) << "not registered at the other one";
-  runtimes_.registrations.OtherRelayRegistrations()->RunDue(util::NowUnixMs());
+  runtimes_.registrations.OtherRelayRegistrations(kOwner)->RunDue(util::NowUnixMs());
   (void)asked_.Take();
   ASSERT_TRUE(runtimes_.relays.SyncPushDevices());
   EXPECT_EQ(asked_.Take(), (Lines{"other /v1/devices/register phone", "preferred /v1/devices/register phone"}));
@@ -509,7 +510,7 @@ TEST_F(PartsRulesTest, ARegistrationIsStoredWithOurCard) {
 TEST_F(PartsRulesTest, OurOtherRelaysFollowARegistrationAtThePreferredOne) {
   ASSERT_NO_FATAL_FAILURE(OpenRegistered()); // our card is out: nothing else sends us there again
   AppRuntime::Initialize(AppRuntimeConfig{});
-  runtimes_.registrations.OtherRelayRegistrations()->MakeDue(other_.Origin());
+  runtimes_.registrations.OtherRelayRegistrations(kOwner)->MakeDue(other_.Origin());
   ASSERT_TRUE(runtimes_.registrations.FinishAndPersistRegistration("Nick"));
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
   EXPECT_TRUE(runtimes_.registrations.RegisteredAt(other_.Origin()));

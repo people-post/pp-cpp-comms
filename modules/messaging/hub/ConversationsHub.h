@@ -72,6 +72,7 @@
 #include "core/net/IPushDeviceClient.h"
 #include "messaging/hub/HubNetworkOwner.h"
 #include "messaging/hub/HubSettings.h"
+#include "messaging/hub/RelayOwnerPay.h"
 #include "delivery/BackendClientSet.h"
 #include "delivery/hub/LinkStatus.h"
 #include "delivery/hub/RelayAccess.h"
@@ -430,7 +431,7 @@ public:
   /** The message client of our relay at `origin` (shared; none when it is not ours). The app lab's probe. */
   std::shared_ptr<IRelayClient> OurRelayClient(const std::string& origin) const;
   /** The profile's relay pins; none before the stores open and after Shutdown. */
-  std::shared_ptr<RelayPins> RelayIdentityPins() const { return relays_.Pins(); }
+  std::shared_ptr<RelayPins> RelayIdentityPins() const;
   /** Our account on our other relays; none before Initialize and after Shutdown. Any thread. */
   std::shared_ptr<RelayRegistrationsWorkflow> OtherRelayRegistrations() const;
   /** My relays changed (a relay answered our registration, the list changed): read them again. Runs on any thread. */
@@ -447,7 +448,7 @@ public:
   void OfferOrgRelayCertificate(const std::string& certificate_b64);
   /** Registers on our other relays that are due, off the caller's thread (after the preferred one, on a timer). */
   void RegisterOnOtherRelaysSoon();
-  PushBindingGate& PushGate() { return relays_.PushGate(); }
+  PushBindingGate& PushGate();
   /**
    * Our relays (delivery's): the backend's clients, the relays this account uses and their pins, and the push bindings
    * (PushDeviceCoordinator takes it). The session's (SessionRuntimes), for the hub's whole life.
@@ -457,6 +458,11 @@ public:
   OwnAccount& Account() { return own_account_; }
   KnownPeople& People() { return known_people_; }
   ProviderRegistrations& Registrations() { return registrations_; }
+  /**
+   * Paying the owner of a node relay: what the relay answers and its line in the chat, in one call. For the app's
+   * composition root, which hands it to the pages beside the session's four parts.
+   */
+  RelayOwnerPay& OwnerPay() { return owner_pay_; }
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const;
   /** Profile data directory used for stores and client-compat cache. */
@@ -593,7 +599,7 @@ public:
   /** Makes a relay of ours the preferred one; blocks: a worker. */
   Roe<void> MakeOurRelayPreferred(const std::string& origin);
   /** The account locker: publish this account's state; fetch a seed's. Null until messaging is built. */
-  AccountLockerWorkflow* AccountLocker() { return own_account_.Locker(); }
+  AccountLockerWorkflow* AccountLocker();
   /** Publish the account locker once a burst of changes settles; no-op before messaging or without a seed. */
   void PublishAccountLockerSoon();
   /**
@@ -807,7 +813,7 @@ public:
   void SetHost(Host host) { host_ = host; }
   const Host& HostKind() const { return host_; }
   /** The endpoints an empty config entry falls back to (the app's platform defaults); set before Initialize. */
-  void SetBackendDefaults(BackendClientSet::Endpoints defaults) { relays_.SetDefaults(std::move(defaults)); }
+  void SetBackendDefaults(BackendClientSet::Endpoints defaults);
   /**
    * Whether this device is in the live session `session_id` right now with `inviter` in it (the app's to say: the
    * session's participants ride the hub, messaging never names them). A stranger's group invite made there may reach
@@ -893,8 +899,6 @@ private:
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */
-  /** A pay read's new facts, as Local lines in the chat with the relay's owner (NodeRelayChat). */
-  void NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment);
   void SweepRelayGrantsSoon();
   /** Join requests, previews, refusals and confirms by invite link, on the control lane. */
   void BindGroupLinkJoinFamily();
@@ -1025,6 +1029,8 @@ private:
   std::unique_ptr<RelayGrantPeers> grant_peers_;
   /** A node relay in the 1:1 chat with its owner or invitee: the invite's lines, the invitee's Local pay lines. */
   std::unique_ptr<NodeRelayChat> node_relay_chat_;
+  /** Paying a relay's owner, with its lines in the chat above. */
+  RelayOwnerPay owner_pay_{relays_.NodeRelays(), [this]() { return node_relay_chat_.get(); }};
   /** Renews the grants in time (and issues missing ones) while messaging runs. */
   uint64_t relay_grant_timer_id_ = 0;
   static constexpr int64_t kRelayGrantSweepIntervalMs = 6LL * 60 * 60 * 1000;

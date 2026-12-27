@@ -2,6 +2,7 @@
 // dereferencing null; what it asks of the account's registrations goes to the one its owner hands it (or none).
 #include "delivery/hub/RelayAccess.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/net/testing/TestRelayCertificates.h"
 
@@ -25,16 +26,16 @@ std::string ErrorOf(const Roe<void>& result) {
 
 TEST(OurRelaysTest, BeforeTheProfileOpensNothingIsThereAndChangesAreRefused) {
   RelayAccess relays;
-  EXPECT_EQ(relays.Pins(), nullptr);
-  EXPECT_EQ(relays.MyRelays(), nullptr);
-  EXPECT_EQ(relays.Store(), nullptr);
+  EXPECT_EQ(relays.Pins(kOwner), nullptr);
+  EXPECT_EQ(relays.MyRelays(kOwner), nullptr);
+  EXPECT_EQ(relays.Store(kOwner), nullptr);
   EXPECT_TRUE(relays.OurRelayOrigins().empty());
-  EXPECT_TRUE(relays.OtherRelayPushDevices().empty());
+  EXPECT_TRUE(relays.OtherRelayPushDevices(kOwner).empty());
   EXPECT_TRUE(relays.LockerRelays().list.empty());
   EXPECT_FALSE(relays.HasDirectory());
-  EXPECT_EQ(relays.Relay(), nullptr);
-  EXPECT_EQ(relays.PushDevices(), nullptr);
-  EXPECT_EQ(relays.BlobClient(), nullptr);
+  EXPECT_EQ(relays.Relay(kOwner), nullptr);
+  EXPECT_EQ(relays.PushDevices(kOwner), nullptr);
+  EXPECT_EQ(relays.BlobClient(kOwner), nullptr);
   ASSERT_FALSE(relays.Status());
   EXPECT_EQ(relays.Status().error().message, MyRelaysWorkflow::kClosed);
   EXPECT_EQ(ErrorOf(relays.Add("https://relay.example#relay:x")), MyRelaysWorkflow::kClosed);
@@ -67,10 +68,10 @@ TEST(OurRelaysTest, WithoutPortsMessagingIsNotUpAndNoAccountIsRegistered) {
   EXPECT_FALSE(relays.MessagingReady());
   EXPECT_TRUE(relays.RegisteredAccountId().empty());
   FixedRegistrations registrations;
-  relays.SetPorts({.messaging_ready = []() { return true; }, .registrations = &registrations});
+  relays.SetPorts(kOwner, {.messaging_ready = []() { return true; }, .registrations = &registrations});
   EXPECT_TRUE(relays.MessagingReady());
   EXPECT_EQ(relays.RegisteredAccountId(), "account:me") << "the account's, asked of the registrations";
-  EXPECT_TRUE(relays.OtherRelayPushDevices().empty()) << "no relay of ours yet: none to bind";
+  EXPECT_TRUE(relays.OtherRelayPushDevices(kOwner).empty()) << "no relay of ours yet: none to bind";
   EXPECT_TRUE(relays.SyncPushDevices()) << "nor any error for it";
 }
 
@@ -83,31 +84,31 @@ TEST(OurRelaysTest, TheAppsRelayGivesItsStoreOnceItProvesItsId) {
     const std::string origin = "https://org.example/api/relay";
     const test::TestRelay org(0x23);
     RelayAccess relays;
-    relays.SetPorts({.account_id = []() { return std::string("account:me"); }});
+    relays.SetPorts(kOwner, {.account_id = []() { return std::string("account:me"); }});
     RelayAccess::Settings settings;
     settings.relay.base_url = origin;
     settings.relay.relay_id = org.Id().ToString();
-    relays.Open(settings, dir.string(), {});
-    relays.ApplyClients(settings);
+    relays.Open(kOwner, settings, dir.string(), {});
+    relays.ApplyClients(kOwner, settings);
     EXPECT_TRUE(relays.StoreRelays().empty()) << "no certificate held yet";
-    ASSERT_NE(relays.Pins(), nullptr);
-    ASSERT_TRUE(relays.Pins()->Expect(origin, org.Id()));
-    ASSERT_TRUE(relays.Pins()->OfferCertificate(org.Id(), org.Certificate(1, {origin}, 0x33), "the build"));
+    ASSERT_NE(relays.Pins(kOwner), nullptr);
+    ASSERT_TRUE(relays.Pins(kOwner)->Expect(origin, org.Id()));
+    ASSERT_TRUE(relays.Pins(kOwner)->OfferCertificate(org.Id(), org.Certificate(1, {origin}, 0x33), "the build"));
 
     const auto stores = relays.StoreRelays();
     ASSERT_EQ(stores.size(), 1u);
     EXPECT_EQ(stores[0].relay_id, org.Id());
     EXPECT_TRUE(stores[0].ours);
-    const auto reach = relays.StoreReachOf(org.Id());
+    const auto reach = relays.StoreReachOf(kOwner, org.Id());
     ASSERT_TRUE(reach);
     ASSERT_TRUE(reach->https);
     EXPECT_EQ(reach->https->base_url, origin);
     EXPECT_FALSE(reach->https->public_only) << "the deployment's";
     EXPECT_EQ(reach->account_id, "account:me");
     EXPECT_EQ(reach->opener, nullptr);
-    EXPECT_FALSE(relays.StoreReachOf(test::TestRelay(0x24).Id())) << "a relay nobody here uses";
-    relays.CloseWorkflows();
-    relays.CloseClients();
+    EXPECT_FALSE(relays.StoreReachOf(kOwner, test::TestRelay(0x24).Id())) << "a relay nobody here uses";
+    relays.CloseWorkflows(kOwner);
+    relays.CloseClients(kOwner);
     EXPECT_TRUE(relays.StoreRelays().empty());
   }
   std::filesystem::remove_all(dir);
@@ -133,8 +134,8 @@ TEST(OurRelaysTest, ARelaysProviderIsKnownWhenBothSidesNameEachOther) {
     RelayAccess::Settings settings;
     settings.relay.base_url = origin;
     settings.relay.relay_id = world.relay_id.ToString();
-    relays.Open(settings, dir.string(), {});
-    relays.ApplyClients(settings);
+    relays.Open(kOwner, settings, dir.string(), {});
+    relays.ApplyClients(kOwner, settings);
     std::optional<AccountCard> card = world.ProviderCard();
     const auto card_of = [&card, &world](const std::string& account) {
       return account == world.provider.account_id ? card : std::nullopt;
@@ -151,9 +152,9 @@ TEST(OurRelaysTest, ARelaysProviderIsKnownWhenBothSidesNameEachOther) {
                                 .ext = ext};
       const auto blob = SignRelayCertificate(
           body, {OperatorSigner{.signer_index = 0, .secret_key = world.relay_operator.signing.secret_key}});
-      ASSERT_TRUE(relays.Pins()->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
+      ASSERT_TRUE(relays.Pins(kOwner)->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
     };
-    ASSERT_TRUE(relays.Pins()->Expect(origin, world.relay_id));
+    ASSERT_TRUE(relays.Pins(kOwner)->Expect(origin, world.relay_id));
     offer(1, {});
     EXPECT_EQ(relays.ProviderOf(origin, card_of), "") << "its certificate names no owner";
     offer(2, WithRelayOwner({}, world.provider.account_id).value());
@@ -167,8 +168,8 @@ TEST(OurRelaysTest, ARelaysProviderIsKnownWhenBothSidesNameEachOther) {
 
     EXPECT_EQ(relays.ProviderOf(NodeRelayKey(node_id), card_of), world.other.account_id);
     EXPECT_EQ(relays.ProviderOf(NodeRelayKey(world.relay_id), card_of), "") << "not a node relay of ours";
-    relays.CloseWorkflows();
-    relays.CloseClients();
+    relays.CloseWorkflows(kOwner);
+    relays.CloseClients(kOwner);
   }
   std::filesystem::remove_all(dir);
 }

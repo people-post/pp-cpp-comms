@@ -18,6 +18,7 @@
 #include "account/types/Names.h"
 
 namespace pp::delivery {
+struct OwnerKey;
 class RelayAccess;
 } // namespace pp::delivery
 
@@ -76,20 +77,6 @@ public:
   /** `relays`: our relays (their clients, the list, the push bindings); outlives this. */
   explicit ProviderRegistrations(RelayAccess& relays);
 
-  void SetPorts(Ports ports) { ports_ = std::move(ports); }
-
-  // --- The profile's lifetime (the owner's thread) ------------------------------
-  /**
-   * The profile opens (`data_dir`): our other relays' registrations, with the identity they sign with (after our relays
-   * open), and the receipts kept (`provider_receipts.json`).
-   */
-  void Open(IdentityStore& identity, const std::string& data_dir);
-  /**
-   * Shutdown's: our other relays' registrations (a queued run, a revoke) close, after My relays and before the identity
-   * they sign with goes. Waits for a run or a revoke in progress.
-   */
-  void Close();
-
   // --- The preferred relay's registration (the identity's) --------------------------
   /**
    * Register (or renew) this account: BeginRegistration, RunRegistration, FinishRegistration in a row. Asynchronous
@@ -129,22 +116,6 @@ public:
   Roe<RegistrationResult> UpdateRegisteredNickname(const std::string& nickname);
   /** The registration base URL in use (empty when none is configured): what a registration is bound to. Any thread. */
   std::string RegistrationBackendUrl() const;
-  /**
-   * The preferred relay's lost registration (its self-heal; a worker): made again whatever the auto-renew preference,
-   * when we believe it current, at once or after its backoff (PreferredHealDue); push binds again. `now_ms` (wall)
-   * judges the stored registration's expiry, `mono_ms` (util::MonotonicNowMs) the backoff.
-   */
-  void HealPreferredRegistration(int64_t now_ms, int64_t mono_ms);
-  /**
-   * The preferred relay's lost registration may be made again at `mono_ms` (util::MonotonicNowMs): at once, or after a
-   * backoff when it was lost again soon after the last heal (RegistrationLossBackoff). Any thread.
-   */
-  bool PreferredHealDue(int64_t mono_ms);
-  /**
-   * A preferred change (My relays' `register_preferred`; a worker): the registration is renewed at the new preferred
-   * relay, whatever the auto-renew preference (the card lists the new order), then push binds there.
-   */
-  Roe<void> RenewAtPreferred();
   /** The identity's registration on the preferred relay, as a My relays record (none: not registered there). */
   std::optional<RelayRegistrationRecord> PreferredRegistrationRecord();
   /** Where the identity's registration belongs when a result is stored: the preferred relay now (PersistRenewal). */
@@ -152,30 +123,57 @@ public:
   /** register/finish's extras for this account: its current card (Ports::card), when it has one to give. */
   RegistrationPublishOpts RegistrationCard();
 
-  // --- Our other relays ------------------------------------------------------------
-  /** Our other relays to their registrations, each with what it answered before this start. The owner's thread. */
-  void WireOtherRelays();
-  /** Our account on our other relays; none before Open and after Close. Any thread. */
-  std::shared_ptr<RelayRegistrationsWorkflow> OtherRelayRegistrations() const;
-
-  // --- Provider receipts -------------------------------------------------------------
-  /** The account's receipts; none before Open and after Close. Any thread. */
-  std::shared_ptr<ProviderReceipts> Receipts() const;
-  /** Renews the receipts due and drops those that ended (the grants' sweep; a worker: it calls the registrars). */
-  void SweepReceipts();
-
   // --- AccountRegistrations: what our relays ask -------------------------------------
   /** The Account ID our relays know us by, once registered (empty: not registered). Any thread. */
   std::string RegisteredAccountId() override;
   bool RegisteredAt(const std::string& origin) override;
-  /** The preferred relay: HealPreferredRegistration; another of ours: lost there, registered on again (its backoff). */
-  void NotRegisteredAt(const std::string& origin) override;
   /** Registers on our other relays that are due, off the caller's thread (after the preferred one, on a timer). */
   void RegisterOnOtherRelaysSoon() override;
+
+  // --- The owner's: need the key (delivery/hub/OwnerKey.h), so no page can call them ---------------------------------
+  void SetPorts(const OwnerKey&, Ports ports) { ports_ = std::move(ports); }
+  /**
+   * The profile opens (`data_dir`): our other relays' registrations, with the identity they sign with (after our relays
+   * open), and the receipts kept (`provider_receipts.json`).
+   */
+  void Open(const OwnerKey&, IdentityStore& identity, const std::string& data_dir);
+  /**
+   * Shutdown's: our other relays' registrations (a queued run, a revoke) close, after My relays and before the identity
+   * they sign with goes. Waits for a run or a revoke in progress.
+   */
+  void Close(const OwnerKey&);
+  /**
+   * The preferred relay's lost registration (its self-heal; a worker): made again whatever the auto-renew preference,
+   * when we believe it current, at once or after its backoff (PreferredHealDue); push binds again. `now_ms` (wall)
+   * judges the stored registration's expiry, `mono_ms` (util::MonotonicNowMs) the backoff.
+   */
+  void HealPreferredRegistration(const OwnerKey&, int64_t now_ms, int64_t mono_ms);
+  /**
+   * The preferred relay's lost registration may be made again at `mono_ms` (util::MonotonicNowMs): at once, or after a
+   * backoff when it was lost again soon after the last heal (RegistrationLossBackoff). Any thread.
+   */
+  bool PreferredHealDue(const OwnerKey&, int64_t mono_ms);
+  /**
+   * A preferred change (My relays' `register_preferred`; a worker): the registration is renewed at the new preferred
+   * relay, whatever the auto-renew preference (the card lists the new order), then push binds there.
+   */
+  Roe<void> RenewAtPreferred(const OwnerKey&);
+  /** Our other relays to their registrations, each with what it answered before this start. The owner's thread. */
+  void WireOtherRelays(const OwnerKey&);
+  /** Our account on our other relays; none before Open and after Close. Any thread. */
+  std::shared_ptr<RelayRegistrationsWorkflow> OtherRelayRegistrations(const OwnerKey&) const;
+  /** The account's receipts; none before Open and after Close. Any thread. */
+  std::shared_ptr<ProviderReceipts> Receipts(const OwnerKey&) const;
+  /** Renews the receipts due and drops those that ended (the grants' sweep; a worker: it calls the registrars). */
+  void SweepReceipts(const OwnerKey&);
+
+private:
+  // What our relays tell us, as AccountRegistrations alone: no page's.
+  /** The preferred relay: HealPreferredRegistration; another of ours: lost there, registered on again (its backoff). */
+  void NotRegisteredAt(const std::string& origin) override;
   Roe<void> Leave(const std::string& origin) override;
   void Rejoin(const std::string& origin) override;
 
-private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }
   bool Initialized() const { return ports_.initialized && ports_.initialized(); }
   bool MessagingReady() const { return ports_.messaging_ready && ports_.messaging_ready(); }

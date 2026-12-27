@@ -1,0 +1,51 @@
+// What a page can reach: every header the app's screens may include (`[app]` in delivery's, account's and messaging's
+// interface.txt; AppHeaders.h is made from them when this configures), and nothing of the owner's. The key to the parts'
+// lifecycle (delivery/hub/OwnerKey.h) is only declared here, so no page can make one and none of those functions can be
+// called; owner_key_test.cpp, with the key's header, calls them.
+#include "AppHeaders.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include "messaging/types/Names.h"
+
+namespace pp::messaging {
+namespace {
+
+template <typename T>
+concept Complete = requires { sizeof(T); };
+/** `T` can be closed by who holds no key, however they try. */
+template <typename T>
+concept ClosedByAnyone = requires(T& part) { part.Close(); } || requires(T& part) { part.Close({}); };
+template <typename T>
+concept WiredByAnyone = requires(T& part) { part.SetPorts({}); } || requires(T& part) { part.SetPorts({}, {}); };
+template <typename T>
+concept ClosesClientsForAnyone =
+    requires(T& part) { part.CloseClients(); } || requires(T& part) { part.CloseClients({}); };
+template <typename T>
+concept QuotesForAnyone = requires(T& part) { part.Payments(); } || requires(T& part) { part.Payments({}); };
+
+static_assert(!Complete<OwnerKey>, "an app header includes delivery/hub/OwnerKey.h: every page now holds the key");
+static_assert(!ClosedByAnyone<OwnAccount> && !WiredByAnyone<OwnAccount>);
+static_assert(!ClosedByAnyone<KnownPeople> && !WiredByAnyone<KnownPeople>);
+static_assert(!ClosedByAnyone<ProviderRegistrations> && !WiredByAnyone<ProviderRegistrations>);
+static_assert(!ClosesClientsForAnyone<RelayAccess> && !WiredByAnyone<RelayAccess>);
+static_assert(!ClosedByAnyone<NodeRelayAccess> && !QuotesForAnyone<NodeRelayAccess>);
+
+// What a page does call needs nothing.
+static_assert(requires(OwnAccount& account, KnownPeople& people, ProviderRegistrations& registrations,
+                       RelayAccess& relays, RelayOwnerPay& pay, const std::string& id) {
+  account.OwnDevices();
+  people.SetContactTrust(id, TrustLevel::Blocked);
+  registrations.BeginRegistration(id);
+  relays.Status();
+  relays.NodeRelays().Add(id);
+  pay.Status(RelayId{});
+});
+
+TEST(AppHeadersTest, NoPageHoldsTheOwnersKey) {
+  SUCCEED() << "held by the compiler, above";
+}
+
+} // namespace
+} // namespace pp::messaging

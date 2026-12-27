@@ -7,6 +7,7 @@
 // photo and our locator say what they did. No AppRuntime: what is posted does not run.
 #include "account/hub/OwnAccount.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/AccountKeyResolver.h"
 #include "account/hub/AccountLockerWorkflow.h"
 #include "core/error/AppError.h"
@@ -90,9 +91,9 @@ protected:
     own_ = std::make_unique<OwnCards>(*identity_, *keys_);
   }
   void TearDown() override {
-    account_.CloseLocker();
-    account_.Close();
-    account_.SetPorts({}); // nothing of the fixture is reached once it goes
+    account_.CloseLocker(kOwner);
+    account_.Close(kOwner);
+    account_.SetPorts(kOwner, {}); // nothing of the fixture is reached once it goes
     own_.reset();
     keys_.reset();
     cards_.reset();
@@ -104,19 +105,19 @@ protected:
   /** Messaging up with our card, as the hub answers once unlocked. */
   void Ready() {
     account_.SetPorts(
-        {.initialized = []() { return true; },
-         .messaging_ready = [this]() { return messaging_ready_; },
-         .identity = [this]() { return identity_.get(); },
-         .contacts = [this]() { return contacts_.get(); },
-         .own_cards = [this]() { return own_.get(); },
-         .account_keys = [this]() { return keys_.get(); },
-         .notify_contacts_of_devices =
-             [this](const std::vector<std::string>& accounts) { announced_.push_back(accounts); },
-         .nudge_siblings = [this]() { ++nudges_; },
-         .peer_cards = [this]() { return cards_.get(); },
-         .system_device_name = []() { return std::string("ZZ-NAME-MARKER system"); },
-         .take_grants = [this](const std::vector<AccountStateGrant>& grants,
-                               bool look_up_keys) { grants_taken_.push_back({grants.size(), look_up_keys}); }});
+        kOwner, {.initialized = []() { return true; },
+                 .messaging_ready = [this]() { return messaging_ready_; },
+                 .identity = [this]() { return identity_.get(); },
+                 .contacts = [this]() { return contacts_.get(); },
+                 .own_cards = [this]() { return own_.get(); },
+                 .account_keys = [this]() { return keys_.get(); },
+                 .notify_contacts_of_devices =
+                     [this](const std::vector<std::string>& accounts) { announced_.push_back(accounts); },
+                 .nudge_siblings = [this]() { ++nudges_; },
+                 .peer_cards = [this]() { return cards_.get(); },
+                 .system_device_name = []() { return std::string("ZZ-NAME-MARKER system"); },
+                 .take_grants = [this](const std::vector<AccountStateGrant>& grants,
+                                       bool look_up_keys) { grants_taken_.push_back({grants.size(), look_up_keys}); }});
   }
 
   void Registered() {
@@ -161,12 +162,12 @@ TEST_F(OwnAccountTest, BeforeMessagingNothingOfOursIsThere) {
   EXPECT_EQ(devices.error().message, "Messaging is not ready");
   EXPECT_TRUE(account_.IsMainDevice()) << "no card yet: nothing says another device is the main one";
   EXPECT_FALSE(account_.OnlyDeviceOnAccount());
-  EXPECT_FALSE(account_.RegistrationCard().account_card.has_value()) << "no card to carry";
-  EXPECT_FALSE(account_.SetCardRelays());
+  EXPECT_FALSE(account_.RegistrationCard(kOwner).account_card.has_value()) << "no card to carry";
+  EXPECT_FALSE(account_.SetCardRelays(kOwner));
   EXPECT_TRUE(account_.OwnDeviceNames().empty());
-  EXPECT_EQ(account_.Locker(), nullptr);
+  EXPECT_EQ(account_.Locker(kOwner), nullptr);
   EXPECT_FALSE(account_.LoadProfileIdentityView().ready);
-  EXPECT_TRUE(account_.TakeRestoredGroups().empty());
+  EXPECT_TRUE(account_.TakeRestoredGroups(kOwner).empty());
   for (const Roe<void>& refused :
        {account_.CheckCanLinkDevice(), account_.RenameOwnDevice("peer:x", "x"), account_.RemoveOwnDevice("peer:x"),
         account_.MakeMainDevice("peer:x"), account_.StartNewDeviceList(),
@@ -179,12 +180,12 @@ TEST_F(OwnAccountTest, BeforeMessagingNothingOfOursIsThere) {
   EXPECT_EQ(account_.RecoveryPhrase(SecretText("1234")).error().message, "Messaging is not ready");
   EXPECT_EQ(account_.ExportAccountCopy().error().message, "Messaging is not ready");
   EXPECT_TRUE(static_cast<bool>(account_.LeaveRelaysOnReset())) << "no relay and no push: nothing to leave";
-  const OwnCardAnswers answers = account_.AskOurRelaysForOwnCard("acct");
+  const OwnCardAnswers answers = account_.AskOurRelaysForOwnCard(kOwner, "acct");
   EXPECT_EQ(answers.answered, 0);
   EXPECT_EQ(answers.unreached, 0);
   EXPECT_TRUE(answers.cards.empty()) << "no directory to ask";
-  account_.ExpectDeviceJoin(1); // no card of ours: nothing to expect a join on
-  account_.AnnounceOwnDevicesToContacts();
+  account_.ExpectDeviceJoin(kOwner, 1); // no card of ours: nothing to expect a join on
+  account_.AnnounceOwnDevicesToContacts(kOwner);
   EXPECT_TRUE(announced_.empty());
 }
 
@@ -206,12 +207,12 @@ TEST_F(OwnAccountTest, ARestoreKeepsWhyTheImportFailed) {
   ASSERT_TRUE(static_cast<bool>(secrets.Unlock(SecretText("1234"))));
   ASSERT_TRUE(static_cast<bool>(identity.LoadOrCreate()));
   ASSERT_TRUE(static_cast<bool>(identity.Modify([](LocalIdentity& ours) { return ours.account_held = true; })));
-  account_.SetPorts({.initialized = []() { return true; },
-                     .messaging_ready = []() { return false; },
-                     .identity = [&identity]() { return &identity; },
-                     .contacts = [&contacts]() { return &contacts; },
-                     .secrets = [&secrets]() { return &secrets; }});
-  account_.OpenLocker(identity, contacts, here.string());
+  account_.SetPorts(kOwner, {.initialized = []() { return true; },
+                             .messaging_ready = []() { return false; },
+                             .identity = [&identity]() { return &identity; },
+                             .contacts = [&contacts]() { return &contacts; },
+                             .secrets = [&secrets]() { return &secrets; }});
+  account_.OpenLocker(kOwner, identity, contacts, here.string());
 
   const Roe<void> other = account_.RestoreFromRecoveryPhrase(phrase, SecretText("1234"), {saved_copy});
   ASSERT_FALSE(static_cast<bool>(other));
@@ -224,8 +225,8 @@ TEST_F(OwnAccountTest, ARestoreKeepsWhyTheImportFailed) {
   ASSERT_FALSE(static_cast<bool>(wrong));
   EXPECT_EQ(AppError::CategoryOf(wrong.error()), ErrorCategory::Pin) << wrong.error().message;
   EXPECT_FALSE(secrets.IsUnlocked());
-  account_.CloseLocker();
-  account_.SetPorts({});
+  account_.CloseLocker(kOwner);
+  account_.SetPorts(kOwner, {});
   secrets.UnregisterDekConsumer(&identity);
 }
 
@@ -241,7 +242,7 @@ TEST_F(OwnAccountTest, WithOurCardThisDeviceIsTheMainAndOnlyOneAndTheRegistratio
   EXPECT_EQ(devices->devices.front().peer_id, devices->self_peer_id);
   EXPECT_TRUE(account_.IsMainDevice());
   EXPECT_TRUE(account_.OnlyDeviceOnAccount());
-  const RegistrationPublishOpts carried = account_.RegistrationCard();
+  const RegistrationPublishOpts carried = account_.RegistrationCard(kOwner);
   ASSERT_TRUE(carried.account_card.has_value());
 }
 
@@ -270,11 +271,11 @@ TEST_F(OwnAccountTest, BothDeviceListenersHearAChangeAndTheWatchClears) {
   int watched = 0;
   account_.SetOnOwnDevicesChanged([&listed]() { ++listed; });
   account_.SetDeviceRemovedWatch([&watched]() { ++watched; });
-  account_.NotifyOwnDevicesChanged();
+  account_.NotifyOwnDevicesChanged(kOwner);
   EXPECT_EQ(listed, 1);
   EXPECT_EQ(watched, 1);
   account_.SetDeviceRemovedWatch(nullptr);
-  account_.NotifyOwnDevicesChanged();
+  account_.NotifyOwnDevicesChanged(kOwner);
   EXPECT_EQ(listed, 2);
   EXPECT_EQ(watched, 1);
   account_.SetOnOwnDevicesChanged(nullptr);
@@ -284,13 +285,13 @@ TEST_F(OwnAccountTest, OurDevicesAreAnnouncedToOurContactsAccountsWhileMessaging
   Ready();
   AddContact("acct-alice");
   AddContact("acct-bob");
-  account_.AnnounceOwnDevicesToContacts();
+  account_.AnnounceOwnDevicesToContacts(kOwner);
   ASSERT_EQ(announced_.size(), 1U);
   std::vector<std::string> accounts = announced_.front();
   std::sort(accounts.begin(), accounts.end());
   EXPECT_EQ(accounts, (std::vector<std::string>{"acct-alice", "acct-bob"}));
   messaging_ready_ = false;
-  account_.AnnounceOwnDevicesToContacts();
+  account_.AnnounceOwnDevicesToContacts(kOwner);
   EXPECT_EQ(announced_.size(), 1U) << "messaging down: nothing is sent";
 }
 
@@ -298,7 +299,7 @@ TEST_F(OwnAccountTest, ADevicesNameIsKeptButNeverLogged) {
   auto capture = CapturedLines();
   Ready();
   ASSERT_TRUE(static_cast<bool>(own_->Card(1'761'235'200'000)));
-  account_.OpenLocker(*identity_, *contacts_, dir_.string());
+  account_.OpenLocker(kOwner, *identity_, *contacts_, dir_.string());
   const std::string self = account_.OwnDevices().value().self_peer_id;
   const auto name_of_self = [this, &self]() {
     for (const DeviceNameEntry& entry : account_.OwnDeviceNames()) {
@@ -314,7 +315,8 @@ TEST_F(OwnAccountTest, ADevicesNameIsKeptButNeverLogged) {
   EXPECT_EQ(name_of_self(), "ZZ-NAME-MARKER mine") << "nothing written";
   auto refused = account_.RemoveOwnDevice(self); // the master cannot take itself off: refused, not logged
   EXPECT_FALSE(static_cast<bool>(refused));
-  account_.SyncLockerThenAnnounceOwnDevices(); // the locker publishes (no provider: it says why) then the announce
+  account_.SyncLockerThenAnnounceOwnDevices(
+      kOwner); // the locker publishes (no provider: it says why) then the announce
   EXPECT_FALSE(capture->Text().empty()) << "the capture saw the locker's lines";
   EXPECT_EQ(capture->Text().find("ZZ-NAME-MARKER"), std::string::npos);
 }
@@ -323,12 +325,12 @@ TEST_F(OwnAccountTest, TheLockerOpensAndClosesWithMessagingAndGivesOurRelaysWith
   Ready();
   auto card = own_->Card(1'761'235'200'000);
   ASSERT_TRUE(static_cast<bool>(card)) << card.error().message;
-  account_.OpenLocker(*identity_, *contacts_, dir_.string());
-  ASSERT_NE(account_.Locker(), nullptr);
-  account_.UseLockerClient(); // no locker client configured: the stand-in stays
+  account_.OpenLocker(kOwner, *identity_, *contacts_, dir_.string());
+  ASSERT_NE(account_.Locker(kOwner), nullptr);
+  account_.UseLockerClient(kOwner); // no locker client configured: the stand-in stays
   EXPECT_EQ(account_.LockerRelays().card_issued_at, card->issued_at) << "the card that lists them is ours";
-  account_.CloseLocker();
-  EXPECT_EQ(account_.Locker(), nullptr);
+  account_.CloseLocker(kOwner);
+  EXPECT_EQ(account_.Locker(kOwner), nullptr);
   EXPECT_TRUE(account_.OwnDeviceNames().empty());
   account_.PublishAccountLockerSoon(); // no locker: nothing is queued
 }
@@ -336,18 +338,18 @@ TEST_F(OwnAccountTest, TheLockerOpensAndClosesWithMessagingAndGivesOurRelaysWith
 TEST_F(OwnAccountTest, ARunWithNothingRestoredHandsNoGrantOnAndAnnouncesNothing) {
   Ready();
   AddContact("acct-alice");
-  account_.ApplyRestoredGrantsThenAnnounce();
+  account_.ApplyRestoredGrantsThenAnnounce(kOwner);
   ASSERT_EQ(grants_taken_.size(), 1U);
   EXPECT_EQ(grants_taken_.front().first, 0U);
   EXPECT_TRUE(grants_taken_.front().second) << "a restore's grants look their grantors' keys up";
   EXPECT_TRUE(announced_.empty()) << "only a restore announces this device";
-  account_.ApplyRestoredCardFloors(); // nothing restored: no floor raised
-  EXPECT_TRUE(account_.TakeRestoredGroups().empty());
+  account_.ApplyRestoredCardFloors(kOwner); // nothing restored: no floor raised
+  EXPECT_TRUE(account_.TakeRestoredGroups(kOwner).empty());
 }
 
 TEST_F(OwnAccountTest, TheMePagesViewTheNicknameThePhotoAndOurLocatorSayWhatTheyDid) {
-  account_.Open(dir_.string());
-  account_.SetPorts({.identity = [this]() { return identity_.get(); }});
+  account_.Open(kOwner, dir_.string());
+  account_.SetPorts(kOwner, {.identity = [this]() { return identity_.get(); }});
   EXPECT_TRUE(static_cast<bool>(account_.SaveProfileNickname("Nick"))) << "not open: nothing to save, no error";
   auto upload = account_.UploadProfileIcon(PreparedProfileIcon{});
   ASSERT_FALSE(static_cast<bool>(upload));
@@ -392,7 +394,7 @@ TEST_F(OwnAccountTest, TheMePagesViewTheNicknameThePhotoAndOurLocatorSayWhatThey
   EXPECT_EQ(read->account_id, account_id);
   EXPECT_EQ(read->nickname, "Nick");
   EXPECT_EQ(read->devices.size(), 1U) << "this device";
-  account_.RefreshOwnProfileIconSoon(); // no directory configured: nothing is asked
+  account_.RefreshOwnProfileIconSoon(kOwner); // no directory configured: nothing is asked
 }
 
 } // namespace

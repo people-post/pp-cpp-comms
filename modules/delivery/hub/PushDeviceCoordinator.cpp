@@ -1,5 +1,6 @@
 #include "delivery/hub/PushDeviceCoordinator.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "core/net/IPushDeviceClient.h"
 #include "core/types/IPushDeviceRegistrar.h"
 #include "common/Logger.h"
@@ -62,10 +63,10 @@ Roe<void> PushDeviceCoordinator::UnregisterWith(IPushDeviceClient& client, const
 Roe<void> PushDeviceCoordinator::Register(RelayAccess& relays) {
   // Registered whatever "Show notifications" says: in the background a phone is reached by push only, and calls ring
   // with alerts off too; the setting hides message banners.
-  if (!relays.MessagingReady() || relays.PushGate().Suspended()) {
+  if (!relays.MessagingReady() || relays.PushGate(kOwner).Suspended()) {
     return {};
   }
-  const std::shared_ptr<IPushDeviceClient> client = relays.PushDevices(); // held for the binding's call
+  const std::shared_ptr<IPushDeviceClient> client = relays.PushDevices(kOwner); // held for the binding's call
   if (client == nullptr || !IPushDeviceRegistrar::Instance().IsSupported()) {
     return {};
   }
@@ -81,7 +82,7 @@ Roe<void> PushDeviceCoordinator::Register(RelayAccess& relays) {
   // answer is the one reported; another's failure is logged and tried at the next sync.
   const std::string voip_token = IPushDeviceRegistrar::Instance().VoipPushToken();
   const bool voip_wanted = IPushDeviceRegistrar::VoipPushWanted();
-  for (const auto& [origin, other] : relays.OtherRelayPushDevices()) {
+  for (const auto& [origin, other] : relays.OtherRelayPushDevices(kOwner)) {
     if (auto bound = RegisterWith(*other, reg, voip_token, voip_wanted); !bound) {
       PushLog().warning << "Push binding on another relay failed: " << AppError::Log(bound.error());
     }
@@ -90,10 +91,11 @@ Roe<void> PushDeviceCoordinator::Register(RelayAccess& relays) {
 }
 
 Roe<void> PushDeviceCoordinator::RegisterOn(RelayAccess& relays, const std::string& origin) {
-  if (!relays.MessagingReady() || relays.PushGate().Suspended() || !IPushDeviceRegistrar::Instance().IsSupported()) {
+  if (!relays.MessagingReady() || relays.PushGate(kOwner).Suspended() ||
+      !IPushDeviceRegistrar::Instance().IsSupported()) {
     return {};
   }
-  for (const auto& [other_origin, other] : relays.OtherRelayPushDevices()) {
+  for (const auto& [other_origin, other] : relays.OtherRelayPushDevices(kOwner)) {
     if (other_origin != origin) {
       continue;
     }
@@ -115,7 +117,7 @@ Roe<void> PushDeviceCoordinator::UnregisterOn(RelayAccess& relays, const std::st
   if (!relays.MessagingReady() || !IPushDeviceRegistrar::Instance().IsSupported()) {
     return {};
   }
-  for (const auto& [other_origin, other] : relays.OtherRelayPushDevices()) {
+  for (const auto& [other_origin, other] : relays.OtherRelayPushDevices(kOwner)) {
     if (other_origin != origin) {
       continue;
     }
@@ -133,7 +135,7 @@ Roe<void> PushDeviceCoordinator::UnregisterOn(RelayAccess& relays, const std::st
 }
 
 Roe<void> PushDeviceCoordinator::Unregister(RelayAccess& relays) {
-  const std::shared_ptr<IPushDeviceClient> client = relays.PushDevices(); // held for the binding's call
+  const std::shared_ptr<IPushDeviceClient> client = relays.PushDevices(kOwner); // held for the binding's call
   if (client == nullptr || !IPushDeviceRegistrar::Instance().IsSupported()) {
     return {};
   }
@@ -157,7 +159,7 @@ Roe<void> PushDeviceCoordinator::UnregisterEverywhere(RelayAccess& relays) {
     const PushDeviceRegistration reg = token ? MakeRegistration(relays, *token) : PushDeviceRegistration{};
     if (!reg.account_id.empty()) {
       const std::string voip_token = IPushDeviceRegistrar::Instance().VoipPushToken();
-      for (const auto& [origin, other] : relays.OtherRelayPushDevices()) {
+      for (const auto& [origin, other] : relays.OtherRelayPushDevices(kOwner)) {
         if (auto unbound = UnregisterWith(*other, reg, voip_token); !unbound) {
           PushLog().warning << "Push unbind on another relay failed: " << AppError::Log(unbound.error());
         }
@@ -168,7 +170,7 @@ Roe<void> PushDeviceCoordinator::UnregisterEverywhere(RelayAccess& relays) {
 }
 
 void PushDeviceCoordinator::OnBackendSwitchPending(RelayAccess& relays, const bool pending) {
-  switch (relays.PushGate().OnSwitchPending(pending)) {
+  switch (relays.PushGate(kOwner).OnSwitchPending(pending)) {
     case PushBindingGate::Action::Unbind:
       AppRuntime::PostWorkerNormal([&relays]() {
         // Every relay that holds a binding of ours, not the preferred one alone: after the restart this account is not
@@ -178,7 +180,7 @@ void PushDeviceCoordinator::OnBackendSwitchPending(RelayAccess& relays, const bo
         if (!unbound) {
           PushLog().warning << "Push unbind on the old backend failed: " << AppError::Log(unbound.error());
         }
-        if (relays.PushGate().OnUnbound(static_cast<bool>(unbound))) {
+        if (relays.PushGate(kOwner).OnUnbound(static_cast<bool>(unbound))) {
           (void)Register(relays);
         }
       });

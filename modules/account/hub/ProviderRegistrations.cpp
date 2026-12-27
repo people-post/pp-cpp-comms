@@ -1,5 +1,6 @@
 #include "account/hub/ProviderRegistrations.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "delivery/hub/PushDeviceCoordinator.h"
 #include "delivery/hub/RelayAccess.h"
 #include "delivery/BackendClientSet.h"
@@ -21,8 +22,8 @@ ProviderRegistrations::ProviderRegistrations(RelayAccess& relays) : relays_(rela
   redirectLogger("ProviderRegistrations");
 }
 
-void ProviderRegistrations::Open(IdentityStore& identity, const std::string& data_dir) {
-  Close(); // a reset: closed at Shutdown already
+void ProviderRegistrations::Open(const OwnerKey&, IdentityStore& identity, const std::string& data_dir) {
+  Close(kOwner); // a reset: closed at Shutdown already
   ProviderReceipts::Ports receipt_ports;
   receipt_ports.account_id = [this]() {
     IdentityStore* const store = Identity();
@@ -30,7 +31,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
     return held ? held->account_id : std::string();
   };
   receipt_ports.sign = relays_.Clients().Signer(); // the account's key: a renewal is the account's call
-  receipt_ports.registrar = [this](const std::string& name) { return relays_.Registrar(name); };
+  receipt_ports.registrar = [this](const std::string& name) { return relays_.Registrar(kOwner, name); };
   receipt_ports.revoked = [this](const std::string& provider) {
     log().warning << "provider " << pp::logging::LogId(provider) << " revoked this account: its services go";
     if (ports_.provider_revoked) {
@@ -42,7 +43,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
   auto registrations = std::make_shared<RelayRegistrationsWorkflow>(identity);
   registrations->SetCard([this]() { return RegistrationCard(); });
   registrations->SetOnResult([this](const std::string& origin, const RelayRegistrationRecord& record) {
-    relays_.RecordRegistration(origin, record); // My relays' row keeps what the relay answered
+    relays_.RecordRegistration(kOwner, origin, record); // My relays' row keeps what the relay answered
   });
   // A relay that issues provider receipts answered one with our registration: kept, renewed at that relay.
   registrations->SetOnReceipt(
@@ -61,7 +62,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
   }
 }
 
-void ProviderRegistrations::Close() {
+void ProviderRegistrations::Close(const OwnerKey&) {
   std::shared_ptr<RelayRegistrationsWorkflow> closing;
   {
     std::lock_guard lock(relay_registrations_mu_);
@@ -118,7 +119,7 @@ Roe<void> ProviderRegistrations::FinishRegistration(const RegistrationResult& re
   if (auto applied = PersistRenewal(*store, result, account_id, PreferredRegistrationHome()); !applied) {
     return applied.error();
   }
-  if (const auto receipts = Receipts(); receipts && result.receipt) {
+  if (const auto receipts = Receipts(kOwner); receipts && result.receipt) {
     const std::shared_ptr<IRegistrationClient> preferred = relays_.Registration();
     KeepReceipt(*receipts, *result.receipt, preferred ? preferred->BaseUrl() : std::string());
   }
@@ -184,7 +185,7 @@ std::string ProviderRegistrations::RegistrationBackendUrl() const {
   return relays_.Registration()->BaseUrl();
 }
 
-void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, const int64_t mono_ms) {
+void ProviderRegistrations::HealPreferredRegistration(const OwnerKey&, const int64_t now_ms, const int64_t mono_ms) {
   IdentityStore* const store = Identity();
   if (store == nullptr) {
     return; // no profile open: nothing of ours to make again
@@ -197,7 +198,7 @@ void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, cons
   if (status != RegistrationStatus::Active && status != RegistrationStatus::ExpiringSoon) {
     return;
   }
-  if (!PreferredHealDue(mono_ms)) {
+  if (!PreferredHealDue(kOwner, mono_ms)) {
     return; // lost again soon after the last heal: after its backoff
   }
   log().warning << "the preferred relay no longer holds our registration; registering again";
@@ -211,7 +212,7 @@ void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, cons
   (void)PushDeviceCoordinator::Register(relays_); // push binds again; polling resumes on its own
 }
 
-bool ProviderRegistrations::PreferredHealDue(const int64_t mono_ms) {
+bool ProviderRegistrations::PreferredHealDue(const OwnerKey&, const int64_t mono_ms) {
   std::lock_guard lock(preferred_loss_mu_);
   if (preferred_heal_due_ms_ == 0) {
     preferred_heal_due_ms_ = preferred_loss_.Lost(mono_ms);
@@ -223,7 +224,7 @@ bool ProviderRegistrations::PreferredHealDue(const int64_t mono_ms) {
   return true;
 }
 
-Roe<void> ProviderRegistrations::RenewAtPreferred() {
+Roe<void> ProviderRegistrations::RenewAtPreferred(const OwnerKey&) {
   IdentityStore* const store = Identity();
   if (store == nullptr) {
     return Error("no identity");
@@ -272,9 +273,9 @@ RegistrationPublishOpts ProviderRegistrations::RegistrationCard() {
   return ports_.card ? ports_.card() : RegistrationPublishOpts{};
 }
 
-void ProviderRegistrations::WireOtherRelays() {
+void ProviderRegistrations::WireOtherRelays(const OwnerKey&) {
   std::vector<RelayRegistrationsWorkflow::Relay> others;
-  OurRelaysStore* const store = relays_.Store();
+  OurRelaysStore* const store = relays_.Store(kOwner);
   const OurRelaysList kept = store ? store->List() : OurRelaysList{};
   for (const BackendClientSet::OurRelay& relay : relays_.Clients().OurRelays()) {
     if (relay.registration) {
@@ -288,20 +289,20 @@ void ProviderRegistrations::WireOtherRelays() {
     }
   }
   // Our node relays, registered on over Amp, keyed by NodeRelayKey.
-  for (RelayRegistrationsWorkflow::Relay& node : relays_.NodeRelays().Registrations()) {
+  for (RelayRegistrationsWorkflow::Relay& node : relays_.NodeRelays().Registrations(kOwner)) {
     others.push_back(std::move(node));
   }
-  if (const auto registrations = OtherRelayRegistrations()) {
+  if (const auto registrations = OtherRelayRegistrations(kOwner)) {
     registrations->SetRelays(std::move(others));
   }
 }
 
-std::shared_ptr<RelayRegistrationsWorkflow> ProviderRegistrations::OtherRelayRegistrations() const {
+std::shared_ptr<RelayRegistrationsWorkflow> ProviderRegistrations::OtherRelayRegistrations(const OwnerKey&) const {
   std::lock_guard lock(relay_registrations_mu_);
   return relay_registrations_;
 }
 
-std::shared_ptr<ProviderReceipts> ProviderRegistrations::Receipts() const {
+std::shared_ptr<ProviderReceipts> ProviderRegistrations::Receipts(const OwnerKey&) const {
   std::lock_guard lock(relay_registrations_mu_);
   return receipts_;
 }
@@ -316,8 +317,8 @@ void ProviderRegistrations::KeepReceipt(ProviderReceipts& receipts, const Object
   }
 }
 
-void ProviderRegistrations::SweepReceipts() {
-  if (const auto receipts = Receipts(); receipts && !Stopping()) {
+void ProviderRegistrations::SweepReceipts(const OwnerKey&) {
+  if (const auto receipts = Receipts(kOwner); receipts && !Stopping()) {
     receipts->Sweep();
   }
 }
@@ -329,18 +330,18 @@ std::string ProviderRegistrations::RegisteredAccountId() {
 }
 
 bool ProviderRegistrations::RegisteredAt(const std::string& origin) {
-  const auto registrations = OtherRelayRegistrations();
+  const auto registrations = OtherRelayRegistrations(kOwner);
   return registrations && registrations->Registered(origin);
 }
 
 void ProviderRegistrations::NotRegisteredAt(const std::string& origin) {
   const std::vector<std::string> ours = relays_.OurRelayOrigins();
   if (!ours.empty() && SameRelay(origin, ours.front())) {
-    HealPreferredRegistration(util::NowUnixMs(), util::MonotonicNowMs());
+    HealPreferredRegistration(kOwner, util::NowUnixMs(), util::MonotonicNowMs());
     return;
   }
   // Another relay of ours (a relay not ours, the org's origin alone, is not healed: nothing of ours is there).
-  if (const auto registrations = OtherRelayRegistrations();
+  if (const auto registrations = OtherRelayRegistrations(kOwner);
       registrations && registrations->Lost(origin, util::NowUnixMs())) {
     RegisterOnOtherRelaysSoon();
   }
@@ -349,7 +350,7 @@ void ProviderRegistrations::NotRegisteredAt(const std::string& origin) {
 void ProviderRegistrations::RegisterOnOtherRelaysSoon() {
   AppRuntime::PostWorkerNormal([this]() {
     // A copy: Shutdown may take the workflow meanwhile; once it is closed this run does nothing.
-    const auto registrations = OtherRelayRegistrations();
+    const auto registrations = OtherRelayRegistrations(kOwner);
     if (!registrations || !MessagingReady() || Stopping()) {
       return;
     }
@@ -358,7 +359,7 @@ void ProviderRegistrations::RegisterOnOtherRelaysSoon() {
 }
 
 Roe<void> ProviderRegistrations::Leave(const std::string& origin) {
-  const auto registrations = OtherRelayRegistrations();
+  const auto registrations = OtherRelayRegistrations(kOwner);
   if (!registrations) {
     return {};
   }
@@ -366,7 +367,7 @@ Roe<void> ProviderRegistrations::Leave(const std::string& origin) {
 }
 
 void ProviderRegistrations::Rejoin(const std::string& origin) {
-  if (const auto registrations = OtherRelayRegistrations()) {
+  if (const auto registrations = OtherRelayRegistrations(kOwner)) {
     registrations->Rejoin(origin);
   }
   RegisterOnOtherRelaysSoon();

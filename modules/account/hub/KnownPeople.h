@@ -22,6 +22,7 @@
 #include "account/types/Names.h"
 
 namespace pp::delivery {
+struct OwnerKey;
 class RelayAccess;
 } // namespace pp::delivery
 
@@ -109,30 +110,7 @@ public:
 
   ~KnownPeople();
 
-  void SetPorts(Ports ports) { ports_ = std::move(ports); }
-  /** Before the profile opens; a field not set keeps its default. */
-  void SetRunner(Runner runner);
-
-  // --- The profile's lifetime (the owner's thread) --------------------------------------
-  /**
-   * The profile opens (`profile_data_dir`: the photos' cache): the contact cards over `contacts` and `keys` (a QR
-   * code's relay not on a public host only with `local_relays_allowed`), the profiles' refresh from our relays'
-   * directory, the contact page's Refresh and its hooks.
-   */
-  void Open(ContactsStore& contacts, AccountKeyResolver& keys, const std::string& profile_data_dir,
-            bool local_relays_allowed);
-  /** Shutdown's: the Refresh, the contact cards and the profiles' refresh go (before the kept cards). */
-  void Close();
-  /** A directory lookup's card is kept once it verifies (our relays' directory card hook). Initialize's. */
-  void WireCardReaders();
-  /** Shutdown's, after Close: the directory's card hook goes. */
-  void UnwireCardReaders();
-  /** Our relays changed: the contact page's Refresh asks the new ones (after the contact's own). The owner's thread. */
-  void UseOurRelays();
-
   // --- Other people's cards ------------------------------------------------------------
-  /** Contacts passed hand to hand (contact cards). Null outside Open / Close. */
-  ContactCardExchange* Cards() { return contact_cards_.get(); }
   /** The nickname on the account card kept for `account_id` (a group roster carries members' cards); empty if none. */
   std::string KeptCardNickname(const std::string& account_id);
   /** Where an account's stored card is asked: our relays, preferred first, then the other http directories. */
@@ -173,11 +151,6 @@ public:
   void RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done);
   /** The contact page's relay line: its preferred relay and what it answered at the last refresh. */
   ContactRelayView ContactRelay(const Contact& contact);
-  /**
-   * The directory cached a hit: its photo is fetched, and a contact added from a bare id (a stranger who wrote first)
-   * takes the hit's nickname while it has none of its own (the user's own remark is never touched).
-   */
-  void OnDirectoryHitCached(const core::DirectoryHit& hit);
 
   // --- Photos ----------------------------------------------------------------------------
   /**
@@ -190,6 +163,33 @@ public:
   std::string IdentityIconLocalPath(const std::string& identity);
   void EnsureDirectoryHitIconCached(const core::DirectoryHit& hit);
   void EnsureContactIconCached(const Contact& contact);
+
+  // --- The owner's: need the key (delivery/hub/OwnerKey.h), so no page can call them ---------------------------------
+  void SetPorts(const OwnerKey&, Ports ports) { ports_ = std::move(ports); }
+  /** Before the profile opens; a field not set keeps its default. */
+  void SetRunner(const OwnerKey&, Runner runner);
+  /**
+   * The profile opens (`profile_data_dir`: the photos' cache): the contact cards over `contacts` and `keys` (a QR
+   * code's relay not on a public host only with `local_relays_allowed`), the profiles' refresh from our relays'
+   * directory, the contact page's Refresh and its hooks.
+   */
+  void Open(const OwnerKey&, ContactsStore& contacts, AccountKeyResolver& keys, const std::string& profile_data_dir,
+            bool local_relays_allowed);
+  /** Shutdown's: the Refresh, the contact cards and the profiles' refresh go (before the kept cards). */
+  void Close(const OwnerKey&);
+  /** A directory lookup's card is kept once it verifies (our relays' directory card hook). Initialize's. */
+  void WireCardReaders(const OwnerKey&);
+  /** Shutdown's, after Close: the directory's card hook goes. */
+  void UnwireCardReaders(const OwnerKey&);
+  /** Our relays changed: the contact page's Refresh asks the new ones (after the contact's own). The owner's thread. */
+  void UseOurRelays(const OwnerKey&);
+  /** Contacts passed hand to hand (contact cards). Null outside Open / Close. */
+  ContactCardExchange* Cards(const OwnerKey&) { return contact_cards_.get(); }
+  /**
+   * The directory cached a hit: its photo is fetched, and a contact added from a bare id (a stranger who wrote first)
+   * takes the hit's nickname while it has none of its own (the user's own remark is never touched).
+   */
+  void OnDirectoryHitCached(const OwnerKey&, const core::DirectoryHit& hit);
 
 private:
   bool Stopping() const { return ports_.stopping && ports_.stopping(); }

@@ -1,5 +1,6 @@
 #include "delivery/hub/RelayAccess.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "delivery/hub/PushDeviceCoordinator.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/net/certificate/RelayOrigins.h"
@@ -59,7 +60,8 @@ RelayAccess::RelayAccess() {
   });
 }
 
-void RelayAccess::Open(const Settings& settings, const std::string& data_dir, MyRelaysWorkflow::Ports my_relays) {
+void RelayAccess::Open(const OwnerKey&, const Settings& settings, const std::string& data_dir,
+                       MyRelaysWorkflow::Ports my_relays) {
   developer_relays_ = settings.developer_relays;
   org_first_use_ = settings.org_first_use;
   org_relay_pending_ = settings.org_relay_pending;
@@ -84,28 +86,30 @@ void RelayAccess::Open(const Settings& settings, const std::string& data_dir, My
   node.announce = my_relays.announce;
   node.account_id = [this]() { return ports_.account_id ? ports_.account_id() : std::string(); };
   node.changed = [this]() { NotifyOurRelaysChanged(); };
-  node_relays_.Open(data_dir_, std::move(node));
+  node.ready = [this]() { return MessagingReady() && !Stopping(); };
+  node_relays_.Open(kOwner, data_dir_, std::move(node));
   // A send's Amp copies: our node relays' clients, or another account's proven over Amp; on the background, never in
   // the send's way.
-  clients_.SetAmpClients(
-      [this](const AmpRelay& relay, const RelaySendHooks& hooks) { return node_relays_.AmpClient(relay, hooks); },
-      [](std::function<void()> task) { AppRuntime::PostWorkerBackground(std::move(task)); });
+  clients_.SetAmpClients([this](const AmpRelay& relay,
+                                const RelaySendHooks& hooks) { return node_relays_.AmpClient(kOwner, relay, hooks); },
+                         [](std::function<void()> task) { AppRuntime::PostWorkerBackground(std::move(task)); });
   {
     std::lock_guard lock(my_relays_mu_);
     my_relays_ = std::make_shared<MyRelaysWorkflow>(*our_relays_, std::move(my_relays));
   }
 }
 
-void RelayAccess::RecordRegistration(const std::string& origin, const RelayRegistrationRecord& record) {
+void RelayAccess::RecordRegistration(const OwnerKey&, const std::string& origin,
+                                     const RelayRegistrationRecord& record) {
   if (IsNodeRelayKey(origin)) {
-    node_relays_.Record(origin, record); // a node relay's row (its watch starts once registered)
+    node_relays_.Record(kOwner, origin, record); // a node relay's row (its watch starts once registered)
   } else if (our_relays_) {
     our_relays_->Record(origin, record);
   }
   NotifyOurRelaysChanged();
 }
 
-void RelayAccess::ApplyClients(const Settings& settings) {
+void RelayAccess::ApplyClients(const OwnerKey&, const Settings& settings) {
   clients_.Apply({.relay = settings.relay,
                   .directory = settings.directory,
                   .registration = settings.registration,
@@ -115,7 +119,7 @@ void RelayAccess::ApplyClients(const Settings& settings) {
                   .our_relays = our_relays_ ? our_relays_->List().Origins() : std::vector<std::string>{},
                   .extra_relays = settings.relay_extra_base_urls});
   relay_ = clients_.Relay();
-  node_relays_.Rebuild(); // our node relays' clients follow their list too (none while the mesh is detached)
+  node_relays_.Rebuild(kOwner); // our node relays' clients follow their list too (none while the mesh is detached)
   {
     std::lock_guard lock(clients_mu_);
     push_devices_ = clients_.PushDevices();
@@ -126,8 +130,8 @@ void RelayAccess::ApplyClients(const Settings& settings) {
   }
 }
 
-void RelayAccess::ExpectRelayIdentities(const Settings& settings) {
-  const std::shared_ptr<RelayPins> pins = Pins();
+void RelayAccess::ExpectRelayIdentities(const OwnerKey&, const Settings& settings) {
+  const std::shared_ptr<RelayPins> pins = Pins(kOwner);
   if (!pins) {
     return;
   }
@@ -201,13 +205,13 @@ void RelayAccess::CloseRelayPins() {
   closing->SetOnRelayOutdated({});
 }
 
-std::shared_ptr<RelayPins> RelayAccess::Pins() const {
+std::shared_ptr<RelayPins> RelayAccess::Pins(const OwnerKey&) const {
   std::lock_guard lock(relay_pins_mu_);
   return relay_pins_;
 }
 
-void RelayAccess::OfferOrgRelayCertificate(const std::string& certificate_b64) {
-  const auto pins = Pins();
+void RelayAccess::OfferOrgRelayCertificate(const OwnerKey&, const std::string& certificate_b64) {
+  const auto pins = Pins(kOwner);
   const auto relay_id = pins ? pins->PinnedRelayId(clients_.OrgRelay()) : std::nullopt;
   if (!relay_id || certificate_b64.empty()) {
     return; // none expected (a first use pins it from the relay's own answer)
@@ -283,7 +287,7 @@ void RelayAccess::OnRelayPinsChanged() {
   });
 }
 
-void RelayAccess::CheckRelayIdentitiesSoon() {
+void RelayAccess::CheckRelayIdentitiesSoon(const OwnerKey&) {
   std::vector<std::string> origins = OurRelayOrigins();
   std::vector<std::string> org;
   for (const std::string& origin : {clients_.OrgRelay(), clients_.LockerHome()}) {
@@ -297,7 +301,7 @@ void RelayAccess::CheckRelayIdentitiesSoon() {
     kept_pins_ = origins;
     org_origins_ = std::move(org);
   }
-  const std::shared_ptr<RelayPins> pins = Pins();
+  const std::shared_ptr<RelayPins> pins = Pins(kOwner);
   if (!pins) {
     return;
   }
@@ -312,10 +316,10 @@ void RelayAccess::CheckRelayIdentitiesSoon() {
   });
 }
 
-void RelayAccess::RecheckRelayIdentitiesSoon() {
+void RelayAccess::RecheckRelayIdentitiesSoon(const OwnerKey&) {
   AppRuntime::PostUI([this]() {
     if (!Stopping() && MessagingReady()) {
-      CheckRelayIdentitiesSoon(); // on the owner's thread: it reads the clients
+      CheckRelayIdentitiesSoon(kOwner); // on the owner's thread: it reads the clients
     }
   });
 }
@@ -381,12 +385,12 @@ void RelayAccess::MarkRelayRowFailed(const std::string& origin, const std::strin
   }
 }
 
-std::vector<RelayInbox> RelayAccess::Inboxes() const {
+std::vector<RelayInbox> RelayAccess::Inboxes(const OwnerKey&) const {
   std::vector<RelayInbox> inboxes;
   for (const BackendClientSet::OurRelay& relay : clients_.OurRelays()) {
     inboxes.push_back(RelayInbox{.origin = relay.origin, .client = relay.relay});
   }
-  for (RelayInbox& inbox : node_relays_.Inboxes()) {
+  for (RelayInbox& inbox : node_relays_.Inboxes(kOwner)) {
     inboxes.push_back(std::move(inbox));
   }
   return inboxes;
@@ -421,7 +425,7 @@ std::vector<std::string> RelayAccess::OurRelayOrigins() const {
   return origins;
 }
 
-std::shared_ptr<IRelayClient> RelayAccess::OurRelayClient(const std::string& origin) const {
+std::shared_ptr<IRelayClient> RelayAccess::OurRelayClient(const OwnerKey&, const std::string& origin) const {
   for (const BackendClientSet::OurRelay& relay : clients_.OurRelays()) {
     if (SameRelay(relay.origin, origin)) {
       return relay.relay;
@@ -430,7 +434,8 @@ std::shared_ptr<IRelayClient> RelayAccess::OurRelayClient(const std::string& ori
   return nullptr;
 }
 
-std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> RelayAccess::OtherRelayPushDevices() {
+std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> RelayAccess::OtherRelayPushDevices(
+    const OwnerKey&) {
   std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> out;
   AccountRegistrations* const registrations = ports_.registrations;
   for (const BackendClientSet::OurRelay& relay : clients_.OurRelays()) {
@@ -449,7 +454,7 @@ void RelayAccess::SetBackendSwitchPending(const bool pending) {
   PushDeviceCoordinator::OnBackendSwitchPending(*this, pending);
 }
 
-std::shared_ptr<MyRelaysWorkflow> RelayAccess::MyRelays() const {
+std::shared_ptr<MyRelaysWorkflow> RelayAccess::MyRelays(const OwnerKey&) const {
   std::lock_guard lock(my_relays_mu_);
   return my_relays_;
 }
@@ -465,12 +470,12 @@ void RelayAccess::CloseMyRelays() {
   }
 }
 
-void RelayAccess::CloseWorkflows() {
+void RelayAccess::CloseWorkflows(const OwnerKey&) {
   CloseMyRelays();
-  node_relays_.Close();
+  node_relays_.Close(kOwner);
 }
 
-void RelayAccess::CloseClients() {
+void RelayAccess::CloseClients(const OwnerKey&) {
   clients_.SetAmpClients(nullptr, nullptr);
   clients_.Clear();
   CloseRelayPins();
@@ -517,14 +522,14 @@ void RelayAccess::FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports) {
   ports.changed = [this]() { NotifyOurRelaysChanged(); };
   // Each identity port takes the profile's pins as they are when it runs (none once the profile closes).
   ports.check_identity = [this](const std::string& base_url, const RelayId& relay_id) {
-    const auto pins = Pins();
+    const auto pins = Pins(kOwner);
     return pins ? pins->CheckForAdd(base_url, relay_id, !developer_relays_)
                 : AddIdentityCheck{.result = AddIdentityCheck::Result::Unavailable};
   };
   ports.drop_pin = [this](const std::string& origin) {
     // After the services left it (CheckRelayIdentitiesSoon named what stays): the org's origin keeps its pin, the
     // build's or the config's anchor.
-    if (const auto pins = Pins(); pins && !KeepsPin(origin)) {
+    if (const auto pins = Pins(kOwner); pins && !KeepsPin(origin)) {
       pins->Drop(origin);
     }
   };
@@ -534,15 +539,15 @@ void RelayAccess::FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports) {
     }
   };
   ports.identity_mismatch = [this](const std::string& origin) {
-    const auto pins = Pins();
+    const auto pins = Pins(kOwner);
     return pins && pins->IdentityMismatch(origin);
   };
   ports.relay_id_of = [this](const std::string& origin) -> RelayId {
-    const auto pins = Pins();
+    const auto pins = Pins(kOwner);
     return pins ? pins->PinnedRelayId(origin).value_or(RelayId{}) : RelayId{};
   };
   ports.org_identity_mismatch = [this]() -> std::string {
-    const auto pins = Pins();
+    const auto pins = Pins(kOwner);
     std::vector<std::string> org;
     {
       std::lock_guard lock(kept_pins_mu_);
@@ -561,7 +566,7 @@ void RelayAccess::FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports) {
 }
 
 Roe<OurRelaysStatus> RelayAccess::Status() {
-  const auto relays = MyRelays();
+  const auto relays = MyRelays(kOwner);
   if (!relays) {
     return Error(MyRelaysWorkflow::kClosed);
   }
@@ -569,7 +574,7 @@ Roe<OurRelaysStatus> RelayAccess::Status() {
 }
 
 Roe<void> RelayAccess::Add(const std::string& typed) {
-  const auto relays = MyRelays();
+  const auto relays = MyRelays(kOwner);
   if (!relays || !MessagingReady()) {
     return Error(MyRelaysWorkflow::kClosed);
   }
@@ -577,7 +582,7 @@ Roe<void> RelayAccess::Add(const std::string& typed) {
 }
 
 Roe<void> RelayAccess::Remove(const std::string& origin) {
-  const auto relays = MyRelays();
+  const auto relays = MyRelays(kOwner);
   if (!relays || !MessagingReady()) {
     return Error(MyRelaysWorkflow::kClosed);
   }
@@ -585,14 +590,14 @@ Roe<void> RelayAccess::Remove(const std::string& origin) {
 }
 
 Roe<void> RelayAccess::MakePreferred(const std::string& origin) {
-  const auto relays = MyRelays();
+  const auto relays = MyRelays(kOwner);
   if (!relays || !MessagingReady()) {
     return Error(MyRelaysWorkflow::kClosed);
   }
   return relays->MakePreferred(origin);
 }
 
-void RelayAccess::Restore(const AccountStateRelays& relays) {
+void RelayAccess::Restore(const OwnerKey&, const AccountStateRelays& relays) {
   // The locker's relays are `{origin, relay_id}` (the codec checked each id's form).
   std::vector<RelayAddress> addresses;
   for (const AccountStateRelay& relay : relays.list) {
@@ -603,7 +608,7 @@ void RelayAccess::Restore(const AccountStateRelays& relays) {
   if (addresses.empty()) {
     return; // a locker from before My relays: the deployment's default stays
   }
-  if (const auto workflow = MyRelays()) {
+  if (const auto workflow = MyRelays(kOwner)) {
     workflow->Restore(addresses);
   }
 }
@@ -627,9 +632,9 @@ std::shared_ptr<IRegistrationClient> RelayAccess::Registration() const {
   return registration_ ? registration_ : unconfigured;
 }
 
-std::optional<ProviderRegistrar> RelayAccess::Registrar(const std::string& name) {
+std::optional<ProviderRegistrar> RelayAccess::Registrar(const OwnerKey&, const std::string& name) {
   if (IsNodeRelayKey(name)) {
-    return node_relays_.Registrar(name);
+    return node_relays_.Registrar(kOwner, name);
   }
   return clients_.Registrar(name);
 }
@@ -640,7 +645,7 @@ std::string RelayAccess::ProviderOf(
   if (IsNodeRelayKey(name)) {
     return node_relays_.OwnerAt(name);
   }
-  const std::shared_ptr<RelayPins> pins = Pins();
+  const std::shared_ptr<RelayPins> pins = Pins(kOwner);
   const std::optional<RelayId> relay_id = pins ? pins->PinnedRelayId(name) : std::nullopt;
   const std::optional<RelayCertificate> certificate = relay_id ? pins->CertificateFor(*relay_id) : std::nullopt;
   const std::string owner = certificate ? RelayCertificateOwner(*certificate).value_or("") : std::string();
@@ -662,7 +667,7 @@ std::vector<RelayAccess::StoreRelay> RelayAccess::StoreRelays() const {
     https = https_stores_;
   }
   std::vector<StoreRelay> out;
-  if (const std::shared_ptr<RelayPins> pins = Pins()) {
+  if (const std::shared_ptr<RelayPins> pins = Pins(kOwner)) {
     for (const BackendClientSet::StoreRelay& relay : https) {
       if (const std::optional<RelayId> id = pins->PinnedRelayId(relay.origin); id && !id->empty()) {
         out.push_back({.relay_id = *id, .ours = relay.ours});
@@ -675,14 +680,14 @@ std::vector<RelayAccess::StoreRelay> RelayAccess::StoreRelays() const {
   return out;
 }
 
-std::optional<NodeRelayAccess::StoreReach> RelayAccess::StoreReachOf(const RelayId& relay_id) const {
+std::optional<NodeRelayAccess::StoreReach> RelayAccess::StoreReachOf(const OwnerKey&, const RelayId& relay_id) const {
   std::vector<BackendClientSet::StoreRelay> https;
   {
     std::lock_guard lock(clients_mu_);
     https = https_stores_;
   }
   const std::string account_id = ports_.account_id ? ports_.account_id() : std::string();
-  if (const std::shared_ptr<RelayPins> pins = Pins(); pins && !account_id.empty()) {
+  if (const std::shared_ptr<RelayPins> pins = Pins(kOwner); pins && !account_id.empty()) {
     for (const BackendClientSet::StoreRelay& relay : https) {
       if (const std::optional<RelayId> id = pins->PinnedRelayId(relay.origin); id && *id == relay_id) {
         return NodeRelayAccess::StoreReach{
@@ -695,20 +700,20 @@ std::optional<NodeRelayAccess::StoreReach> RelayAccess::StoreReachOf(const Relay
       }
     }
   }
-  return node_relays_.StoreReachOf(relay_id);
+  return node_relays_.StoreReachOf(kOwner, relay_id);
 }
 
-std::shared_ptr<IBlobClient> RelayAccess::BlobClient() const {
+std::shared_ptr<IBlobClient> RelayAccess::BlobClient(const OwnerKey&) const {
   std::lock_guard lock(clients_mu_);
   return blob_;
 }
 
-std::shared_ptr<IPushDeviceClient> RelayAccess::PushDevices() const {
+std::shared_ptr<IPushDeviceClient> RelayAccess::PushDevices(const OwnerKey&) const {
   std::lock_guard lock(clients_mu_);
   return push_devices_;
 }
 
-std::shared_ptr<IClientCompatClient> RelayAccess::ClientCompat() const {
+std::shared_ptr<IClientCompatClient> RelayAccess::ClientCompat(const OwnerKey&) const {
   std::lock_guard lock(clients_mu_);
   return client_compat_;
 }
@@ -718,16 +723,16 @@ void RelayAccess::SetOnRelayRegistrationSignal(std::function<void(RelayRegistrat
   on_relay_registration_signal_ = std::move(callback);
 }
 
-void RelayAccess::InvalidateRelayRegistrationSignals() {
+void RelayAccess::InvalidateRelayRegistrationSignals(const OwnerKey&) {
   relay_registration_session_->fetch_add(1);
 }
 
-void RelayAccess::NewRelayRegistrationSession() {
+void RelayAccess::NewRelayRegistrationSession(const OwnerKey&) {
   relay_not_registered_posted_->store(false); // a post a teardown dropped must not hold the next session's back
-  InvalidateRelayRegistrationSignals();
+  InvalidateRelayRegistrationSignals(kOwner);
 }
 
-void RelayAccess::PostRelayRegistrationSignal(const RelayRegistrationSignal signal) {
+void RelayAccess::PostRelayRegistrationSignal(const OwnerKey&, const RelayRegistrationSignal signal) {
   std::function<void(RelayRegistrationSignal)> callback;
   {
     std::lock_guard lock(relay_registration_mu_); // the poll worker vs. the UI binding it

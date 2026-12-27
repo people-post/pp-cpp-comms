@@ -5,6 +5,7 @@
 // relay is configured: the preferred relay's client is the stand-in that refuses.
 #include "account/hub/ProviderRegistrations.h"
 
+#include "delivery/hub/OwnerKey.h"
 #include "delivery/hub/RelayAccess.h"
 #include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/crypto/CryptoConstants.h"
@@ -75,18 +76,18 @@ protected:
     ASSERT_TRUE(static_cast<bool>(identity_->LoadOrCreate()));
   }
   void TearDown() override {
-    registrations_.Close();
+    registrations_.Close(kOwner);
     identity_.reset();
     std::filesystem::remove_all(dir_);
   }
 
   /** The profile open and messaging up, as the hub answers once unlocked. */
   void Ready(std::function<std::optional<AccountCard>(const std::string&)> kept_card = {}) {
-    registrations_.SetPorts({.initialized = []() { return true; },
-                             .messaging_ready = []() { return true; },
-                             .identity = [this]() { return identity_.get(); },
-                             .card = [this]() { return card_; },
-                             .kept_card = std::move(kept_card)});
+    registrations_.SetPorts(kOwner, {.initialized = []() { return true; },
+                                     .messaging_ready = []() { return true; },
+                                     .identity = [this]() { return identity_.get(); },
+                                     .card = [this]() { return card_; },
+                                     .kept_card = std::move(kept_card)});
   }
 
   /** The identity registered at the preferred relay, not near its expiry. */
@@ -97,6 +98,9 @@ protected:
     ASSERT_TRUE(static_cast<bool>(identity_->Update(identity)));
   }
 
+  /** As our relays reach it: what a relay said, a relay leaving. */
+  AccountRegistrations& AsOurRelays() { return registrations_; }
+
   std::filesystem::path dir_;
   std::unique_ptr<IdentityStore> identity_;
   RegistrationPublishOpts card_;
@@ -105,13 +109,13 @@ protected:
 };
 
 TEST_F(ProviderRegistrationsTest, BeforeTheProfileOpensNothingIsThere) {
-  EXPECT_EQ(registrations_.OtherRelayRegistrations(), nullptr);
+  EXPECT_EQ(registrations_.OtherRelayRegistrations(kOwner), nullptr);
   EXPECT_TRUE(registrations_.RegisteredAccountId().empty());
   EXPECT_FALSE(registrations_.RegisteredAt("https://b.example"));
-  EXPECT_TRUE(static_cast<bool>(registrations_.Leave("https://b.example"))) << "nothing of ours there to revoke";
+  EXPECT_TRUE(static_cast<bool>(AsOurRelays().Leave("https://b.example"))) << "nothing of ours there to revoke";
   EXPECT_FALSE(registrations_.PreferredRegistrationRecord().has_value());
   EXPECT_FALSE(registrations_.RegistrationCard().account_card.has_value()) << "no card to carry";
-  registrations_.WireOtherRelays(); // no workflow, no relays: nothing happens
+  registrations_.WireOtherRelays(kOwner); // no workflow, no relays: nothing happens
   EXPECT_TRUE(registrations_.RegistrationBackendUrl().empty()) << "no relay configured";
   RegistrationResult result;
   result.success = true;
@@ -124,16 +128,16 @@ TEST_F(ProviderRegistrationsTest, BeforeTheProfileOpensNothingIsThere) {
 }
 
 TEST_F(ProviderRegistrationsTest, OurOtherRelaysRegistrationsOpenAndCloseWithTheProfile) {
-  registrations_.Open(*identity_, dir_.string());
-  const auto opened = registrations_.OtherRelayRegistrations();
+  registrations_.Open(kOwner, *identity_, dir_.string());
+  const auto opened = registrations_.OtherRelayRegistrations(kOwner);
   ASSERT_NE(opened, nullptr);
-  registrations_.Open(*identity_, dir_.string()); // a reset: the old one is closed and replaced
-  const auto reopened = registrations_.OtherRelayRegistrations();
+  registrations_.Open(kOwner, *identity_, dir_.string()); // a reset: the old one is closed and replaced
+  const auto reopened = registrations_.OtherRelayRegistrations(kOwner);
   ASSERT_NE(reopened, nullptr);
   EXPECT_NE(reopened, opened);
   EXPECT_TRUE(opened->Due(0).empty()) << "closed: nothing is due";
-  registrations_.Close();
-  EXPECT_EQ(registrations_.OtherRelayRegistrations(), nullptr);
+  registrations_.Close(kOwner);
+  EXPECT_EQ(registrations_.OtherRelayRegistrations(kOwner), nullptr);
 }
 
 // A registration that answered a provider receipt (pp-specs PROVIDER_RECEIPT.md) has it kept with the profile, in
@@ -145,16 +149,16 @@ TEST_F(ProviderRegistrationsTest, AReceiptIsKeptWithTheProfileFromItsProvidersRe
   RelayAccess::Settings settings;
   settings.relay.base_url = origin;
   settings.relay.relay_id = world.relay_id.ToString();
-  relays_.Open(settings, dir_.string(), {});
-  relays_.ApplyClients(settings);
-  ASSERT_TRUE(relays_.Pins()->Expect(origin, world.relay_id));
+  relays_.Open(kOwner, settings, dir_.string(), {});
+  relays_.ApplyClients(kOwner, settings);
+  ASSERT_TRUE(relays_.Pins(kOwner)->Expect(origin, world.relay_id));
   std::optional<AccountCard> card;
   Ready([&card, &world](const std::string& account) {
     return account == world.provider.account_id ? card : std::nullopt;
   });
-  EXPECT_EQ(registrations_.Receipts(), nullptr) << "before the profile opens";
-  registrations_.Open(*identity_, dir_.string());
-  ASSERT_NE(registrations_.Receipts(), nullptr);
+  EXPECT_EQ(registrations_.Receipts(kOwner), nullptr) << "before the profile opens";
+  registrations_.Open(kOwner, *identity_, dir_.string());
+  ASSERT_NE(registrations_.Receipts(kOwner), nullptr);
   const auto finish_with = [this](const pp::core::test::SeededKey& provider) {
     RegistrationResult result;
     result.success = true;
@@ -167,7 +171,7 @@ TEST_F(ProviderRegistrationsTest, AReceiptIsKeptWithTheProfileFromItsProvidersRe
     ASSERT_TRUE(static_cast<bool>(registrations_.FinishRegistration(result, result.account_id)));
   };
   finish_with(world.provider);
-  EXPECT_TRUE(registrations_.Receipts()->Held().empty()) << "nobody named as this relay's provider";
+  EXPECT_TRUE(registrations_.Receipts(kOwner)->Held().empty()) << "nobody named as this relay's provider";
 
   RelayCertificateBody body{.founding = world.operators,
                             .changes = {},
@@ -179,22 +183,22 @@ TEST_F(ProviderRegistrationsTest, AReceiptIsKeptWithTheProfileFromItsProvidersRe
                             .ext = WithRelayOwner({}, world.provider.account_id).value()};
   const auto blob = SignRelayCertificate(
       body, {OperatorSigner{.signer_index = 0, .secret_key = world.relay_operator.signing.secret_key}});
-  ASSERT_TRUE(relays_.Pins()->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
+  ASSERT_TRUE(relays_.Pins(kOwner)->OfferCertificate(world.relay_id, Base64Encode(blob.value()), "a test"));
   card = world.ProviderCard();
   finish_with(world.other);
-  EXPECT_TRUE(registrations_.Receipts()->Held().empty()) << "another provider's";
+  EXPECT_TRUE(registrations_.Receipts(kOwner)->Held().empty()) << "another provider's";
   finish_with(world.provider);
-  ASSERT_EQ(registrations_.Receipts()->Held().size(), 1u);
-  EXPECT_EQ(registrations_.Receipts()->Held()[0].receipt.provider, world.provider.account_id);
-  EXPECT_EQ(registrations_.Receipts()->Held()[0].registrar, origin);
+  ASSERT_EQ(registrations_.Receipts(kOwner)->Held().size(), 1u);
+  EXPECT_EQ(registrations_.Receipts(kOwner)->Held()[0].receipt.provider, world.provider.account_id);
+  EXPECT_EQ(registrations_.Receipts(kOwner)->Held()[0].registrar, origin);
 
-  registrations_.Close();
-  EXPECT_EQ(registrations_.Receipts(), nullptr);
-  registrations_.Open(*identity_, dir_.string());
-  EXPECT_EQ(registrations_.Receipts()->Held().size(), 1u) << "kept in the profile";
-  registrations_.Close();
-  relays_.CloseWorkflows();
-  relays_.CloseClients();
+  registrations_.Close(kOwner);
+  EXPECT_EQ(registrations_.Receipts(kOwner), nullptr);
+  registrations_.Open(kOwner, *identity_, dir_.string());
+  EXPECT_EQ(registrations_.Receipts(kOwner)->Held().size(), 1u) << "kept in the profile";
+  registrations_.Close(kOwner);
+  relays_.CloseWorkflows(kOwner);
+  relays_.CloseClients(kOwner);
 }
 
 TEST_F(ProviderRegistrationsTest, RegisterAndFinishAreRefusedUntilTheProfileIsOpenAndWriteNothing) {
@@ -212,7 +216,8 @@ TEST_F(ProviderRegistrationsTest, RegisterAndFinishAreRefusedUntilTheProfileIsOp
   ASSERT_FALSE(static_cast<bool>(registered));
   ExpectPinRequired(registered.error(), "Messaging hub not initialized");
 
-  registrations_.SetPorts({.initialized = []() { return true; }, .identity = [this]() { return identity_.get(); }});
+  registrations_.SetPorts(kOwner,
+                          {.initialized = []() { return true; }, .identity = [this]() { return identity_.get(); }});
   auto locked = registrations_.BeginRegistration("Nick");
   ASSERT_FALSE(static_cast<bool>(locked));
   ExpectPinRequired(locked.error(), "Unlock profile PIN to register");
@@ -237,17 +242,17 @@ TEST_F(ProviderRegistrationsTest, OurRelaysAreToldTheAccountIdOnlyOnceRegistered
   EXPECT_TRUE(registrations_.RegisteredAccountId().empty());
   RegisteredThere();
   EXPECT_EQ(registrations_.RegisteredAccountId(), identity_->Get().value().account_id);
-  relays_.SetPorts({.registrations = &registrations_});
+  relays_.SetPorts(kOwner, {.registrations = &registrations_});
   EXPECT_EQ(relays_.RegisteredAccountId(), identity_->Get().value().account_id) << "what the push binding names";
 }
 
 TEST_F(ProviderRegistrationsTest, APreferredRegistrationLostAgainSoonIsMadeAgainAfterItsBackoff) {
   const int64_t now = 10'000'000;
-  EXPECT_TRUE(registrations_.PreferredHealDue(now)) << "the first loss: at once";
+  EXPECT_TRUE(registrations_.PreferredHealDue(kOwner, now)) << "the first loss: at once";
   const int64_t again = now + 1000;
-  EXPECT_FALSE(registrations_.PreferredHealDue(again)) << "lost again soon after: after the backoff";
-  EXPECT_FALSE(registrations_.PreferredHealDue(again + RegistrationLossBackoff::kFirstMs - 1));
-  EXPECT_TRUE(registrations_.PreferredHealDue(again + RegistrationLossBackoff::kFirstMs));
+  EXPECT_FALSE(registrations_.PreferredHealDue(kOwner, again)) << "lost again soon after: after the backoff";
+  EXPECT_FALSE(registrations_.PreferredHealDue(kOwner, again + RegistrationLossBackoff::kFirstMs - 1));
+  EXPECT_TRUE(registrations_.PreferredHealDue(kOwner, again + RegistrationLossBackoff::kFirstMs));
 }
 
 TEST_F(ProviderRegistrationsTest, OnlyARegistrationWeBelieveCurrentIsHealedAndThenAfterItsBackoff) {
@@ -255,11 +260,11 @@ TEST_F(ProviderRegistrationsTest, OnlyARegistrationWeBelieveCurrentIsHealedAndTh
   Ready();
   const int64_t now = util::NowUnixMs();
   const int64_t mono = 5'000'000; // the backoff's clock (util::MonotonicNowMs)
-  registrations_.HealPreferredRegistration(now, mono);
+  registrations_.HealPreferredRegistration(kOwner, now, mono);
   EXPECT_TRUE(lines->Text().empty()) << "not registered: nothing to make again";
 
   RegisteredThere();
-  registrations_.HealPreferredRegistration(now, mono);
+  registrations_.HealPreferredRegistration(kOwner, now, mono);
   EXPECT_NE(lines->Text().find("the preferred relay no longer holds our registration; registering again"),
             std::string::npos);
   EXPECT_NE(lines->Text().find("registering again on the preferred relay failed: registration not configured"),
@@ -267,9 +272,9 @@ TEST_F(ProviderRegistrationsTest, OnlyARegistrationWeBelieveCurrentIsHealedAndTh
   EXPECT_TRUE(identity_->Get().value().registered) << "a failed heal keeps what we hold";
 
   lines->Clear();
-  registrations_.HealPreferredRegistration(now - 24LL * 60 * 60 * 1000, mono + 1000);
+  registrations_.HealPreferredRegistration(kOwner, now - 24LL * 60 * 60 * 1000, mono + 1000);
   EXPECT_TRUE(lines->Text().empty()) << "lost again soon after: after the backoff (the wall clock set back: no matter)";
-  registrations_.HealPreferredRegistration(now, mono + 1000 + RegistrationLossBackoff::kFirstMs);
+  registrations_.HealPreferredRegistration(kOwner, now, mono + 1000 + RegistrationLossBackoff::kFirstMs);
   EXPECT_NE(lines->Text().find("registering again"), std::string::npos) << "the backoff passed";
 }
 
@@ -277,8 +282,8 @@ TEST_F(ProviderRegistrationsTest, ARelayNotOursSayingWeAreNotRegisteredHealsNoth
   const auto lines = CapturedLines();
   Ready();
   RegisteredThere();
-  registrations_.Open(*identity_, dir_.string());
-  registrations_.NotRegisteredAt("https://elsewhere.example"); // no relay of ours: not the preferred one
+  registrations_.Open(kOwner, *identity_, dir_.string());
+  AsOurRelays().NotRegisteredAt("https://elsewhere.example"); // no relay of ours: not the preferred one
   EXPECT_TRUE(lines->Text().empty());
 }
 
@@ -289,7 +294,7 @@ TEST_F(ProviderRegistrationsTest, APreferredChangeRenewsWhateverTheAutoRenewPref
   card.set("card_version", int64_t{4});
   card.set("issued_at", int64_t{1'000});
   card_ = RegistrationPublishOpts{.account_card = card}; // a card newer than the one the relay took
-  auto renewed = registrations_.RenewAtPreferred();
+  auto renewed = registrations_.RenewAtPreferred(kOwner);
   ASSERT_FALSE(static_cast<bool>(renewed)) << "it asked the preferred relay (none configured here)";
   EXPECT_EQ(renewed.error().message, "registration not configured");
 }
