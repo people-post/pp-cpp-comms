@@ -37,27 +37,23 @@
 // answer per command, named by its "event", with "ok".
 
 #include "CommsLabAudio.h"
+#include "CommsLabControl.h"
 #include "CommsLabLive.h"
 #include "calls/CallGuests.h"
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
 #include "calls/hub/CallDevice.h"
 #include "calls/LiveCall.h"
+#include "calls/testing/FakeCallChats.h"
+#include "calls/testing/FakeCallMessages.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/types/Names.h"
-#include "calls_binding/CallChats.h"
-#include "calls_binding/CallControlFamily.h"
-#include "calls_binding/CallDelivery.h"
 #include "common/Utilities.h"
 #include "common/Value.h"
 #include "common/ValueJson.h"
 #include "common/metrics/MetricsRegistry.h"
 #include "common/runtime/AppRuntime.h"
-#include "conversation/testing/FakeLiveSessionConversation.h"
-#include "conversation/testing/InMemoryConversationStore.h"
-#include "conversation/types/GroupCopyState.h"
-#include "conversation/types/ThreadRecordTypes.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/ContactsStore.h"
@@ -67,7 +63,6 @@
 #include "core/product/MeshConfig.h"
 #include "core/types/NetworkChange.h"
 #include "core/types/ProtocolIds.h"
-#include "delivery/types/SystemControl.h"
 #include "live/LiveHearing.h"
 #include "live/LiveSessionPath.h"
 #include "live/hub/LiveMeshNetwork.h"
@@ -101,8 +96,6 @@ namespace pp::calls {
 namespace {
 
 using namespace std::chrono_literals;
-using namespace ::pp::delivery;
-using namespace ::pp::conversation;
 using pp::common::Object;
 using pp::common::Value;
 
@@ -456,7 +449,6 @@ public:
     connectivity_.reset();
     identity_.reset();
     contacts_.reset();
-    store_.reset();
     std::error_code ec;
     std::filesystem::remove_all(data_dir_, ec);
     AppRuntime::ShutdownUI();
@@ -533,8 +525,6 @@ private:
 
   bool StartCalls() {
     std::filesystem::create_directories(InboxOf(account_));
-    store_ = std::make_unique<InMemoryConversationStore>();
-    (void)store_->ListThreads();
     contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
 
     StartRelayClient();
@@ -553,63 +543,20 @@ private:
     }
     ui_ = std::make_unique<CallUiBackend>(*stack_);
 
-    auto conversation = std::make_shared<FakeLiveSessionConversation>();
-    conversation->group_thread = [this](const std::string& group_id) -> std::optional<std::string> {
-      const auto it = groups_.find(group_id);
-      return it == groups_.end() ? std::nullopt : std::optional<std::string>("group:" + group_id);
-    };
-    conversation->group_members = [this](const std::string& group_id) -> std::optional<std::set<std::string>> {
-      const auto it = groups_.find(group_id);
-      return it == groups_.end() ? std::nullopt : std::optional<std::set<std::string>>(it->second);
-    };
-    // The group's copy (MC002 3): a list with an epoch has a copy state, and a peer's is newer when its epoch is higher
-    // (the lab's stand-in for the conversation's statement and changes). Nothing catches up here: a copy behind stays
-    // behind, so what a device does while behind lasts the whole call.
-    conversation->copy_state = [this](const std::string& group_id) -> std::optional<GroupCopyState> {
-      const auto it = group_epochs_.find(group_id);
-      return it == group_epochs_.end() ? std::nullopt : std::optional<GroupCopyState>(CopyAt(it->second));
-    };
-    conversation->compare = [this](const std::string& group_id, const GroupCopyState& theirs,
-                                   const std::string& /*peer*/) {
-      const auto it = group_epochs_.find(group_id);
-      if (it == group_epochs_.end()) {
-        return GroupCopyOrder::Unknown;
-      }
-      const GroupCopyState mine = CopyAt(it->second);
-      if (theirs == mine) {
-        return GroupCopyOrder::Same;
-      }
-      return theirs.statement_epoch > mine.statement_epoch ? GroupCopyOrder::Behind : GroupCopyOrder::Ahead;
-    };
-    conversation->standing = [this](const std::string& group_id,
-                                    const std::string& who) -> std::optional<SessionGroupStanding> {
-      const auto it = groups_.find(group_id);
-      if (it == groups_.end()) {
-        return std::nullopt;
-      }
-      if (!it->second.contains(who)) {
-        return SessionGroupStanding{};
-      }
-      return SessionGroupStanding{.member = true, .may_bring_guest = true};
-    };
-
     CallStackDeps deps;
-    deps.chats = calls_binding::MakeCallChats(*store_);
-    // A call's summary line, sent: nobody reads it here.
-    deps.lines = calls_binding::MakeCallLines(
-        *store_,
-        [](const std::string& /*thread_id*/, const std::string& /*text*/,
-           const SendRelayOptions& /*options*/) -> Roe<ThreadMessage> { return ThreadMessage{}; });
+    deps.chats = chats_;
+    deps.lines = std::make_shared<FakeCallLines>(); // a call's summary line: nobody reads it here
     deps.contacts = contacts_.get();
     deps.account = identity_.get();
-    deps.conversation = calls_binding::MakeCallConversation(std::move(conversation));
-    deps.inbound = calls_binding::MakeCallInboundPort(controls_);
+    deps.conversation = GroupsAsCallsAsk();
+    deps.inbound = {.bind = [this](CallInbound calls) { SetInbound(std::move(calls)); },
+                    .unbind = [this]() { SetInbound({}); }};
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = []() {};
     deps.delivery.sync_inbox_from_wake = [](bool) {};
-    calls_binding::BindCallControlSends(
-        deps.delivery, {.to_peer = [this](const std::string& peer, const ThreadMessage& control,
-                                          bool /*urgent*/) -> Roe<void> { return WriteControl(peer, control); }});
+    deps.delivery.send_control = [this](const std::string& peer, const CallControl& control, bool /*urgent*/) {
+      return WriteControl(peer, control);
+    };
     deps.delivery.send_control_to_many = ControlSendsOneByOne(deps.delivery.send_control);
     live::LiveMeshNetwork::Deps mesh_deps;
     mesh_deps.connectivity = connectivity_.get();
@@ -645,6 +592,52 @@ private:
     stack_->OnMeshServicesStarted();
     RegisterSeeds();
     return true;
+  }
+
+  /** The groups the driver gave this device (`group`), as calls ask for them. */
+  std::shared_ptr<ICallConversation> GroupsAsCallsAsk() {
+    auto conversation = std::make_shared<FakeCallConversation>();
+    conversation->group_chat = [this](const std::string& group_id) -> std::optional<std::string> {
+      return groups_.contains(group_id) ? std::optional<std::string>("group:" + group_id) : std::nullopt;
+    };
+    conversation->group_members = [this](const std::string& group_id) -> std::optional<std::set<std::string>> {
+      const auto it = groups_.find(group_id);
+      return it == groups_.end() ? std::nullopt : std::optional<std::set<std::string>>(it->second);
+    };
+    conversation->standing = [this](const std::string& group_id,
+                                    const std::string& who) -> std::optional<CallGroupStanding> {
+      const auto it = groups_.find(group_id);
+      if (it == groups_.end()) {
+        return std::nullopt;
+      }
+      const bool member = it->second.contains(who);
+      return CallGroupStanding{.member = member, .may_bring_guest = member};
+    };
+    // The group's copy (MC002 3): a list with an epoch has a copy, and a peer's is newer when its epoch is higher (the
+    // lab's stand-in for what a product's groups keep). Nothing catches up here: a copy behind stays behind, so what a
+    // device does while behind lasts the whole call.
+    conversation->copy = [this](const std::string& group_id) -> std::optional<CallGroupCopy> {
+      const auto it = group_epochs_.find(group_id);
+      return it == group_epochs_.end() ? std::nullopt : std::optional<CallGroupCopy>(CopyAt(it->second));
+    };
+    conversation->compare = [this](const std::string& group_id, const CallGroupCopy& theirs,
+                                   const std::string& /*peer*/) {
+      const auto it = group_epochs_.find(group_id);
+      if (it == group_epochs_.end()) {
+        return CallGroupCopyOrder::Unknown;
+      }
+      const CallGroupCopy mine = CopyAt(it->second);
+      if (theirs == mine) {
+        return CallGroupCopyOrder::Same;
+      }
+      return theirs.statement_epoch > mine.statement_epoch ? CallGroupCopyOrder::Behind : CallGroupCopyOrder::Ahead;
+    };
+    return conversation;
+  }
+
+  void SetInbound(CallInbound calls) {
+    std::lock_guard lock(inbound_mu_);
+    inbound_ = std::move(calls);
   }
 
   /** The seeds as every role a reach asks of one (park, seed, introducer), as a product's org seeds. */
@@ -692,20 +685,11 @@ private:
     return options_.inbox / ("inbox-" + FileSafe(account));
   }
 
-  Roe<void> WriteControl(const std::string& peer, const ThreadMessage& control) {
+  Roe<void> WriteControl(const std::string& peer, const CallControl& control) {
     if (peer.empty()) {
       return Error("call control without a peer");
     }
-    Object message;
-    message.set("id", control.id);
-    message.set("thread_id", control.thread_id);
-    message.set("text", control.text);
-    message.set("content_type", static_cast<int64_t>(control.content_type));
-    message.set("payload_json", control.payload_json);
-    message.set("timestamp", static_cast<int64_t>(control.timestamp));
-    Object file;
-    file.set("sender", account_);
-    file.set("message", message);
+    const Object file = LabControlFile(control, account_);
     const std::filesystem::path inbox = InboxOf(peer);
     std::error_code ec;
     std::filesystem::create_directories(inbox, ec);
@@ -751,30 +735,19 @@ private:
       in.close();
       std::filesystem::remove(path, ec);
       auto file = pp::common::TryParseObject(buf.str());
-      const Object* message = file ? file->getObject("message") : nullptr;
-      if (!message) {
+      auto received = file ? ReadLabControlFile(*file) : std::nullopt;
+      if (!received) {
         continue;
       }
-      ThreadMessage msg;
-      msg.id = message->getString("id").value_or(util::GenerateUuid());
-      msg.thread_id = message->getString("thread_id").value_or("");
-      msg.text = message->getString("text").value_or("");
-      msg.payload_json = message->getString("payload_json").value_or("");
-      msg.content_type = static_cast<ChatContentType>(message->getNonNegInt("content_type").value_or(0));
-      msg.timestamp = static_cast<int64_t>(message->getNonNegInt("timestamp").value_or(0));
-      if (msg.timestamp <= 0) {
-        msg.timestamp = util::NowUnixMs();
-      }
-      const std::string sender = file->getString("sender").value_or("");
-      msg.sender_contact_id = sender;
-      // A product's delivery hands what arrives to its control family off the UI thread.
-      AppRuntime::PostWorkerBackground([this, msg = std::move(msg), sender]() mutable {
-        const auto family = controls_.Find(msg);
-        if (!family || !family->apply) {
-          return;
+      // A product's delivery hands what arrives to the calls off the UI thread.
+      AppRuntime::PostWorkerBackground([this, received = std::move(*received)]() mutable {
+        std::function<void(InboundCallControl)> receive;
+        {
+          std::lock_guard lock(inbound_mu_);
+          receive = inbound_.receive;
         }
-        if (auto applied = family->apply(msg, SystemControlContext{sender, std::nullopt, std::nullopt}); !applied) {
-          std::cerr << "inbound control: " << applied.error().message << std::endl;
+        if (receive) {
+          receive(std::move(received));
         }
       });
     }
@@ -857,17 +830,8 @@ private:
         (void)dial->RegisterEndpoint(peer, multiaddr);
       }
     }
-    // The 1:1 thread a call to them starts from.
-    Thread thread;
-    thread.id = "dm:" + account;
-    thread.kind = ThreadKind::Direct;
-    thread.channel = ThreadChannel::E2ePublic;
-    thread.title = account;
-    thread.updated_at = util::NowUnixMs();
-    thread.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
-    thread.peer_identity_value = account;
-    thread.participant_contact_ids = {account_, account};
-    (void)store_->UpsertThread(thread);
+    // The 1:1 chat a call to them starts from.
+    chats_->Put({.id = "dm:" + account, .kind = CallChatKind::Direct, .peer = account});
     Object o = Event("contact");
     o.set("ok", true);
     Emit(o);
@@ -890,15 +854,7 @@ private:
     } else {
       group_epochs_.erase(group_id);
     }
-    Thread thread;
-    thread.id = "group:" + group_id;
-    thread.kind = ThreadKind::Group;
-    thread.channel = ThreadChannel::E2ePublic;
-    thread.title = group_id;
-    thread.group_id = group_id;
-    thread.updated_at = util::NowUnixMs();
-    thread.participant_contact_ids.assign(roster.begin(), roster.end());
-    (void)store_->UpsertThread(thread);
+    chats_->Put({.id = "group:" + group_id, .kind = CallChatKind::Group, .group_id = group_id});
     Object o = Event("group");
     o.set("ok", true);
     Emit(o);
@@ -1147,8 +1103,8 @@ private:
   }
 
   /** A copy of a group's list at `epoch` (the hash a fixed hex digit: two devices at one epoch hold the same). */
-  static GroupCopyState CopyAt(uint64_t epoch) {
-    return GroupCopyState{.statement_epoch = epoch, .changes_hash = std::string(64, "0123456789abcdef"[epoch % 16])};
+  static CallGroupCopy CopyAt(uint64_t epoch) {
+    return CallGroupCopy{.statement_epoch = epoch, .changes_hash = std::string(64, "0123456789abcdef"[epoch % 16])};
   }
 
   /** Each call this node placed or saw ring: its state and, once ended, why. */
@@ -1210,10 +1166,12 @@ private:
   std::filesystem::path data_dir_;
   std::string account_;
   Lines lines_;
-  /** The stack binds its call-control family here and unbinds it on teardown: declared before the stack. */
-  SystemControlRegistry controls_;
+  /** What takes the control that comes: the stack binds it and unbinds it on teardown, so it is declared before it. */
+  std::mutex inbound_mu_;
+  CallInbound inbound_;
   std::unique_ptr<IdentityStore> identity_;
-  std::unique_ptr<InMemoryConversationStore> store_;
+  /** The chats the driver gave this device: a person's (`contact`), a group's (`group`). */
+  std::shared_ptr<FakeCallChats> chats_ = std::make_shared<FakeCallChats>();
   std::unique_ptr<ContactsStore> contacts_;
   MeshConfig mesh_config_;
   std::unique_ptr<mesh::MeshHost> host_;
