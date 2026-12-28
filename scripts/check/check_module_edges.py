@@ -103,7 +103,7 @@ def network_list_for(header: str) -> str:
 
 def below() -> dict[str, set[str]]:
     text = (ROOT / "cmake" / "PpComms.cmake").read_text(encoding="utf-8")
-    table = {m.group(1): set(m.group(2).split()) for m in re.finditer(r"set\(PP_CAPABILITY_BELOW_(\w+)\s+([^)]*)\)", text)}
+    table = {m.group(1): set(m.group(2).replace('"', "").split()) for m in re.finditer(r"set\(PP_CAPABILITY_BELOW_(\w+)\s+([^)]*)\)", text)}
     if not table:
         sys.exit("cmake/PpComms.cmake: no PP_CAPABILITY_BELOW_<name> table")
     return table

@@ -21,3 +21,16 @@ if(TARGET SDL3::SDL3)
 else()
   pp_pin_make_available(pp-cpp-sdl)
 endif()
+
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(PP_SDL_PULSE QUIET libpulse)
+    pkg_check_modules(PP_SDL_ALSA QUIET alsa)
+  endif()
+  if(NOT PP_SDL_PULSE_FOUND OR NOT PP_SDL_ALSA_FOUND)
+    message(WARNING
+      "Linux calls need PulseAudio + ALSA development packages for a real microphone and speaker; without them SDL "
+      "falls back to dummy audio. Debian/Ubuntu: sudo apt install libpulse-dev libasound2-dev")
+  endif()
+endif()

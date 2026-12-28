@@ -72,9 +72,9 @@ What it needs and what it reads:
   BoringSSL needs (`ASM_NASM`; see pp-cpp-crypto's docs/BUILD.md); on Apple, Objective-C++ (`OBJCXX`) for media's
   devices and voice messages unless headless. **C++20**.
 - **The libraries below it:** pp-cpp-common, pp-cpp-crypto, pp-cpp-mesh-types, pp-cpp-amp, pp-cpp-mesh, pp-cpp-core,
-  and pp-cpp-sdl unless headless. A build that pinned one first (`pp_pin`) keeps its tag; `pp_pins_from(pp-cpp-comms)`
-  takes this repository's whole set, the one its CI tested (CS017); otherwise its pins
-  ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)) are fetched.
+  and unless headless pp-cpp-sdl and pp-cpp-third-party (its Opus, from v1.3.0). A build that pinned one first (`pp_pin`)
+  keeps its tag; `pp_pins_from(pp-cpp-comms)` takes this repository's whole set, the one its CI tested (CS017);
+  otherwise its pins ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)) are fetched.
 - **Shared libraries:** a googletest (`GTest::gtest`), zlib (`ZLIB::ZLIB`) or Opus (`Opus::opus`) the build already has
   is used as it is, so define them where this repository can see them (at the root, or `IMPORTED GLOBAL`). Opus and
   SDL3 come in only for a GUI build (media's engine and devices, voice messages); a headless one, such as live alone,

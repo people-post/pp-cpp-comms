@@ -17,7 +17,7 @@ set(PP_CAPABILITY_BELOW_peer_rpc base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_pricing base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_account base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pricing)
-set(PP_CAPABILITY_BELOW_media base)
+set(PP_CAPABILITY_BELOW_media "") # nothing of pp-cpp-core's, nor of this repository's
 set(PP_CAPABILITY_BELOW_live base people payment net media)
 set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account)
 set(PP_CAPABILITY_BELOW_calls base people payment net media live)

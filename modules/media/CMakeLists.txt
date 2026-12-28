@@ -1,5 +1,6 @@
 # The media module: the devices, hardware codecs and media engine every realtime feature runs on — calls, broadcast,
-# voice messages, the QR scanner ([L016]: no control thread waits on them). Below all of those; on the base only.
+# voice messages, the QR scanner ([L016]: no control thread waits on them). Below all of those; on pp-cpp-common, and on
+# nothing of pp-cpp-core (pp-specs programs/dependency-graph DG013).
 # Includes read "media/…", namespace pp::media (cpp-source-layout CS001, CS006).
 pp_comms_module(media)
 
@@ -9,7 +10,7 @@ pp_comms_module(media)
 # needs none of the GUI-only engine.
 add_library(pp_media_types INTERFACE)
 target_include_directories(pp_media_types INTERFACE ${PP_CAPABILITY_SRC})
-target_link_libraries(pp_media_types INTERFACE pp_core_base)
+target_link_libraries(pp_media_types INTERFACE pp_common)
 
 # Devices (MediaDeviceArbiter and the SDL3 backend, the OS audio session), hardware codecs (GuardedVideoCodec over
 # the platform's) and the media engine (MediaEngine: capture, encode, send / receive, decode, play), with its adapter to
@@ -52,8 +53,6 @@ if(NOT PP_HEADLESS)
       VideoYuv.cpp
     PUBLIC_LIBS
       pp_media_types
-      pp_core_base
-      pp_core_error
       pp_mesh_types # the media channel byte (mesh/types/MediaChannel.h), a word media and calls share with the mesh
       Opus::opus
     PRIVATE_LIBS
