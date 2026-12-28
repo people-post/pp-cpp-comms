@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What this repository includes of pp-cpp-media is its public surface: its types/, what its src/media/interface.txt
-names, and from tests and the lab alone its testing/ and that file's [testing] section. Anything else of it may change without notice, and would break here at a
-pin.
+names, and from tests and the lab alone its testing/ and that file's [testing] section. Anything else of it may change
+without notice, and would break here at a pin.
 
 Usage: scripts/check/check_media_interface.py <pp-cpp-media's source tree at its pin>
 """
