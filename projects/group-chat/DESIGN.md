@@ -538,4 +538,4 @@ pp://join/<base64url(link_id[16] || secret[16] || expires_at u64 BE ms || maker 
 
 ### Guests in a group's call
 
-- See [calls V062](../p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins).
+- See [calls V062](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins).

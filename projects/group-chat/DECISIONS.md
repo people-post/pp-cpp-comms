@@ -212,7 +212,7 @@ Its wording (the line, the confirm) is the app's.
 1. **Roles.** `owner` (one), `admin` (any number, appointed and demoted by the owner), `member`. Roles live in the owner's signed statement (G012, G018).
 2. **Two presets, set by the owner:**
 
-| Preset | Invite, make invite links (G021), bring guests into the group's call ([calls V062](../p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins)) | Rename |
+| Preset | Invite, make invite links (G021), bring guests into the group's call ([calls V062](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins)) | Rename |
 |---|---|---|
 | **Open** (default) | any member | any member |
 | **Managed** | admins and the owner | admins and the owner |
@@ -357,7 +357,7 @@ Items 3–5 (what the user sees: the invite's preview without the member list, "
 2. **Order.** The `remove` goes to the remaining members first, then to the person removed. Until a member applies it, that member still sends the removed person copies; sending to the people who stay first shortens that window, and the state carried on every message (G018 5) closes it.
 5. **Re-admit, no ban list.** Someone removed can be brought back only by the owner or an admin (G018 R2); a member's invite of them is void. That keeps a friend from re-adding them a minute later without a ban list to keep.
 6. **Bulk remedies** (owner and admins): **remove everyone Alice added** — for a member who filled the group with throwaway accounts; **re-invite everyone Bob removed** — after an admin removed people they should not have (the owner demotes Bob; what Bob removed and the owner had not folded is void already, G018 R3; the rest are re-invited, and each accepts again).
-7. **Calls.** Someone removed from the group drops out of the group's live call (calls [V053](../p2p-av-calls/DECISIONS.md#v053--group-calls-behave-like-teams--signal-join-while-it-lasts-stay-when-alone-removal-ends-your-part), [V058](../p2p-av-calls/DECISIONS.md#v058--call-control-is-live-on-the-control-lane-group-calls-ride-the-groups-roster)), unchanged.
+7. **Calls.** Someone removed from the group drops out of the group's live call (calls [V053](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v053--group-calls-behave-like-teams--signal-join-while-it-lasts-stay-when-alone-removal-ends-your-part), [V058](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v058--call-control-is-live-on-the-control-lane-group-calls-ride-the-groups-roster)), unchanged.
 
 **Stated limits:** Someone removed can come back under a new account through a member's invite; in an Open group only switching to Managed stops that (a ban list would not either). A stolen owner account has the whole group, dissolve included; that is the account's recovery to solve (recovery phrase, linked devices), not the group's.
 **Rationale:** Pairwise copies (G008) make a removal take effect for content as soon as each member applies it, with no group key to rotate; what is left is the window before members hear of it, which ordering and the carried state shorten. Telling the person is honest: starving them silently is noticed anyway. Re-admit by admins replaces ban / unban with one rule. The bulk actions are the human remedy for the abuse an open group invites, one tap instead of forty.

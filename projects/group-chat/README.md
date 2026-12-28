@@ -5,7 +5,7 @@
 **Status:** In progress — open groups (O) built, labs to run. Today: [CURRENT_STATE.md](CURRENT_STATE.md)  
 **Owner:** Hongwei + agents  
 **Stable refs:** the `conversation` module's [docs](../../modules/conversation/docs/README.md) and
-[wire](../../modules/conversation/docs/WIRE.md); calls [V062](../p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins)
+[wire](../../modules/conversation/docs/WIRE.md); calls [V062](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins)
 
 ## One-line goal
 
