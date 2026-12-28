@@ -747,5 +747,43 @@ TEST_F(ChatFilesTeardownTest, ATapOpensTheMessagesOwnFileUnderItsName) {
   EXPECT_EQ(info->byte_length, kSmall);
 }
 
+// A picture has a preview beside it, which the chat draws: a tap opens the picture, never the preview.
+TEST_F(ChatFilesTeardownTest, ATapOnAPictureOpensThePictureNeverItsPreview) {
+  ASSERT_NO_FATAL_FAILURE(Open());
+  std::vector<uint8_t> picture = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+  picture.resize(kSmall, 0x37);
+  auto sent = std::make_shared<Sent>();
+  hub_->Files().SendAttachmentAsync(thread_id_,
+                                    OutgoingAttachment{.filename = "sea.png", .mime = "image/png", .bytes = picture},
+                                    [sent](Roe<ThreadMessage> answer) {
+                                      sent->answer.emplace(std::move(answer));
+                                      sent->done.Set();
+                                    });
+  ASSERT_TRUE(sent->done.Wait());
+  ASSERT_TRUE(*sent->answer) << sent->answer->error().message;
+  const ThreadMessage message = **sent->answer;
+  const std::string preview = AttachmentPosterPath(data_dir_.string(), thread_id_, HashOf(message));
+  ASSERT_FALSE(preview.empty());
+  std::filesystem::create_directories(PathFromUtf8(preview).parent_path());
+  std::ofstream(PathFromUtf8(preview), std::ios::binary) << "a preview";
+  const auto bytes_of = [](const std::string& path) {
+    std::ifstream in(PathFromUtf8(path), std::ios::binary);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
+  };
+  for (const char* when : {"with its view there", "with its view to be made"}) {
+    const auto view = hub_->Files().AttachmentLocalPathForMessage(thread_id_, message.id);
+    const auto open = hub_->Files().AttachmentOpenPathForMessage(thread_id_, message.id);
+    ASSERT_TRUE(view.has_value() && open.has_value()) << when;
+    EXPECT_NE(*view, preview) << when;
+    EXPECT_NE(*open, preview) << when;
+    EXPECT_TRUE(bytes_of(*view) == picture) << when;
+    EXPECT_TRUE(bytes_of(*open) == picture) << when;
+    ASSERT_TRUE(std::filesystem::exists(PathFromUtf8(preview))) << when << ": the preview is beside it";
+    for (const std::string& path : {*open, *view}) {
+      std::filesystem::remove(PathFromUtf8(path));
+    }
+  }
+}
+
 } // namespace
 } // namespace pp::messaging
