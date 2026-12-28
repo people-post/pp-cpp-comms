@@ -1,20 +1,13 @@
 #pragma once
 
 #include "messaging/hub/QueuedResend.h"
-#include "core/base/Secret.h"
 
 #include "core/crypto/CryptoTypes.h"
 #include "delivery/TextSpans.h"
-#include "messaging/AtAiParser.h"
-#include "messaging/attachments/OutgoingAttachmentStore.h"
-#include "messaging/attachments/StoredAttachments.h"
-#include "messaging/AttachmentLimits.h"
-#include "messaging/types/OutgoingAttachment.h"
 #include "conversation/types/GroupTypes.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"
 #include "delivery/hub/NodeRelayPayments.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
-#include "delivery/hub/RelayRegistrationSignal.h"
 #include "delivery/OurNodeRelays.h"
 #include "conversation/types/IThreadStore.h"
 #include "delivery/types/SendRelayOptions.h"
@@ -22,17 +15,11 @@
 #include "messaging/types/IThreadMentionsStore.h"
 #include "delivery/types/SyncStateTypes.h"
 #include "conversation/types/ThreadTypes.h"
-#include "core/net/NodeClaimCode.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/net/RegistrationClient.h"
-#include "core/net/BlobQuota.h"
-#include "core/net/ProfileIconClient.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/types/IdentityTypes.h"
 #include "core/people/ProfileIdentityView.h"
-#include "core/payment/PaymentPromiseLifecycle.h"
-#include "pricing/PaymentPromiseWireCodec.h"
-#include "core/payment/PaymentPromiseTypes.h"
 #include "common/Error.h"
 #include "messaging/types/ActionNotice.h"
 #include "account/hub/ContactCardExchange.h"
@@ -44,7 +31,6 @@
 #include "messaging/hub/MessageRouter.h"
 #include "messaging/hub/MessagingUiPorts.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
-#include "messaging/hub/PeerDisplaySources.h"
 #include "conversation/PskSessionCoordinator.h"
 
 #include <cstdint>
@@ -62,11 +48,10 @@ namespace pp::messaging {
 class ConversationsHub;
 
 /**
- * Non-owning wrapper around ConversationsHub&, held by Application and handed to
- * ChatController / chat sub-presenters and messaging tools. Replaces the
- * MessagingChatPorts mega-struct: imperative ops are real methods, event
- * subscriptions keep std::function params. Feature/chat depends only on this
- * facade, never on ConversationsHub directly.
+ * The chats, for an app's pages and tools: threads, sends, groups, the router. A non-owning wrapper around the hub, so
+ * that no page depends on ConversationsHub. What another part answers is not here; a page calls that part: our relays
+ * and node relays (delivery's RelayAccess, NodeRelayAccess), our account, registrations and people (account's
+ * OwnAccount, ProviderRegistrations, KnownPeople), the chats' files (ChatFiles), paying a relay's owner (RelayOwnerPay).
  */
 class ConversationsFacade {
 public:
@@ -82,118 +67,6 @@ public:
   bool DeviceOffline();
   IThreadStore* ThreadStore();
   void BindAgentInbound(AgentInboundPorts ports);
-  /** The registration base URL in use (empty when none is configured): what a registration is bound to. */
-  std::string RegistrationBackendUrl();
-  /**
-   * A renewal in two halves, so the network half can run off the UI thread: nullopt when nothing is due, else the
-   * finished registration; nothing stored. PersistRegistrationRenewal then reads the identity again and saves only the
-   * registration fields.
-   */
-  Roe<std::optional<RegistrationResult>> MaybeAutoRenewRegistrationNetworkOnly(bool auto_renew_registration);
-  /** `expected_account_id`: the account the network half ran for; another one stored now is refused. */
-  Roe<LocalIdentity> PersistRegistrationRenewal(const RegistrationResult& result,
-                                                const std::string& expected_account_id);
-  /** Blocking (HTTP): binds this device's push tokens. Called off the UI thread (the app's ready tasks). */
-  Roe<void> SyncPushDevices();
-  /** Whether the saved backend differs from the running one: push is unbound from the running backend meanwhile. */
-  void SetBackendSwitchPending(bool pending);
-  /** Linking a device (ConversationsHub::BeginLinkOffer and the rest): the new device's offer, kept in memory. */
-  Roe<LinkOffer::Shown> BeginLinkOffer();
-  void ForgetLinkOffer();
-  /** Main device: the 4 digits of a new device's offer, scanned or pasted. */
-  Roe<std::string> LinkOfferCode(const std::string& scanned_or_pasted);
-  /** Main device, after the digits matched: the sealed reply's bytes (its QR code; LinkPayloadText for the text). */
-  Roe<ByteVector> SealLinkReply(const std::string& scanned_or_pasted);
-  /**
-   * The account's recovery phrase, once `pin` proves to be this profile's PIN; nullopt when the account has no recovery
-   * seed (minted before recovery phrases). A wrong PIN is a Pin-category error.
-   */
-  Roe<std::optional<SecretText>> RecoveryPhrase(const SecretText& pin);
-  /** Whether the account has a recovery phrase to show (needs the vault unlocked; false otherwise). */
-  bool HasRecoveryPhrase();
-  /** New device: the main device's reply, scanned or pasted; the account comes here (ConversationsHub::ImportLinkReply). */
-  Roe<void> ImportLinkDevice(const std::string& reply_scanned_or_pasted, const SecretText& pin);
-  /** Fresh install: the account back from its recovery phrase (ConversationsHub::RestoreFromRecoveryPhrase). */
-  Roe<void> RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
-                                      const std::vector<std::string>& saved_copies = {});
-  /** The account's state sealed as an exported locker file's text (the user keeps it). */
-  Roe<std::string> ExportAccountCopy();
-  /** The account's devices: the newest list, its first the main device; whether this one is signed out. */
-  Roe<OwnDeviceList> OwnDevices();
-  /** The account's device names (locker `device_names`), unfiltered: show only those on OwnDevices(). */
-  std::vector<DeviceNameEntry> OwnDeviceNames();
-  /** Name this device, or (on the main device) another one; empty after normalising = cancel (Ok, nothing written). */
-  Roe<void> RenameOwnDevice(const std::string& peer_id, const std::string& name);
-  /** On the main device: take another device off the account. */
-  Roe<void> RemoveOwnDevice(const std::string& peer_id);
-  /** On the main device: make another device the main one. */
-  Roe<void> MakeMainDevice(const std::string& peer_id);
-  /** No card of ours found on our relays: start a new device list (signs the account's other devices out). */
-  Roe<void> StartNewDeviceList();
-  /** Our device list changed, or where getting it back stands (read OwnDevices again); runs on any thread. */
-  void SetOnOwnDevicesChanged(std::function<void()> callback);
-  /** The same change, to the Chats page's removed-device notice (ConversationsHub::SetDeviceRemovedWatch). */
-  void SetDeviceRemovedWatch(std::function<void()> callback);
-  /** Me → My relays: ours with their state; the changes block (call on a worker). */
-  Roe<OurRelaysStatus> OurRelays();
-  /** Adds the relay a relay link names (`https://host#<PeerId>`). */
-  Roe<void> AddOurRelay(const std::string& typed);
-  Roe<void> RemoveOurRelay(const std::string& origin);
-  Roe<void> MakeOurRelayPreferred(const std::string& origin);
-  /**
-   * Me → My relays, its node relays (ConversationsHub's, which says more): ours and friends' we were invited to, the
-   * delivery choice, our invites and others' to us. A change to any of them is an our-relays change
-   * (SetOnOurRelaysChanged). The calls block: a worker.
-   */
-  std::vector<NodeRelayStatus> NodeRelays();
-  /**
-   * A transport to the new node a claim code names, for core's NodeClaimClient (pp-specs contracts/relay/CLAIM.md): Amp on the relay
-   * protocol, gone with the mesh. Null while the mesh is down. NodeRelayAccess::ClaimTransport.
-   */
-  std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
-  /**
-   * Paying a node relay (pp-specs contracts/relay/PAYMENT.md; ConversationsHub's, NodeRelayPayments): the offers it serves, checked under
-   * its owner's key, with the relay's own word beside them (the networks it reads, its limits, the end notice); our offer
-   * on a relay we own (`terms`: who, limits, price per period; `pay_to`: where a price is paid), signed and sent, the
-   * relay's refusal as the outcome with its limits when the offer promised more; a quote for `periods` and the status of our newest one,
-   * each checked against the owner's offer, with the payment request text when something is left to pay. For a relay
-   * of ours, or one we are invited to. Block: a worker; Unreachable while the mesh is down.
-   */
-  Roe<RelayOffersAnswer> NodeRelayOffersAnswer(const RelayId& relay_id);
-  Roe<RelayOfferSetResult> SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
-                                                   const std::optional<RelayPayTo>& pay_to);
-  Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
-  Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
-  /**
-   * Our node relay as its owner reads it (pp-specs contracts/relay/OWNER_STATUS.md; NodeRelayAccess::OwnerStatus):
-   * `owner-status`, the node's snapshot; `owner-members`, every registration it holds, standing and paid time, which
-   * our invites' lines then follow. Data only (Unix ms, bytes): the app words it. Errors: relay_not_listed,
-   * relay_not_ours; Unreachable while the mesh is down; the relay's `owner_only` (IsOwnerOnly) and
-   * `relay_upgrade_required` typed. Block: a worker.
-   */
-  Roe<RelayOwnerStatus> NodeRelayOwnerStatus(const RelayId& relay_id);
-  Roe<NodeRelayMembers> NodeRelayOwnerMembers(const RelayId& relay_id);
-  /** Adds the node relay a `pp-relay-v1:` link in `text` names (ours, or one we hold its owner's invite to). */
-  Roe<void> AddNodeRelay(const std::string& text);
-  Roe<void> RemoveNodeRelay(const RelayId& relay_id);
-  /**
-   * Our node relay's link text (pp-specs LINK.md), from the relay as kept: its PeerId, relay id, address hints and the
-   * relays its link named. An error (relay_not_listed) for a relay id not listed, or one that is not ours.
-   */
-  Roe<std::string> NodeRelayLinkText(const RelayId& relay_id);
-  DeliveryMode Delivery();
-  Roe<void> SetDelivery(DeliveryMode mode);
-  Roe<void> InviteToMyRelay(const std::string& account_id, const RelayId& relay_id);
-  /** Ends every invite of ours to `account_id` (`delete_mail`: their waiting mail goes too). */
-  Roe<void> RevokeRelayInvites(const std::string& account_id, bool delete_mail);
-  std::vector<IssuedInvite> RelayInvitesIssued(const RelayId& relay_id);
-  std::vector<ReceivedInvite> PendingRelayInvites();
-  Roe<void> AcceptRelayInvite(const RelayId& relay_id);
-  Roe<void> DeclineRelayInvite(const RelayId& relay_id);
-  /** Our relay's end notice: it stops at `ends_at_ms` (0 withdraws it); RelayPaymentClient::SetEnd's outcome. */
-  Roe<RelayEndSetOutcome> SetNodeRelayEnd(const RelayId& relay_id, int64_t ends_at_ms);
-  /** My relays changed (read them again); runs on any thread. */
-  void SetOnOurRelaysChanged(std::function<void()> callback);
   void SuspendMeshColdPeers();
 
   // --- Inbox ----------------------------------------------------------------
@@ -259,11 +132,6 @@ public:
   PeerDisplayLabel ResolveThreadLabel(const Thread& thread);
   /** The name a message's sender (a contact id, or a group member's account id) shows; `trust` says how sure it is. */
   PeerDisplayLabel ResolveSenderLabel(const std::string& sender_contact_id);
-  /**
-   * Local file of a saved contact's cached profile photo, empty when none is cached yet (the letter avatar shows).
-   * Starts the photo fetch when the contact has one that is not cached, like the Contacts list does.
-   */
-  std::string ContactIconPath(const std::string& contact_id);
   /** The thread's transcript (a window of it); the GUI draws it with TranscriptFactsFor(). */
   std::vector<TranscriptRow> BuildTranscript(const std::string& thread_id, std::optional<int64_t> oldest_inclusive,
                                              std::optional<int64_t> newest_inclusive = std::nullopt);
@@ -307,24 +175,10 @@ public:
   Roe<ThreadMessage> ShareContact(const std::string& thread_id, const std::string& contact_id);
   /** The same, saying where it stopped (see ContactShareResult). */
   ContactShareResult ShareContactStaged(const std::string& thread_id, const std::string& contact_id);
-  /** This account's card, text form, for a QR code or an invite line. */
-  Roe<std::string> OwnContactLocator();
-  /** This account's card as a `.ppcard` file. */
-  Roe<std::string> OwnContactCardFile();
-  /**
-   * Adds the person a locator in `text` names (an invite line, a scanned code): the contact, then the
-   * account's card from a listed device or the directory. `done` once, on a worker or I/O thread.
-   */
-  void AddContactFromLocator(const std::string& text, std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done);
   /** *Add* on a contact card in a chat: checks the card, keeps the account's keys, adds (or finds) the contact. */
   Roe<Contact> AddContactFromCard(const std::string& thread_id, const std::string& message_id);
   /** Whose card `card` is (the Account ID), checked like *Add* checks it but kept nowhere; why not, if it is not good. */
   Roe<std::string> CheckContactCard(const ChatContactCardFields& card);
-  /**
-   * The contact's account card is asked for again when none is kept, `done(kept)` once, on any thread. Nothing is
-   * asked, and `done(false)`, when the contact is gone.
-   */
-  void RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done);
   Roe<ThreadMessage> SendReaction(const std::string& thread_id, const std::string& target_message_id,
                                   const std::string& emoji);
   Roe<ThreadMessage> ClearReaction(const std::string& thread_id, const std::string& target_message_id,
@@ -377,8 +231,6 @@ public:
   /** The keys a directory entry carries for its account, each kept only when it proves to be the account's. */
   void RegisterPeerKeysFromDirectory(const core::DirectoryHit& hit);
   Roe<Contact> AddContactFromDirectoryHit(const core::DirectoryHit& hit);
-  /** Block / unblock / trust from wherever the person is shown (chat row menu, contact detail). */
-  Roe<void> SetContactTrust(const std::string& contact_id, TrustLevel level);
   Roe<RelayDeleteResult> ClearUndeliveredOlderThan(int older_than_days);
 
   // --- Groups ---------------------------------------------------------------
@@ -394,8 +246,6 @@ public:
   /** To whom the owner may hand the group (LeaveAsOwner refuses the others): anyone, or one past owner alone. */
   Roe<group_roster_sync::GroupHandOver> GroupHandOverOf(const std::string& group_id);
   Roe<std::string> OwnerIdentity(const std::string& group_id);
-  /** The nickname on the account card kept for `account_id` (a member's own, public); empty if none. */
-  std::string KeptCardNickname(const std::string& account_id);
   bool IsOwnerUnreachable(const std::string& group_id);
   /**
    * Something `account` sent needs a newer app here (a message kept as "update to view", a newer account card): the
@@ -489,26 +339,8 @@ public:
   bool IsInitiationOutboundBlocked(const std::string& peer_identity);
   /** The peer's initiation floor as last heard (its directory row, a `payment_required`), pp_credit minor units. */
   int64_t InitiationFloorOf(const std::string& peer_identity);
-  Roe<void> SendChargeRequired(const std::string& peer_identity, std::optional<int64_t> floor_minor = std::nullopt);
 
-  // --- Payment promises ------------------------------------------------------
-  Roe<PaymentPromise> CreatePaymentPromiseOffer(const PaymentPromiseLifecycle::OfferParams& params);
-  Roe<PaymentPromise> CreatePaymentPromiseOfferForThread(const std::string& thread_id,
-                                                         PaymentPromiseLifecycle::OfferParams params);
-  Roe<PaymentPromise> AcceptPaymentPromise(const std::string& promise_id);
-  Roe<PaymentPromise> MarkPaymentPromiseDelivering(const std::string& promise_id);
-  Roe<PaymentPromise> RecordPaymentPromiseOutcome(const std::string& promise_id, PaymentPromiseState outcome,
-                                                  const std::string& note = {});
-  Roe<void> AvoidPaymentPromiseCounterparty(const std::string& promise_id);
-  Roe<std::vector<PaymentPromise>> ListPaymentPromises();
-  Roe<std::optional<PaymentPromise>> GetPaymentPromise(const std::string& promise_id);
-  Roe<std::vector<PaymentPromise>> ListPendingInboundPaymentPromises();
-  Roe<std::optional<PaymentPromise>> GetPendingInboundPaymentPromise(const std::string& promise_id);
-  Roe<PaymentPromise> AcceptInboundPaymentPromise(const std::string& promise_id);
-  Roe<bool> IgnoreInboundPaymentPromise(const std::string& promise_id);
-  bool ShouldAvoidPaymentCounterparty(const std::string& other_account_id);
-  Roe<ThreadMessage> BuildPaymentPromiseControlMessage(const std::string& thread_id, PaymentPromiseControlType type,
-                                                       const PaymentPromise& promise, const std::string& body_text);
+  // --- What the router asks of the app ----------------------------------------
   void SetOnLocalAction(std::function<void(const std::string&, const std::optional<std::string>&)> callback);
   void SetSharedAiConfirmCallback(MessageRouter::SharedAiConfirmCallback callback);
   /** "Don't ask again" before sharing with the AI: kept for the chat across restarts. */
@@ -518,117 +350,8 @@ public:
   Roe<void> RouteConfirmedSharedAi(const std::string& thread_id, const std::string& text);
   bool NeedsSharedAiConfirmFor(const std::string& thread_id, const std::string& text) const;
 
-  // --- Settings / profile helpers (former Application hub peeks) -------------
-  ProfileIdentityView LoadProfileIdentityView();
-  Roe<void> SaveProfileNickname(const std::string& nickname);
-  Roe<void> RegisterIdentity(const std::string& nickname);
-  /** The asynchronous registration's three steps (ConversationsHub): Begin and Finish on UI, Run on a worker. */
-  Roe<RegistrationJob> BeginRegistration(const std::string& nickname);
-  static Roe<RegistrationResult> RunRegistration(const RegistrationJob& job);
-  Roe<void> FinishRegistration(const RegistrationResult& result, const std::string& account_id);
-  Roe<void> UploadProfileIcon(const PreparedProfileIcon& icon);
-  Roe<void> ClearProfileIcon();
-  Roe<BlobQuotaRecoveryPlan> PlanRelayQuotaRecovery(const Error& quota_error);
-  /**
-   * What our messages on this device say of a plan's files (none given: every file the relay lists), and of what else we have
-   * on that relay (RelayFilesOfOurs): the relay's list is its own word. Asks the relay and reads every chat's messages: a
-   * worker.
-   */
-  Roe<RelayFilesOfOurs> OurRelayFiles(const std::vector<std::string>& blob_ids, const Error& quota_error);
-  Roe<void> DeleteRelayFileById(const std::string& blob_id);
-  void RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id);
-  /** A tap on a download's ring: it stops and becomes a Download row. */
-  void CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id);
-  /**
-   * Asks the sender for a received file the fetch could not get (ConversationsHub::AskForFile): the error's code, a
-   * FileAskBlocked (types/FileAskBlocked.h), says why no ask went. The card's TranscriptAttachmentView::ask says whether one may go. Blocks briefly (a lane send): a worker.
-   */
-  Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);
-  /**
-   * Me → Storage → Manage storage. Each runs on a worker and calls `done` on the UI thread: the attachments this
-   * device holds, one per (chat, hash); the bytes deleting `items` would free; the delete itself (see
-   * AttachmentFetchWorkflow::DeleteLocalAttachments); the bytes the message databases take.
-   */
-  void ListStoredAttachmentsAsync(std::function<void(std::vector<StoredAttachmentItem>)> done);
-  void ReleasableAttachmentBytesAsync(std::vector<StoredAttachmentRef> items, std::function<void(uint64_t)> done);
-  void DeleteLocalAttachmentsAsync(std::vector<StoredAttachmentRef> items,
-                                   std::function<void(StoredAttachmentDeleteResult)> done);
+  // --- Settings and the profile ---------------------------------------------
   void MessageStoreBytesAsync(std::function<void(uint64_t)> done);
-  /** A storage-grid cell's thumbnail, made on a background worker (returns at once; SetOnGridThumbnailReady). */
-  void RequestGridThumbnail(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
-                            const std::string& mime, uint64_t page_generation);
-  /** The page `page_generation` is left: its thumbnails not started yet are dropped. */
-  void CancelGridThumbnails(uint64_t page_generation);
-  /** The cell's thumbnail or video poster, when one exists (empty: none). A stat only. */
-  std::string GridThumbnailPath(const std::string& thread_id, const std::vector<uint8_t>& content_hash);
-  /** Called on the UI thread when an attachment arrives or goes. */
-  void SetOnStoredAttachmentsChanged(std::function<void()> callback);
-  /** Called on the UI thread when a storage-grid cell's thumbnail (RequestGridThumbnail) is made. */
-  void SetOnGridThumbnailReady(
-      std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash)> callback);
-  /**
-   * Called on the UI thread when a chat picture's preview (asked for by drawing its placeholder) is made (`made`) or
-   * cannot be made (its row is then a file card).
-   */
-  void SetOnChatPreviewDone(
-      std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)> callback);
-  /** Download percents moved and nothing else (see ConversationsHub::SetOnAttachmentProgress). UI thread. */
-  void SetOnAttachmentProgress(std::function<void(const std::map<std::string, int>& percents)> callback);
-  /** The percent of the download with the key (AttachmentFetchWorkflow::JobKeyFor) now; -1 when waiting or none. */
-  int AttachmentProgressForKey(const std::string& key) const;
-  /** True once after an attachment download changed state since the last call (chat.sync_slow's `cause`). */
-  bool TakeAttachmentChange();
-  /** The chat page was left: its preview requests not started yet are dropped. */
-  void CancelChatPreviews();
-  /** Send bytes the picker already prepared (a shrunk picture, an original with its location removed). */
-  void SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
-                           std::function<void(Roe<ThreadMessage>)> on_done,
-                           std::function<bool(uint64_t done, uint64_t total)> progress = {},
-                           std::shared_ptr<const std::atomic<bool>> cancelled = {});
-  void ResumeAttachmentAsync(const std::string& thread_id, const std::string& record_id,
-                             std::function<void(Roe<ThreadMessage>)> on_done,
-                             std::function<bool(uint64_t done, uint64_t total)> progress = {},
-                             std::shared_ptr<const std::atomic<bool>> cancelled = {});
-  std::vector<OutgoingAttachmentRecord> PendingOutgoingAttachments(const std::string& thread_id);
-  /** The same list, or none when it cannot be told (locked, no profile, a folder or record unreadable). */
-  std::optional<std::vector<OutgoingAttachmentRecord>> PendingOutgoingAttachmentsChecked(const std::string& thread_id);
-  void DiscardOutgoingAttachment(const std::string& record_id);
-  void CleanStaleAttachmentFiles();
-  /** The one source of every attachment size / pace / warning number (today the defaults). */
-  AttachmentLimits CurrentAttachmentLimits() const;
-  /** The server space is filling up: called on the UI thread with the percent used (said once per 80 / 90). */
-  void SetOnBlobSpaceWarning(std::function<void(int percent)> callback);
-  /** What the relay's polls say about this account's registration: called on the UI thread. */
-  void SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback);
-  void EnsureThreadAttachments(const std::string& thread_id);
-  void RetryAttachmentDownload(const std::string& thread_id, const std::string& message_id);
-  using AttachmentInfo = ChatFiles::AttachmentInfo;
-  /** Declared type and size of an attachment message (none: not an attachment). */
-  std::optional<AttachmentInfo> AttachmentInfoForMessage(const std::string& thread_id, const std::string& message_id);
-  /** `made_view` (optional) is set when this call had to create the view file (it did not exist yet). */
-  std::optional<std::string> AttachmentLocalPathForMessage(const std::string& thread_id, const std::string& message_id,
-                                                           bool* made_view = nullptr);
-  /**
-   * The size on disk of this device's stored copy of an attachment's bytes (encrypted, as held here); 0 when it has none
-   * (never downloaded, cleaned away). A stat of the content store: nothing is read or decrypted.
-   */
-  uint64_t AttachmentStoredBytes(const std::vector<uint8_t>& content_hash);
-  /**
-   * The whole plaintext of a stored attachment, decrypted into memory (not written anywhere); fails when it is not
-   * stored, cannot be read, or the profile is locked. For sending the same bytes on (a forward).
-   */
-  Roe<ByteVector> StoredAttachmentPlaintext(const std::vector<uint8_t>& content_hash);
-  /** The same file under the sender's name (AttachmentNamedOpenPath): what the system viewer is handed. */
-  std::optional<std::string> AttachmentOpenPathForMessage(const std::string& thread_id, const std::string& message_id,
-                                                          bool* made_view = nullptr);
-  bool AttachmentOpenNeedsConfirmForMessage(const std::string& thread_id, const std::string& message_id);
-  using StoredAiImage = ChatFiles::StoredAiImage;
-  /** An image the user sends to the AI: private CAS + this thread's view file. Fails while locked. */
-  Roe<StoredAiImage> StoreAiImage(const std::string& thread_id, const std::vector<uint8_t>& bytes,
-                                  const std::string& mime);
-  /** View file of a stored AI image, materialized from the CAS when missing; nullopt while locked or gone. */
-  std::optional<std::string> AiImageViewPath(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
-                                             const std::string& mime);
   /** Desktop Node "Help the network" posture (for mesh UX projections). */
   bool IsHelpNetworkEnabled();
 
@@ -637,25 +360,13 @@ public:
   Roe<std::vector<Contact>> SearchLocalContacts(const std::string& query);
   Roe<LocalIdentity> GetLocalIdentity();
   Roe<LocalIdentity> UpdateLocalIdentity(const LocalIdentity& identity);
-  /** Publish the account locker soon (it keeps the relay binding), as a registration from Me → Profile does. */
-  void PublishAccountLockerSoon();
   /** One read-modify-write under the identity store's lock (IdentityStore::Modify); for writers off the UI thread. */
   Roe<LocalIdentity> ModifyLocalIdentity(const std::function<bool(LocalIdentity& identity)>& change);
-  Roe<LocalIdentity> FinishAndPersistRegistration(const std::string& nickname);
-  Roe<RegistrationResult> UpdateRegisteredNickname(const std::string& nickname);
-  /**
-   * A profile reset leaves our relays. On the account's only device (OwnCards::OnlyDevice) the account's registration
-   * goes — off the directory, with every push binding; its mailbox is gone. While another device is on the account (or
-   * that cannot be told) the registration stays, for the others: only this device's push bindings go. It stays on the
-   * account's device list until the main device takes it off (no device can take itself off, OwnCards::RemoveDevice).
-   */
-  Roe<void> LeaveRelaysOnReset();
 
   /**
    * Escape hatch for lifecycle / bridges that legitimately need the hub
    * (e.g. the app's config-apply slices). Prefer facade methods otherwise.
    */
-
   ConversationsHub& Hub() { return hub_; }
 
 private:

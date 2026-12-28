@@ -25,7 +25,11 @@ concept WiredByTheOwner =
 static_assert(ClosedByTheOwner<OwnAccount> && WiredByTheOwner<OwnAccount>);
 static_assert(ClosedByTheOwner<KnownPeople> && WiredByTheOwner<KnownPeople>);
 static_assert(ClosedByTheOwner<ProviderRegistrations> && WiredByTheOwner<ProviderRegistrations>);
-static_assert(WiredByTheOwner<RelayAccess> && requires(RelayAccess& relays) { relays.CloseClients(kOwner); });
+static_assert(WiredByTheOwner<RelayAccess> && requires(RelayAccess& relays) {
+  relays.CloseClients(kOwner);
+  relays.Clients(kOwner);
+  relays.Registration(kOwner);
+});
 static_assert(WiredByTheOwner<ChatFiles> && requires(ChatFiles& files) { files.Stop(kOwner); });
 static_assert(ClosedByTheOwner<NodeRelayAccess> && requires(NodeRelayAccess& relays) { relays.Payments(kOwner); });
 

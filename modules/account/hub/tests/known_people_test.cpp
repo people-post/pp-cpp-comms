@@ -109,7 +109,7 @@ protected:
     contacts_ = std::make_unique<ContactsStore>(dir_.string());
     cards_ = std::make_unique<InMemoryPeerCards>();
     keys_ = std::make_unique<AccountKeyResolver>(signing_, kem_, *cards_, no_directory_);
-    relays_.Directory().SetBackend(directory_);
+    relays_.SetDirectoryForTest(kOwner, directory_);
     people_.SetRunner(
         kOwner, {.running = [this]() { return running_; },
                  .post_background = [this](std::function<void()> task) { background_.push_back(std::move(task)); },
@@ -131,7 +131,7 @@ protected:
     people_.UnwireCardReaders(kOwner);
     people_.Close(kOwner);
     people_.SetPorts(kOwner, {}); // nothing of the fixture is reached once it goes
-    relays_.Directory().SetBackend(nullptr);
+    relays_.SetDirectoryForTest(kOwner, nullptr);
     keys_.reset();
     cards_.reset();
     contacts_.reset();

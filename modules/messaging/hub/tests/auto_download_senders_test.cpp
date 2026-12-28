@@ -104,7 +104,7 @@ protected:
     SyncContactMirrors(contact);
     return static_cast<bool>(contacts_->Upsert(contact));
   }
-  /** What ConversationsFacade::SetContactTrust does. */
+  /** What KnownPeople::SetContactTrust does. */
   void Block(const std::string& id) {
     auto found = contacts_->Get(id);
     ASSERT_TRUE(found && *found);

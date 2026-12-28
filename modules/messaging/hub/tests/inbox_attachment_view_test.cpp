@@ -514,7 +514,7 @@ TEST_F(InboxPicturePreviewTest, NoFileIsNamedThatIsNotThereOrUnderTheLock) {
   EXPECT_EQ(Draw(video).poster_path, PreviewOf("v3"));
 }
 
-// What a tap opens (ConversationsFacade::AttachmentLocalPathForMessage starts from AttachmentLocalPath) is the
+// What a tap opens (ChatFiles::AttachmentLocalPathForMessage starts from AttachmentLocalPath) is the
 // picture's own full view whatever its bubble shows: the placeholder, the preview, or a file card.
 TEST_F(InboxPicturePreviewTest, TheOpenPathIsTheFullPictureWhateverTheBubbleShows) {
   const ThreadMessage message = Stored("m1", PngHeader(1000, 800));

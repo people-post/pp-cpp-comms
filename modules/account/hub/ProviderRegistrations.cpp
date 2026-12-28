@@ -30,7 +30,7 @@ void ProviderRegistrations::Open(const OwnerKey&, IdentityStore& identity, const
     auto held = store ? store->Get() : Roe<LocalIdentity>(Error("no identity"));
     return held ? held->account_id : std::string();
   };
-  receipt_ports.sign = relays_.Clients().Signer(); // the account's key: a renewal is the account's call
+  receipt_ports.sign = relays_.Clients(kOwner).Signer(); // the account's key: a renewal is the account's call
   receipt_ports.registrar = [this](const std::string& name) { return relays_.Registrar(kOwner, name); };
   receipt_ports.revoked = [this](const std::string& provider) {
     log().warning << "provider " << pp::logging::LogId(provider) << " revoked this account: its services go";
@@ -101,7 +101,8 @@ Roe<RegistrationJob> ProviderRegistrations::BeginRegistration(const std::string&
   }
 
   std::vector<std::string> listen_addrs = ports_.listen_addrs ? ports_.listen_addrs() : std::vector<std::string>{};
-  return MakeRegistrationJob(relays_.Registration(), *store, *identity, std::move(listen_addrs), RegistrationCard());
+  return MakeRegistrationJob(relays_.Registration(kOwner), *store, *identity, std::move(listen_addrs),
+                             RegistrationCard());
 }
 
 Roe<RegistrationResult> ProviderRegistrations::RunRegistration(const RegistrationJob& job) {
@@ -120,7 +121,7 @@ Roe<void> ProviderRegistrations::FinishRegistration(const RegistrationResult& re
     return applied.error();
   }
   if (const auto receipts = Receipts(kOwner); receipts && result.receipt) {
-    const std::shared_ptr<IRegistrationClient> preferred = relays_.Registration();
+    const std::shared_ptr<IRegistrationClient> preferred = relays_.Registration(kOwner);
     KeepReceipt(*receipts, *result.receipt, preferred ? preferred->BaseUrl() : std::string());
   }
   if (ports_.binding_stored) {
@@ -147,7 +148,7 @@ Roe<LocalIdentity> ProviderRegistrations::FinishAndPersistRegistration(const std
   if (store == nullptr) {
     return Error("no identity");
   }
-  auto registered = pp::core::FinishAndPersistRegistration(*relays_.Registration(), *store, nickname, {},
+  auto registered = pp::core::FinishAndPersistRegistration(*relays_.Registration(kOwner), *store, nickname, {},
                                                            RegistrationCard(), PreferredRegistrationHome());
   if (registered) {
     RegisterOnOtherRelaysSoon(); // our other relays follow the preferred one
@@ -161,7 +162,7 @@ Roe<std::optional<RegistrationResult>> ProviderRegistrations::MaybeAutoRenewRegi
   if (store == nullptr) {
     return Error("no identity");
   }
-  return MaybeAutoRenewNetworkOnly(*relays_.Registration(), *store, auto_renew_registration, RegistrationCard());
+  return MaybeAutoRenewNetworkOnly(*relays_.Registration(kOwner), *store, auto_renew_registration, RegistrationCard());
 }
 
 Roe<LocalIdentity> ProviderRegistrations::PersistRegistrationRenewal(const RegistrationResult& result,
@@ -178,11 +179,11 @@ Roe<RegistrationResult> ProviderRegistrations::UpdateRegisteredNickname(const st
   if (store == nullptr) {
     return Error("no identity");
   }
-  return pp::core::UpdateRegisteredNickname(*relays_.Registration(), *store, nickname);
+  return pp::core::UpdateRegisteredNickname(*relays_.Registration(kOwner), *store, nickname);
 }
 
 std::string ProviderRegistrations::RegistrationBackendUrl() const {
-  return relays_.Registration()->BaseUrl();
+  return relays_.Registration(kOwner)->BaseUrl();
 }
 
 void ProviderRegistrations::HealPreferredRegistration(const OwnerKey&, const int64_t now_ms, const int64_t mono_ms) {
@@ -191,7 +192,7 @@ void ProviderRegistrations::HealPreferredRegistration(const OwnerKey&, const int
     return; // no profile open: nothing of ours to make again
   }
   auto identity = store->Get();
-  const std::shared_ptr<IRegistrationClient> registration = relays_.Registration();
+  const std::shared_ptr<IRegistrationClient> registration = relays_.Registration(kOwner);
   // Only a registration we believe current: registered there and not expired (an expired one renews as it does).
   const RegistrationStatus status =
       identity ? ClassifyRegistration(*identity, now_ms, registration->BaseUrl()) : RegistrationStatus::Unregistered;
@@ -231,7 +232,7 @@ Roe<void> ProviderRegistrations::RenewAtPreferred(const OwnerKey&) {
   }
   // The card now lists the new order, so it goes whatever the auto-renew preference (ShouldPublishAccountCard),
   // and the registration records the relay it was made at (the backend-switch path).
-  auto renewed = MaybeAutoRenewRegistration(*relays_.Registration(), *store, true, RegistrationCard(),
+  auto renewed = MaybeAutoRenewRegistration(*relays_.Registration(kOwner), *store, true, RegistrationCard(),
                                             PreferredRegistrationHome());
   if (!renewed) {
     return renewed.error();
@@ -248,7 +249,7 @@ std::optional<RelayRegistrationRecord> ProviderRegistrations::PreferredRegistrat
   }
   RelayRegistrationRecord record{.expires_at = identity->registration_expires_at,
                                  .card_issued_at = identity->registered_card_issued_at};
-  switch (ClassifyRegistration(*identity, util::NowUnixMs(), relays_.Registration()->BaseUrl())) {
+  switch (ClassifyRegistration(*identity, util::NowUnixMs(), relays_.Registration(kOwner)->BaseUrl())) {
     case RegistrationStatus::Active:
     case RegistrationStatus::ExpiringSoon:
       record.state = RelayRegistrationRecord::State::Registered;
@@ -277,7 +278,7 @@ void ProviderRegistrations::WireOtherRelays(const OwnerKey&) {
   std::vector<RelayRegistrationsWorkflow::Relay> others;
   OurRelaysStore* const store = relays_.Store(kOwner);
   const OurRelaysList kept = store ? store->List() : OurRelaysList{};
-  for (const BackendClientSet::OurRelay& relay : relays_.Clients().OurRelays()) {
+  for (const BackendClientSet::OurRelay& relay : relays_.Clients(kOwner).OurRelays()) {
     if (relay.registration) {
       RelayRegistrationRecord last;
       for (const OurRelayEntry& entry : kept.relays) {

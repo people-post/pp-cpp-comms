@@ -45,11 +45,59 @@ TEST(OurRelaysTest, BeforeTheProfileOpensNothingIsThereAndChangesAreRefused) {
 
 TEST(OurRelaysTest, TheRegistrationClientIsNeverNullAndRefusesWhenNoneIsConfigured) {
   RelayAccess relays;
-  const std::shared_ptr<IRegistrationClient> held = relays.Registration();
+  const std::shared_ptr<IRegistrationClient> held = relays.Registration(kOwner);
   ASSERT_NE(held, nullptr);
   EXPECT_EQ(held->Audience(), nullptr) << "nothing is signed for no relay";
+  const SignedRelayCommand signed_command{.audience = "QmRelay", .timestamp = 1, .signature = "sig"};
+  EXPECT_FALSE(held->UpdateNickname("New name", signed_command, "account:me"));
   EXPECT_FALSE(held->StartRegistration("pk", "name"));
-  EXPECT_EQ(held, relays.Registration()) << "the same stand-in each time";
+  EXPECT_FALSE(held->FinishRegistration("challenge", "pk", "name", signed_command));
+  EXPECT_FALSE(held->RevokeRegistration("account:me", "reg-1", signed_command));
+  EXPECT_EQ(held, relays.Registration(kOwner)) << "the same stand-in each time";
+}
+
+// The AI service key is renewed at the org's relay alone: the preferred relay's client when that is the org's, else the
+// one of ours there; none when the org's relay is not ours.
+TEST(OurRelaysTest, TheAiKeysRegistrationIsOursAtTheOrgsRelayOrNone) {
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_relay_access_key_" + pp::util::GenerateUuid());
+  std::filesystem::create_directories(dir);
+  {
+    const std::string org = "https://org.example/api/relay";
+    const std::string other = "https://other.example/api/relay";
+    RelayAccess relays;
+    EXPECT_EQ(relays.LlmKeyRegistration(), nullptr) << "no relay yet: the stand-in gives no key";
+    RelayAccess::Settings settings;
+    settings.relay.base_url = org;
+    settings.relay.relay_id = test::TestRelay(0x23).Id().ToString();
+    relays.Open(kOwner, settings, dir.string(), {});
+    OurRelaysStore* const store = relays.Store(kOwner);
+    ASSERT_NE(store, nullptr);
+    relays.ApplyClients(kOwner, settings);
+    ASSERT_NE(relays.LlmKeyRegistration(), nullptr);
+    EXPECT_EQ(relays.LlmKeyRegistration(), relays.Registration(kOwner)) << "the preferred relay is the org's";
+
+    auto both = WithRelayAdded(store->List(), other, test::TestRelay(0x24).Id());
+    ASSERT_TRUE(both) << both.error().message;
+    auto preferred = WithRelayPreferred(*both, other);
+    ASSERT_TRUE(preferred) << preferred.error().message;
+    ASSERT_TRUE(store->Replace(*preferred));
+    relays.ApplyClients(kOwner, settings);
+    const std::shared_ptr<IRegistrationClient> second = relays.LlmKeyRegistration();
+    ASSERT_NE(second, nullptr);
+    EXPECT_TRUE(SameRelay(second->BaseUrl(), org));
+    EXPECT_TRUE(SameRelay(relays.Registration(kOwner)->BaseUrl(), other));
+
+    auto left = WithRelayRemoved(*preferred, org);
+    ASSERT_TRUE(left) << left.error().message;
+    auto two = WithRelayAdded(*left, "https://third.example/api/relay", test::TestRelay(0x25).Id());
+    ASSERT_TRUE(two) << two.error().message;
+    ASSERT_TRUE(store->Replace(*two));
+    relays.ApplyClients(kOwner, settings);
+    EXPECT_EQ(relays.LlmKeyRegistration(), nullptr) << "two relays of ours, neither the org's";
+    relays.CloseWorkflows(kOwner);
+    relays.CloseClients(kOwner);
+  }
+  std::filesystem::remove_all(dir);
 }
 
 // The account's registrations as the owner hands them over: only the Account ID is read here.

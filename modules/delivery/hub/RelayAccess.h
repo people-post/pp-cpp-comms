@@ -42,7 +42,7 @@ struct OwnerKey;
  * Relays only: the account's registrations there are the account's (account's ProviderRegistrations), which RelayAccess
  * asks through one interface (AccountRegistrations: our registered Account ID, whether a relay of ours holds our
  * registration, a relay saying it does not, a relay leaving or staying). What else is not delivery's reaches it through
- * Ports its owner sets (the conversations hub, which owns one and delegates to it): a pin change re-issuing our card,
+ * Ports its owner sets (the conversations hub sets them on the session's): a pin change re-issuing our card,
  * whether messaging is up, and the owner's shutdown. My relays' account-side ports (the main device, `apply`, the
  * preferred relay's registration, the announce) are the owner's too (Open).
  *
@@ -101,16 +101,15 @@ public:
   NodeRelayAccess& NodeRelays() { return node_relays_; }
 
   // --- The clients ----------------------------------------------------------------
-  const BackendClientSet& Clients() const { return clients_; }
-  /** The one directory client everything keeps; its backend follows the configuration (none: not configured). */
-  SwitchableDirectoryClient& Directory() { return directory_; }
+  /** The directory, for lookups: one object everything keeps, whatever the configuration names behind it (or nothing). */
+  core::IDirectoryBackend& Directory() { return directory_; }
   /** False when no HTTP directory provider is configured. */
   bool HasDirectory() const { return directory_.Configured(); }
   /**
-   * The preferred relay's registration client, shared: a registration in flight keeps the one it started with when a
-   * preferred change replaces it. Never null (a stand-in that refuses when none is configured). Any thread.
+   * The registration client that renews the backend's AI service key: the one of ours at the org's relay (the only relay
+   * that gives it), the preferred relay or another. Null when the org's relay is not ours. Any thread.
    */
-  std::shared_ptr<IRegistrationClient> Registration() const;
+  std::shared_ptr<IRegistrationClient> LlmKeyRegistration() const;
   /**
    * The provider whose registrar our relay `name` is (as Registrar names it), when that is known: a node relay's owner,
    * which its certificate named when it was added and which was us or the provider of the invite we held; an https
@@ -219,6 +218,15 @@ public:
   /** Shutdown's: every client goes and the pins' hooks are cleared (a client in flight may hold the pins longer). */
   void CloseClients(const OwnerKey&);
   BackendClientSet& Clients(const OwnerKey&) { return clients_; }
+  /** Lookups answer from `directory` (null: from none) until the clients are built again. */
+  void SetDirectoryForTest(const OwnerKey&, std::shared_ptr<core::IDirectoryBackend> directory) {
+    directory_.SetBackend(std::move(directory));
+  }
+  /**
+   * The preferred relay's registration client, shared: a registration in flight keeps the one it started with when a
+   * preferred change replaces it. Never null (a stand-in that refuses when none is configured). Any thread.
+   */
+  std::shared_ptr<IRegistrationClient> Registration(const OwnerKey&) const;
   /** The preferred relay's message client (shared: work in flight keeps the one it started with). Owner's thread. */
   std::shared_ptr<IRelayClient> Relay(const OwnerKey&) const { return relay_; }
   /**

@@ -1,17 +1,17 @@
 #include "messaging/hub/ConversationsFacade.h"
 
 #include "messaging/GroupMentions.h"
-#include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"
 
 #include <algorithm>
 
-#include "pricing/types/PricingTypes.h"
 #include "common/runtime/AppRuntime.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "pricing/InitiationOffers.h"
 #include "account/hub/PeopleSearch.h"
 #include "messaging/hub/ConversationsHub.h"
+#include "delivery/hub/OwnerKey.h"
+#include "messaging/hub/SessionRuntimes.h"
 #include "account/hub/ContactCardExchange.h"
 #include "common/Utilities.h"
 #include "messaging/types/Names.h"
@@ -53,198 +53,6 @@ IThreadStore* ConversationsFacade::ThreadStore() {
 
 void ConversationsFacade::BindAgentInbound(AgentInboundPorts ports) {
   hub_.BindAgentInbound(std::move(ports));
-}
-
-std::string ConversationsFacade::RegistrationBackendUrl() {
-  return hub_.Registrations().RegistrationBackendUrl();
-}
-
-Roe<std::optional<RegistrationResult>> ConversationsFacade::MaybeAutoRenewRegistrationNetworkOnly(
-    const bool auto_renew_registration) {
-  return hub_.Registrations().MaybeAutoRenewRegistrationNetworkOnly(auto_renew_registration);
-}
-
-Roe<LocalIdentity> ConversationsFacade::PersistRegistrationRenewal(const RegistrationResult& result,
-                                                                   const std::string& expected_account_id) {
-  return hub_.Registrations().PersistRegistrationRenewal(result, expected_account_id);
-}
-
-Roe<void> ConversationsFacade::SyncPushDevices() {
-  return hub_.Relays().SyncPushDevices();
-}
-
-void ConversationsFacade::SetBackendSwitchPending(const bool pending) {
-  hub_.Relays().SetBackendSwitchPending(pending);
-}
-
-Roe<std::optional<SecretText>> ConversationsFacade::RecoveryPhrase(const SecretText& pin) {
-  return hub_.Account().RecoveryPhrase(pin);
-}
-
-bool ConversationsFacade::HasRecoveryPhrase() {
-  return hub_.Account().HasRecoveryPhrase();
-}
-
-Roe<LinkOffer::Shown> ConversationsFacade::BeginLinkOffer() {
-  return hub_.BeginLinkOffer();
-}
-
-void ConversationsFacade::ForgetLinkOffer() {
-  hub_.ForgetLinkOffer();
-}
-
-Roe<std::string> ConversationsFacade::LinkOfferCode(const std::string& scanned_or_pasted) {
-  return hub_.LinkOfferCode(scanned_or_pasted);
-}
-
-Roe<ByteVector> ConversationsFacade::SealLinkReply(const std::string& scanned_or_pasted) {
-  return hub_.SealLinkReply(scanned_or_pasted);
-}
-
-Roe<void> ConversationsFacade::ImportLinkDevice(const std::string& reply_scanned_or_pasted, const SecretText& pin) {
-  return hub_.ImportLinkReply(reply_scanned_or_pasted, pin);
-}
-
-Roe<void> ConversationsFacade::RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
-                                                         const std::vector<std::string>& saved_copies) {
-  return hub_.RestoreFromRecoveryPhrase(phrase, pin, saved_copies);
-}
-
-Roe<OwnDeviceList> ConversationsFacade::OwnDevices() {
-  return hub_.OwnDevices();
-}
-
-std::vector<DeviceNameEntry> ConversationsFacade::OwnDeviceNames() {
-  return hub_.OwnDeviceNames();
-}
-
-Roe<void> ConversationsFacade::RenameOwnDevice(const std::string& peer_id, const std::string& name) {
-  return hub_.RenameOwnDevice(peer_id, name);
-}
-
-Roe<void> ConversationsFacade::RemoveOwnDevice(const std::string& peer_id) {
-  return hub_.RemoveOwnDevice(peer_id);
-}
-
-Roe<void> ConversationsFacade::MakeMainDevice(const std::string& peer_id) {
-  return hub_.MakeMainDevice(peer_id);
-}
-
-Roe<void> ConversationsFacade::StartNewDeviceList() {
-  return hub_.StartNewDeviceList();
-}
-
-void ConversationsFacade::SetOnOwnDevicesChanged(std::function<void()> callback) {
-  hub_.SetOnOwnDevicesChanged(std::move(callback));
-}
-
-void ConversationsFacade::SetDeviceRemovedWatch(std::function<void()> callback) {
-  hub_.SetDeviceRemovedWatch(std::move(callback));
-}
-
-Roe<OurRelaysStatus> ConversationsFacade::OurRelays() {
-  return hub_.OurRelays();
-}
-
-Roe<void> ConversationsFacade::AddOurRelay(const std::string& typed) {
-  return hub_.AddOurRelay(typed);
-}
-
-Roe<void> ConversationsFacade::RemoveOurRelay(const std::string& origin) {
-  return hub_.RemoveOurRelay(origin);
-}
-
-Roe<void> ConversationsFacade::MakeOurRelayPreferred(const std::string& origin) {
-  return hub_.MakeOurRelayPreferred(origin);
-}
-
-std::vector<NodeRelayStatus> ConversationsFacade::NodeRelays() {
-  return hub_.NodeRelays();
-}
-
-std::shared_ptr<IRelayTransport> ConversationsFacade::NodeClaimTransport(const NodeClaimCode& code) {
-  return hub_.NodeClaimTransport(code);
-}
-
-Roe<RelayOffersAnswer> ConversationsFacade::NodeRelayOffersAnswer(const RelayId& relay_id) {
-  return hub_.NodeRelayOffersAnswer(relay_id);
-}
-
-Roe<RelayOfferSetResult> ConversationsFacade::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
-                                                                      const std::optional<RelayPayTo>& pay_to) {
-  return hub_.SetNodeRelayOfferResult(relay_id, terms, pay_to);
-}
-
-Roe<NodeRelayPayment> ConversationsFacade::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
-  return hub_.NodeRelayPayQuote(relay_id, periods);
-}
-
-Roe<NodeRelayPayment> ConversationsFacade::NodeRelayPayStatus(const RelayId& relay_id) {
-  return hub_.NodeRelayPayStatus(relay_id);
-}
-
-Roe<RelayOwnerStatus> ConversationsFacade::NodeRelayOwnerStatus(const RelayId& relay_id) {
-  return hub_.NodeRelayOwnerStatus(relay_id);
-}
-
-Roe<NodeRelayMembers> ConversationsFacade::NodeRelayOwnerMembers(const RelayId& relay_id) {
-  return hub_.NodeRelayOwnerMembers(relay_id);
-}
-
-Roe<void> ConversationsFacade::AddNodeRelay(const std::string& text) {
-  return hub_.AddNodeRelay(text);
-}
-
-Roe<void> ConversationsFacade::RemoveNodeRelay(const RelayId& relay_id) {
-  return hub_.RemoveNodeRelay(relay_id);
-}
-
-Roe<std::string> ConversationsFacade::NodeRelayLinkText(const RelayId& relay_id) {
-  return hub_.NodeRelayLinkText(relay_id);
-}
-
-DeliveryMode ConversationsFacade::Delivery() {
-  return hub_.Delivery();
-}
-
-Roe<void> ConversationsFacade::SetDelivery(const DeliveryMode mode) {
-  return hub_.SetDelivery(mode);
-}
-
-Roe<void> ConversationsFacade::InviteToMyRelay(const std::string& account_id, const RelayId& relay_id) {
-  return hub_.InviteToMyRelay(account_id, relay_id);
-}
-
-Roe<void> ConversationsFacade::RevokeRelayInvites(const std::string& account_id, const bool delete_mail) {
-  return hub_.RevokeRelayInvites(account_id, delete_mail);
-}
-
-std::vector<IssuedInvite> ConversationsFacade::RelayInvitesIssued(const RelayId& relay_id) {
-  return hub_.RelayInvitesIssued(relay_id);
-}
-
-std::vector<ReceivedInvite> ConversationsFacade::PendingRelayInvites() {
-  return hub_.PendingRelayInvites();
-}
-
-Roe<void> ConversationsFacade::AcceptRelayInvite(const RelayId& relay_id) {
-  return hub_.AcceptRelayInvite(relay_id);
-}
-
-Roe<void> ConversationsFacade::DeclineRelayInvite(const RelayId& relay_id) {
-  return hub_.DeclineRelayInvite(relay_id);
-}
-
-Roe<RelayEndSetOutcome> ConversationsFacade::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
-  return hub_.SetNodeRelayEnd(relay_id, ends_at_ms);
-}
-
-void ConversationsFacade::SetOnOurRelaysChanged(std::function<void()> callback) {
-  hub_.SetOnOurRelaysChanged(std::move(callback));
-}
-
-Roe<std::string> ConversationsFacade::ExportAccountCopy() {
-  return hub_.Account().ExportAccountCopy();
 }
 
 void ConversationsFacade::SuspendMeshColdPeers() {
@@ -301,10 +109,11 @@ Roe<Thread> ConversationsFacade::OpenThread(const std::string& thread_id) {
   if (opened && opened->kind == ThreadKind::Direct) {
     // Opening a chat is when a changed photo or name should show; stale ones are looked up in the background.
     for (const std::string& contact_id : opened->participant_contact_ids) {
-      hub_.RefreshContactProfileIfStale(contact_id);
+      hub_.Runtimes(kOwner).known_people.RefreshContactProfileIfStale(contact_id);
     }
     if (opened->peer_identity_kind == "account" && !opened->peer_identity_value.empty()) {
-      hub_.ReadRelayInvitesSoon(std::nullopt, opened->peer_identity_value); // our invite there: joined since?
+      hub_.Runtimes(kOwner).relays.NodeRelays().ReadInvitesSoon(
+          std::nullopt, opened->peer_identity_value); // our invite there: joined since?
     }
   }
   return opened;
@@ -429,10 +238,6 @@ PeerDisplayLabel ConversationsFacade::ResolveSenderLabel(const std::string& send
   return hub_.Inbox().Labels().ResolveSender(sender_contact_id);
 }
 
-std::string ConversationsFacade::ContactIconPath(const std::string& contact_id) {
-  return hub_.People().ContactIconPath(contact_id);
-}
-
 std::vector<TranscriptRow> ConversationsFacade::BuildTranscript(const std::string& thread_id,
                                                                 const std::optional<int64_t> oldest_inclusive,
                                                                 const std::optional<int64_t> newest_inclusive) {
@@ -453,7 +258,7 @@ std::string ConversationsFacade::MemberPublicNameOf(const std::string& account_i
   if (auto found = FindContactByIdentity(account_id, core::ContactIdKind::Account); found && *found) {
     contact = **found;
   }
-  return MemberPublicName(account_id, KeptCardNickname(account_id), contact);
+  return MemberPublicName(account_id, hub_.Runtimes(kOwner).known_people.KeptCardNickname(account_id), contact);
 }
 
 const std::string& ConversationsFacade::ProfileDataDir() const {
@@ -578,19 +383,6 @@ ContactShareResult ConversationsFacade::ShareContactStaged(const std::string& th
   return hub_.ShareContactStaged(thread_id, contact_id);
 }
 
-Roe<std::string> ConversationsFacade::OwnContactLocator() {
-  return hub_.OwnContactLocator();
-}
-
-Roe<std::string> ConversationsFacade::OwnContactCardFile() {
-  return hub_.OwnContactCardFile();
-}
-
-void ConversationsFacade::AddContactFromLocator(const std::string& text,
-                                                std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done) {
-  hub_.People().AddContactFromLocator(text, std::move(done));
-}
-
 Roe<Contact> ConversationsFacade::AddContactFromCard(const std::string& thread_id, const std::string& message_id) {
   if (!hub_.IsInitialized()) {
     return Error("Messaging not ready");
@@ -603,15 +395,11 @@ Roe<Contact> ConversationsFacade::AddContactFromCard(const std::string& thread_i
   if (!fields) {
     return fields.error();
   }
-  return hub_.ContactCards().Add(*fields, util::NowUnixMs());
+  return hub_.Runtimes(kOwner).known_people.Cards(kOwner)->Add(*fields, util::NowUnixMs());
 }
 
 Roe<std::string> ConversationsFacade::CheckContactCard(const ChatContactCardFields& card) {
   return ContactCardExchange::Check(card, util::NowUnixMs());
-}
-
-void ConversationsFacade::RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done) {
-  hub_.People().RefreshContactCard(contact_id, std::move(done));
 }
 
 Roe<ThreadMessage> ConversationsFacade::SendReaction(const std::string& thread_id, const std::string& target_message_id,
@@ -750,10 +538,6 @@ Roe<Contact> ConversationsFacade::AddContactFromDirectoryHit(const core::Directo
   return hub_.Contacts().AddFromDirectoryHit(hit);
 }
 
-Roe<void> ConversationsFacade::SetContactTrust(const std::string& contact_id, const TrustLevel level) {
-  return hub_.People().SetContactTrust(contact_id, level);
-}
-
 Roe<RelayDeleteResult> ConversationsFacade::ClearUndeliveredOlderThan(const int older_than_days) {
   return hub_.MeshMessaging().ClearUndeliveredOlderThan(older_than_days);
 }
@@ -798,10 +582,6 @@ Roe<group_roster_sync::GroupHandOver> ConversationsFacade::GroupHandOverOf(const
 
 Roe<std::string> ConversationsFacade::OwnerIdentity(const std::string& group_id) {
   return hub_.Groups().OwnerIdentity(group_id);
-}
-
-std::string ConversationsFacade::KeptCardNickname(const std::string& account_id) {
-  return hub_.KeptCardNickname(account_id);
 }
 
 bool ConversationsFacade::IsOwnerUnreachable(const std::string& group_id) {
@@ -1107,145 +887,7 @@ int64_t ConversationsFacade::InitiationFloorOf(const std::string& peer_identity)
   return store && !peer_identity.empty() ? store->Get(peer_identity).floor_minor : 0;
 }
 
-Roe<void> ConversationsFacade::SendChargeRequired(const std::string& peer_identity,
-                                                  const std::optional<int64_t> floor_minor) {
-  return hub_.SendChargeRequired(peer_identity, floor_minor);
-}
-
-Roe<PaymentPromise> ConversationsFacade::CreatePaymentPromiseOffer(const PaymentPromiseLifecycle::OfferParams& params) {
-  return hub_.CreatePaymentPromiseOffer(params);
-}
-
-Roe<PaymentPromise> ConversationsFacade::CreatePaymentPromiseOfferForThread(
-    const std::string& thread_id, PaymentPromiseLifecycle::OfferParams params) {
-  return hub_.CreatePaymentPromiseOfferForThread(thread_id, std::move(params));
-}
-
-Roe<PaymentPromise> ConversationsFacade::AcceptPaymentPromise(const std::string& promise_id) {
-  return hub_.AcceptPaymentPromise(promise_id);
-}
-
-Roe<PaymentPromise> ConversationsFacade::MarkPaymentPromiseDelivering(const std::string& promise_id) {
-  return hub_.MarkPaymentPromiseDelivering(promise_id);
-}
-
-Roe<PaymentPromise> ConversationsFacade::RecordPaymentPromiseOutcome(const std::string& promise_id,
-                                                                     const PaymentPromiseState outcome,
-                                                                     const std::string& note) {
-  return hub_.RecordPaymentPromiseOutcome(promise_id, outcome, note);
-}
-
-Roe<void> ConversationsFacade::AvoidPaymentPromiseCounterparty(const std::string& promise_id) {
-  return hub_.AvoidPaymentPromiseCounterparty(promise_id);
-}
-
-Roe<std::vector<PaymentPromise>> ConversationsFacade::ListPaymentPromises() {
-  return hub_.ListPaymentPromises();
-}
-
-Roe<std::optional<PaymentPromise>> ConversationsFacade::GetPaymentPromise(const std::string& promise_id) {
-  return hub_.GetPaymentPromise(promise_id);
-}
-
-Roe<std::vector<PaymentPromise>> ConversationsFacade::ListPendingInboundPaymentPromises() {
-  return hub_.ListPendingInboundPaymentPromises();
-}
-
-Roe<std::optional<PaymentPromise>> ConversationsFacade::GetPendingInboundPaymentPromise(const std::string& promise_id) {
-  return hub_.GetPendingInboundPaymentPromise(promise_id);
-}
-
-Roe<PaymentPromise> ConversationsFacade::AcceptInboundPaymentPromise(const std::string& promise_id) {
-  return hub_.AcceptInboundPaymentPromise(promise_id);
-}
-
-Roe<bool> ConversationsFacade::IgnoreInboundPaymentPromise(const std::string& promise_id) {
-  return hub_.IgnoreInboundPaymentPromise(promise_id);
-}
-
-bool ConversationsFacade::ShouldAvoidPaymentCounterparty(const std::string& other_account_id) {
-  return hub_.ShouldAvoidPaymentCounterparty(other_account_id);
-}
-
-Roe<ThreadMessage> ConversationsFacade::BuildPaymentPromiseControlMessage(const std::string& thread_id,
-                                                                          const PaymentPromiseControlType type,
-                                                                          const PaymentPromise& promise,
-                                                                          const std::string& body_text) {
-  return hub_.BuildPaymentPromiseControlMessage(thread_id, type, promise, body_text);
-}
-
 // --- Settings / profile helpers ---------------------------------------------
-
-ProfileIdentityView ConversationsFacade::LoadProfileIdentityView() {
-  return hub_.LoadProfileIdentityView();
-}
-
-Roe<void> ConversationsFacade::SaveProfileNickname(const std::string& nickname) {
-  return hub_.SaveProfileNickname(nickname);
-}
-
-Roe<void> ConversationsFacade::RegisterIdentity(const std::string& nickname) {
-  return hub_.RegisterIdentity(nickname);
-}
-
-Roe<RegistrationJob> ConversationsFacade::BeginRegistration(const std::string& nickname) {
-  return hub_.BeginRegistration(nickname);
-}
-
-Roe<RegistrationResult> ConversationsFacade::RunRegistration(const RegistrationJob& job) {
-  return ConversationsHub::RunRegistration(job);
-}
-
-Roe<void> ConversationsFacade::FinishRegistration(const RegistrationResult& result, const std::string& account_id) {
-  return hub_.FinishRegistration(result, account_id);
-}
-
-Roe<void> ConversationsFacade::UploadProfileIcon(const PreparedProfileIcon& icon) {
-  return hub_.UploadProfileIcon(icon);
-}
-
-Roe<void> ConversationsFacade::ClearProfileIcon() {
-  return hub_.ClearProfileIcon();
-}
-
-Roe<BlobQuotaRecoveryPlan> ConversationsFacade::PlanRelayQuotaRecovery(const Error& quota_error) {
-  return hub_.PlanRelayQuotaRecovery(quota_error);
-}
-
-Roe<RelayFilesOfOurs> ConversationsFacade::OurRelayFiles(const std::vector<std::string>& blob_ids,
-                                                         const Error& quota_error) {
-  return hub_.OurRelayFiles(blob_ids, quota_error);
-}
-
-Roe<void> ConversationsFacade::DeleteRelayFileById(const std::string& blob_id) {
-  return hub_.DeleteRelayFileById(blob_id);
-}
-
-void ConversationsFacade::RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  hub_.RequestAttachmentDownload(thread_id, message_id);
-}
-
-void ConversationsFacade::CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  hub_.CancelAttachmentDownload(thread_id, message_id);
-}
-
-Roe<void> ConversationsFacade::AskForFile(const std::string& thread_id, const std::string& message_id) {
-  return hub_.AskForFile(thread_id, message_id);
-}
-
-void ConversationsFacade::ListStoredAttachmentsAsync(std::function<void(std::vector<StoredAttachmentItem>)> done) {
-  hub_.Files().ListStoredAttachmentsAsync(std::move(done));
-}
-
-void ConversationsFacade::ReleasableAttachmentBytesAsync(std::vector<StoredAttachmentRef> items,
-                                                         std::function<void(uint64_t)> done) {
-  hub_.Files().ReleasableAttachmentBytesAsync(std::move(items), std::move(done));
-}
-
-void ConversationsFacade::DeleteLocalAttachmentsAsync(std::vector<StoredAttachmentRef> items,
-                                                      std::function<void(StoredAttachmentDeleteResult)> done) {
-  hub_.Files().DeleteLocalAttachmentsAsync(std::move(items), std::move(done));
-}
 
 void ConversationsFacade::MessageStoreBytesAsync(std::function<void(uint64_t)> done) {
   AppRuntime::PostWorkerAndReplyOnUI<uint64_t>(
@@ -1263,150 +905,7 @@ void ConversationsFacade::MessageStoreBytesAsync(std::function<void(uint64_t)> d
       });
 }
 
-void ConversationsFacade::SetOnStoredAttachmentsChanged(std::function<void()> callback) {
-  hub_.SetOnStoredAttachmentsChanged(std::move(callback));
-}
-
-void ConversationsFacade::SetOnGridThumbnailReady(
-    std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash)> callback) {
-  hub_.SetOnGridThumbnailReady(std::move(callback));
-}
-
-void ConversationsFacade::RequestGridThumbnail(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
-                                               const std::string& mime, const uint64_t page_generation) {
-  hub_.RequestGridThumbnail(thread_id, content_hash, mime, page_generation);
-}
-
-void ConversationsFacade::CancelGridThumbnails(const uint64_t page_generation) {
-  hub_.CancelGridThumbnails(page_generation);
-}
-
-void ConversationsFacade::SetOnChatPreviewDone(
-    std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)> callback) {
-  hub_.SetOnChatPreviewDone(std::move(callback));
-}
-
-void ConversationsFacade::SetOnAttachmentProgress(
-    std::function<void(const std::map<std::string, int>& percents)> callback) {
-  hub_.SetOnAttachmentProgress(std::move(callback));
-}
-
-int ConversationsFacade::AttachmentProgressForKey(const std::string& key) const {
-  return hub_.AttachmentProgressForKey(key);
-}
-
-bool ConversationsFacade::TakeAttachmentChange() {
-  return hub_.TakeAttachmentChange();
-}
-
-void ConversationsFacade::CancelChatPreviews() {
-  hub_.CancelChatPreviews();
-}
-
-std::string ConversationsFacade::GridThumbnailPath(const std::string& thread_id,
-                                                   const std::vector<uint8_t>& content_hash) {
-  return hub_.GridThumbnailPath(thread_id, content_hash);
-}
-
-void ConversationsFacade::SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
-                                              std::function<void(Roe<ThreadMessage>)> on_done,
-                                              std::function<bool(uint64_t done, uint64_t total)> progress,
-                                              std::shared_ptr<const std::atomic<bool>> cancelled) {
-  hub_.SendAttachmentAsync(thread_id, std::move(attachment), std::move(on_done), std::move(progress),
-                           std::move(cancelled));
-}
-
-void ConversationsFacade::ResumeAttachmentAsync(const std::string& thread_id, const std::string& record_id,
-                                                std::function<void(Roe<ThreadMessage>)> on_done,
-                                                std::function<bool(uint64_t done, uint64_t total)> progress,
-                                                std::shared_ptr<const std::atomic<bool>> cancelled) {
-  hub_.ResumeAttachmentAsync(thread_id, record_id, std::move(on_done), std::move(progress), std::move(cancelled));
-}
-
-std::vector<OutgoingAttachmentRecord> ConversationsFacade::PendingOutgoingAttachments(const std::string& thread_id) {
-  return hub_.PendingOutgoingAttachments(thread_id);
-}
-
-std::optional<std::vector<OutgoingAttachmentRecord>> ConversationsFacade::PendingOutgoingAttachmentsChecked(
-    const std::string& thread_id) {
-  return hub_.PendingOutgoingAttachmentsChecked(thread_id);
-}
-
-void ConversationsFacade::DiscardOutgoingAttachment(const std::string& record_id) {
-  hub_.DiscardOutgoingAttachment(record_id);
-}
-
-void ConversationsFacade::CleanStaleAttachmentFiles() {
-  hub_.CleanStaleAttachmentFiles();
-}
-
-AttachmentLimits ConversationsFacade::CurrentAttachmentLimits() const {
-  return hub_.CurrentAttachmentLimits();
-}
-
-void ConversationsFacade::SetOnBlobSpaceWarning(std::function<void(int percent)> callback) {
-  hub_.SetOnBlobSpaceWarning(std::move(callback));
-}
-
-void ConversationsFacade::SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback) {
-  hub_.SetOnRelayRegistrationSignal(std::move(callback));
-}
-
-void ConversationsFacade::PublishAccountLockerSoon() {
-  hub_.PublishAccountLockerSoon();
-}
-
-void ConversationsFacade::EnsureThreadAttachments(const std::string& thread_id) {
-  hub_.Files().EnsureThreadAttachments(thread_id);
-}
-
-void ConversationsFacade::RetryAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  hub_.Files().RetryAttachmentDownload(thread_id, message_id);
-}
-
 namespace {} // namespace
-
-std::optional<ConversationsFacade::AttachmentInfo> ConversationsFacade::AttachmentInfoForMessage(
-    const std::string& thread_id, const std::string& message_id) {
-  return hub_.Files().AttachmentInfoForMessage(thread_id, message_id);
-}
-
-std::optional<std::string> ConversationsFacade::AttachmentLocalPathForMessage(const std::string& thread_id,
-                                                                              const std::string& message_id,
-                                                                              bool* made_view) {
-  return hub_.Files().AttachmentLocalPathForMessage(thread_id, message_id, made_view);
-}
-
-uint64_t ConversationsFacade::AttachmentStoredBytes(const std::vector<uint8_t>& content_hash) {
-  return hub_.Files().AttachmentStoredBytes(content_hash);
-}
-
-Roe<ByteVector> ConversationsFacade::StoredAttachmentPlaintext(const std::vector<uint8_t>& content_hash) {
-  return hub_.Files().StoredAttachmentPlaintext(content_hash);
-}
-
-std::optional<std::string> ConversationsFacade::AttachmentOpenPathForMessage(const std::string& thread_id,
-                                                                             const std::string& message_id,
-                                                                             bool* made_view) {
-  return hub_.Files().AttachmentOpenPathForMessage(thread_id, message_id, made_view);
-}
-
-Roe<ConversationsFacade::StoredAiImage> ConversationsFacade::StoreAiImage(const std::string& thread_id,
-                                                                          const std::vector<uint8_t>& bytes,
-                                                                          const std::string& mime) {
-  return hub_.Files().StoreAiImage(thread_id, bytes, mime);
-}
-
-std::optional<std::string> ConversationsFacade::AiImageViewPath(const std::string& thread_id,
-                                                                const std::vector<uint8_t>& content_hash,
-                                                                const std::string& mime) {
-  return hub_.Files().AiImageViewPath(thread_id, content_hash, mime);
-}
-
-bool ConversationsFacade::AttachmentOpenNeedsConfirmForMessage(const std::string& thread_id,
-                                                               const std::string& message_id) {
-  return hub_.Files().AttachmentOpenNeedsConfirmForMessage(thread_id, message_id);
-}
 
 bool ConversationsFacade::IsHelpNetworkEnabled() {
   return hub_.IsHelpNetworkEnabled();
@@ -1415,7 +914,7 @@ bool ConversationsFacade::IsHelpNetworkEnabled() {
 // --- Messaging tools helpers ------------------------------------------------
 
 Roe<std::vector<core::DirectoryHit>> ConversationsFacade::SearchPeople(const std::string& query) {
-  return SearchDirectoryPeople(hub_.PeopleSearch(), query);
+  return SearchDirectoryPeople(hub_.Runtimes(kOwner).known_people.PeopleSearch(), query);
 }
 
 Roe<std::vector<Contact>> ConversationsFacade::SearchLocalContacts(const std::string& query) {
@@ -1433,18 +932,6 @@ Roe<LocalIdentity> ConversationsFacade::UpdateLocalIdentity(const LocalIdentity&
 Roe<LocalIdentity> ConversationsFacade::ModifyLocalIdentity(
     const std::function<bool(LocalIdentity& identity)>& change) {
   return hub_.Identity().Modify(change);
-}
-
-Roe<LocalIdentity> ConversationsFacade::FinishAndPersistRegistration(const std::string& nickname) {
-  return hub_.Registrations().FinishAndPersistRegistration(nickname);
-}
-
-Roe<RegistrationResult> ConversationsFacade::UpdateRegisteredNickname(const std::string& nickname) {
-  return hub_.Registrations().UpdateRegisteredNickname(nickname);
-}
-
-Roe<void> ConversationsFacade::LeaveRelaysOnReset() {
-  return hub_.Account().LeaveRelaysOnReset();
 }
 
 } // namespace pp::messaging

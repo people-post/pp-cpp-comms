@@ -7,7 +7,7 @@
 namespace pp::messaging {
 
 /**
- * Why no file ask may go now: the code of ConversationsHub::AskForFile's error (Error::code), for the app's own
+ * Why no file ask may go now: the code of ChatFiles::AskForFile's error (Error::code), for the app's own
  * wording. Any other code (0 included) is a failure the person cannot act on (messaging not ready, no such message).
  */
 enum class FileAskBlocked : int32_t {

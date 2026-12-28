@@ -240,6 +240,11 @@ public:
   void SetPorts(const OwnerKey&, Ports ports) { ports_ = std::move(ports); }
   /** The profile opens (`profile_data_dir`): our photo's sync from the directory (OwnProfileIconSync). */
   void Open(const OwnerKey&, const std::string& profile_data_dir);
+  /**
+   * The sync PublishAccountLockerSoon queues, now, on this thread (a worker: HTTP); the result goes to
+   * SetOnAccountSyncResult's callback. Nothing before messaging is up.
+   */
+  void SyncAccountLocker(const OwnerKey&);
   /** Shutdown's: our photo's sync goes (with the contacts' workflows, before the kept cards). */
   void Close(const OwnerKey&);
   /**

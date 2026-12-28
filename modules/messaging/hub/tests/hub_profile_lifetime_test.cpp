@@ -185,7 +185,6 @@ TEST_F(HubProfileLifetimeTest, ShutdownLetsGoOfEveryStoreOfTheProfileThePricingS
   // The closed profile's pricing stores are not read after its teardown (a reset wipes its folder next).
   EXPECT_EQ(hub_->InitiationBilling(), nullptr);
   EXPECT_EQ(hub_->PaymentPromises(), nullptr);
-  EXPECT_FALSE(hub_->ListPaymentPromises());
 }
 
 TEST_F(HubProfileLifetimeTest, TheListenerSeesTheStoresGoInTheOrderTheyAlwaysDid) {
@@ -393,7 +392,7 @@ TEST_F(HubProfileLifetimeTest, AResetReinitializesTheSameHubOnAProfileOpenedAgai
   EXPECT_TRUE(hub_->IsInitialized());
   EXPECT_EQ(&hub_->Store(), profile_->threads.get());
   EXPECT_EQ(hub_->InitiationBilling(), profile_->initiation_billing.get());
-  EXPECT_TRUE(hub_->ListPaymentPromises());
+  EXPECT_TRUE(hub_->PaymentPromises()->List());
   hub_->Shutdown();
 }
 
@@ -423,10 +422,10 @@ public:
 
 private:
   RuntimesSeen See() {
-    return {.relays = &hub_.Relays(),
+    return {.relays = &hub_.Runtimes(kOwner).relays,
             .system_controls = &hub_.SystemControls(),
             .signing_keys = &hub_.SigningKeys(),
-            .locker = hub_.AccountLocker() != nullptr,
+            .locker = hub_.Runtimes(kOwner).own_account.Locker(kOwner) != nullptr,
             .families = hub_.SystemControls().Snapshot()->size(),
             .resolver_open = runtimes_.account_keys != nullptr,
             .shadows_open = runtimes_.directory_shadows != nullptr};
@@ -442,7 +441,7 @@ PeerSigningKeyRecord AKey() {
 
 TEST_F(HubProfileLifetimeTest, TheHubBorrowsTheSessionsRuntimesForItsWholeLife) {
   // From its construction: the session's objects, not copies.
-  EXPECT_EQ(&hub_->Relays(), &runtimes_.relays);
+  EXPECT_EQ(&hub_->Runtimes(kOwner).relays, &runtimes_.relays);
   EXPECT_EQ(&hub_->SystemControls(), &runtimes_.system_controls);
   EXPECT_EQ(&hub_->SigningKeys(), &runtimes_.signing_keys);
   EXPECT_EQ(runtimes_.account_keys, nullptr) << "no profile open: no resolver";
@@ -452,16 +451,16 @@ TEST_F(HubProfileLifetimeTest, TheHubBorrowsTheSessionsRuntimesForItsWholeLife) 
   ASSERT_NE(runtimes_.account_keys, nullptr);
   ASSERT_NE(runtimes_.directory_shadows, nullptr);
   EXPECT_EQ(&hub_->DirectoryShadows(), runtimes_.directory_shadows.get());
-  EXPECT_EQ(&hub_->Relays(), &runtimes_.relays);
-  EXPECT_NE(hub_->AccountLocker(), nullptr);
+  EXPECT_EQ(&hub_->Runtimes(kOwner).relays, &runtimes_.relays);
+  EXPECT_NE(hub_->Runtimes(kOwner).own_account.Locker(kOwner), nullptr);
   // The hub's families (and pricing's) are bound in the session's registry.
   EXPECT_TRUE(runtimes_.system_controls.Snapshot()->size() >= 2u);
   runtimes_.signing_keys.PutUncheckedForTest("account", "account:peer", AKey());
 
   hub_->Shutdown();
   // The hub let go of them; the session's runtimes, the profile part included, are all still there until it closes.
-  EXPECT_EQ(&hub_->Relays(), &runtimes_.relays);
-  EXPECT_EQ(hub_->AccountLocker(), nullptr);
+  EXPECT_EQ(&hub_->Runtimes(kOwner).relays, &runtimes_.relays);
+  EXPECT_EQ(hub_->Runtimes(kOwner).own_account.Locker(kOwner), nullptr);
   EXPECT_TRUE(runtimes_.system_controls.Snapshot()->empty()) << "every family the hub bound is unbound";
   EXPECT_NE(runtimes_.account_keys, nullptr);
   EXPECT_NE(runtimes_.directory_shadows, nullptr);
@@ -509,11 +508,11 @@ TEST_F(HubProfileLifetimeTest, AResetClosesTheRuntimesProfilePartAndOpensItAgain
   ASSERT_TRUE(Open());
   // The same runtimes, opened again for the new profile: the hub binds its families in the same registry again.
   EXPECT_TRUE(hub_->IsInitialized());
-  EXPECT_EQ(&hub_->Relays(), &runtimes_.relays);
+  EXPECT_EQ(&hub_->Runtimes(kOwner).relays, &runtimes_.relays);
   ASSERT_NE(runtimes_.directory_shadows, nullptr);
   EXPECT_EQ(&hub_->DirectoryShadows(), runtimes_.directory_shadows.get());
   EXPECT_EQ(runtimes_.system_controls.Snapshot()->size(), families);
-  EXPECT_NE(hub_->AccountLocker(), nullptr);
+  EXPECT_NE(hub_->Runtimes(kOwner).own_account.Locker(kOwner), nullptr);
   Close();
 }
 
@@ -565,7 +564,7 @@ TEST_F(HubProfileLifetimeTest, ThePaymentPromiseFamilyChecksSignaturesWithTheSes
   from_bob.sender_identity = bob_id;
   auto applied = family->apply(*message, from_bob);
   ASSERT_TRUE(applied) << applied.error().message;
-  auto pending = hub_->ListPendingInboundPaymentPromises();
+  auto pending = hub_->PaymentPromises()->ListPendingInbound();
   ASSERT_TRUE(pending);
   EXPECT_EQ(pending->size(), 1u);
   Close();
@@ -621,7 +620,7 @@ TEST_F(HubProfileLifetimeTest, TheRelaySignerFailsCleanlyOnceTheIdentityIsGone) 
   ASSERT_TRUE(secrets.Unlock(SecretText("1234"))); // a new vault: its key goes to the profile's stores
   auto ready = hub_->EnsureMessagingReady();       // the signer is wired with the local messaging stack
   ASSERT_TRUE(ready) << ready.error().message;
-  const RelayAuthSigner signer = runtimes_.relays.Clients().Signer(); // what a client in flight holds
+  const RelayAuthSigner signer = runtimes_.relays.Clients(kOwner).Signer(); // what a client in flight holds
   const std::vector<uint8_t> request{1, 2, 3};
   EXPECT_TRUE(signer(request)) << "signs while the profile is open";
 
@@ -640,7 +639,7 @@ TEST(HubAloneTest, AHubBuiltAloneOwnsItsRuntimesAndOpensTheirProfilePartItself) 
   {
     test::TestOwner<ConversationsHub> hub;
     ASSERT_TRUE(hub->Initialize(HubSettings{}, *profile));
-    EXPECT_NE(hub->AccountLocker(), nullptr);
+    EXPECT_NE(hub->Runtimes(kOwner).own_account.Locker(kOwner), nullptr);
     hub->DirectoryShadows().Clear(); // its own runtimes' profile part, opened at Initialize
     hub->SigningKeys().PutUncheckedForTest("account", "account:peer", AKey());
     hub->Shutdown();

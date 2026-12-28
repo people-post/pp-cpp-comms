@@ -17,7 +17,7 @@ namespace pp::messaging {
 // the mark beside a message of ours, and the facts a transcript needs besides its entries.
 
 /**
- * A received file the fetch could not get: asking its sender for it (ConversationsHub::AskForFile), read by the rule
+ * A received file the fetch could not get: asking its sender for it (ChatFiles::AskForFile), read by the rule
  * the ask goes by (FileAskStandingOf). All empty for any other card. In memory on this device: a restart forgets them.
  */
 struct TranscriptFileAsk {

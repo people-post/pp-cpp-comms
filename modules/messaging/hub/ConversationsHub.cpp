@@ -13,15 +13,9 @@
 #include "delivery/types/MessagingLimits.h"
 #include "messaging/DeleteForEveryone.h"
 #include "messaging/EditMessage.h"
-#include "core/runtime/AppRuntimeMeshExecutors.h"
 
-#include "core/types/ProtocolIds.h"
-#include "core/payment/PaymentPromiseLifecycle.h"
-#include "core/payment/PaymentPromiseAvoid.h"
-#include "pricing/PaymentPromiseWireCodec.h"
 #include "pricing/PricingControlFamilies.h"
 #include "conversation/GroupRosterSyncFamily.h"
-#include "core/crypto/CryptoUtil.h"
 #include "core/directory/DirectoryCodecs.h"
 #include "common/ValueJson.h"
 
@@ -38,18 +32,15 @@
 #include "core/people/PeerCards.h"
 
 #include "delivery/hub/PushDeviceCoordinator.h"
-#include "core/people/RegistrationStatus.h"
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/error/AppError.h"
 #include "core/types/MultiaddrPeerId.h"
-#include "delivery/DirectChatTargetFromContact.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "conversation/types/GroupTypes.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "content/NodeRelayStore.h"
 #include "core/net/HttpClient.h"
 #include "core/net/OrgBackendClientsImpl.h"
-#include "core/net/ProfileIconClient.h"
 #include "core/net/RegistrationClient.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/people/ContactIdentity.h"
@@ -245,53 +236,13 @@ void ConversationsHub::WireOurRelays() {
   }
   mesh_messaging_->SetCardDirectories(known_people_.CardDirectories());
   mesh_messaging_->SetRelayClients({.preferred = relays_.Relay(kOwner),
-                                    .history = relays_.Clients().HistoryRelay(),
+                                    .history = relays_.Clients(kOwner).HistoryRelay(),
                                     .sender = &relays_.Clients(kOwner).Sender(),
                                     .inboxes = std::move(inboxes)});
 }
 
-void ConversationsHub::SetOnOurRelaysChanged(std::function<void()> callback) {
-  relays_.SetOnOurRelaysChanged(std::move(callback));
-}
-
-void ConversationsHub::SetOnOrgRelayRequiresUpgrade(std::function<void()> callback) {
-  relays_.SetOnOrgRelayRequiresUpgrade(std::move(callback));
-}
-
-void ConversationsHub::OfferOrgRelayCertificate(const std::string& certificate_b64) {
-  relays_.OfferOrgRelayCertificate(kOwner, certificate_b64);
-}
-
-std::shared_ptr<RelayPins> ConversationsHub::RelayIdentityPins() const {
-  return relays_.Pins(kOwner);
-}
-
-PushBindingGate& ConversationsHub::PushGate() {
-  return relays_.PushGate(kOwner);
-}
-
-AccountLockerWorkflow* ConversationsHub::AccountLocker() {
-  return own_account_.Locker(kOwner);
-}
-
 void ConversationsHub::SetBackendDefaults(BackendClientSet::Endpoints defaults) {
   relays_.SetDefaults(kOwner, std::move(defaults));
-}
-
-void ConversationsHub::RegisterOnOtherRelaysSoon() {
-  registrations_.RegisterOnOtherRelaysSoon();
-}
-
-std::vector<std::string> ConversationsHub::OurRelayOrigins() const {
-  return relays_.OurRelayOrigins();
-}
-
-std::shared_ptr<IRelayClient> ConversationsHub::OurRelayClient(const std::string& origin) const {
-  return relays_.OurRelayClient(kOwner, origin);
-}
-
-std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> ConversationsHub::OtherRelayPushDevices() {
-  return relays_.OtherRelayPushDevices(kOwner);
 }
 
 void ConversationsHub::InstallOrgBackendClients(const HubSettings& settings) {
@@ -348,7 +299,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   if (mesh_messaging_) {
     mesh_messaging_->SetOnRelayPollChanged(nullptr);
     mesh_messaging_->SetOnRelayNotRegistered(nullptr);
-    InvalidateRelayRegistrationSignals();
+    relays_.InvalidateRelayRegistrationSignals(kOwner);
     mesh_messaging_->SetOnMessagesChanged(nullptr);
     mesh_messaging_->SetOnDeliveryNotice(nullptr);
     mesh_messaging_->SetOnSiblingCopy(nullptr);
@@ -911,14 +862,14 @@ void ConversationsHub::BuildMessagingObjects() {
   own_account_.DeviceFeatures(kOwner).Set(kThisDeviceFeatures); // so is what this device can do
   // Another relay of ours is polled once it holds our registration.
   mesh_messaging_->SetInboxReady([this](const std::string& origin) {
-    const auto registrations = OtherRelayRegistrations();
+    const auto registrations = registrations_.OtherRelayRegistrations(kOwner);
     return registrations && registrations->Registered(origin);
   });
   // The mailbox each inbox's cursor counts in: the registration we hold there (a fresh one is a new mailbox) — the
   // identity's at the preferred relay, the one each other relay answered there.
   mesh_messaging_->SetInboxMailbox([this](const std::string& origin, const bool preferred) -> std::string {
     if (!preferred) {
-      const auto registrations = OtherRelayRegistrations();
+      const auto registrations = registrations_.OtherRelayRegistrations(kOwner);
       return registrations ? registrations->RegistrationId(origin) : std::string();
     }
     auto identity = Identity().Get();
@@ -966,7 +917,7 @@ void ConversationsHub::BuildMessagingObjects() {
   }
   mesh_messaging_->SetInitiationBillingStore(initiation_billing_);
   files_.Wire(kOwner);
-  CleanStaleAttachmentFiles(); // once per start: staged sends older than a day, half-finished downloads
+  files_.CleanStaleAttachmentFiles(); // once per start: staged sends older than a day, half-finished downloads
   group_messaging_ = std::make_unique<HubGroupMembershipMessaging>(*mesh_messaging_);
   group_membership_ = std::make_unique<GroupMembershipWorkflow>(*store_, *contacts_, *identity_, *group_roster_,
                                                                 *group_invite_gate_, *group_messaging_, *account_keys_);
@@ -998,9 +949,9 @@ void ConversationsHub::BuildMessagingObjects() {
   own_account_.WireOwnCardRecovery(kOwner);
   own_account_.CheckDeviceFeaturesSoon(kOwner); // our card states this device's bits, or they are put right
   NotifyMessagingBuilt();
-  actions_ =
-      std::make_unique<ContactActionDispatcher>(*inbox_, *contacts_, *identity_, *store_, group_membership_.get(),
-                                                Registration(), mesh_messaging_.get(), &relays_.Directory());
+  actions_ = std::make_unique<ContactActionDispatcher>(*inbox_, *contacts_, *identity_, *store_,
+                                                       group_membership_.get(), relays_.Registration(kOwner),
+                                                       mesh_messaging_.get(), &relays_.Directory());
   group_invite_gate_->SetInboundPolicy(policy_.group_invite_policy);
   group_membership_->SetInboundPolicy(policy_.group_invite_policy);
   NotifyPolicyPrefs(policy_);
@@ -1148,7 +1099,7 @@ Roe<void> ConversationsHub::EnsureMessagingReady() {
     own_account_.ApplyRestoredGrantsThenAnnounce(kOwner); // the restored phone's first sends carry its grants
   });
   SweepRelayGrantsSoon(); // the cutover's too: contacts and members from before relay grants get grants on first run
-  RefreshStaleContactProfiles();
+  known_people_.RefreshStaleContactProfiles();
   return {};
 }
 
@@ -1188,10 +1139,6 @@ std::vector<GroupInviteGate::InviteInSession> ConversationsHub::GroupInvitesInSe
   return group_invite_gate_->InvitesInSession(session_id, util::NowUnixMs());
 }
 
-std::string ConversationsHub::KeptCardNickname(const std::string& account_id) {
-  return known_people_.KeptCardNickname(account_id);
-}
-
 PeerSigningKeyStore& ConversationsHub::SigningKeys() {
   return signing_key_store_;
 }
@@ -1227,9 +1174,10 @@ void ConversationsHub::StartCoordinatorTimers() {
   }
   if (relay_registration_timer_id_ == 0) {
     // Our other relays: registered once the preferred one is, again for a newer card or near the expiry.
-    relay_registration_timer_id_ = AppRuntime::ScheduleCoordinatorRepeating(
-        std::chrono::milliseconds(kRelayRegistrationCheckIntervalMs), [this]() { RegisterOnOtherRelaysSoon(); });
-    RegisterOnOtherRelaysSoon();
+    relay_registration_timer_id_ =
+        AppRuntime::ScheduleCoordinatorRepeating(std::chrono::milliseconds(kRelayRegistrationCheckIntervalMs),
+                                                 [this]() { registrations_.RegisterOnOtherRelaysSoon(); });
+    registrations_.RegisterOnOtherRelaysSoon();
   }
   // The session's own (the renewal of the org's AI service token).
   if (HubLifecycleListener* listener = Listener()) {
@@ -1292,29 +1240,6 @@ void ConversationsHub::OnRelayPollChanged(const MeshDeliveryOrchestrator::RelayP
   link_status_.OnRelayHealth(health);
 }
 
-void ConversationsHub::SetOnStoredAttachmentsChanged(std::function<void()> callback) {
-  files_.SetOnStoredAttachmentsChanged(std::move(callback));
-}
-
-void ConversationsHub::SetOnGridThumbnailReady(
-    std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash)> callback) {
-  files_.SetOnGridThumbnailReady(std::move(callback));
-}
-
-void ConversationsHub::SetOnAttachmentProgress(
-    std::function<void(const std::map<std::string, int>& percents)> callback) {
-  files_.SetOnAttachmentProgress(std::move(callback));
-}
-
-int ConversationsHub::AttachmentProgressForKey(const std::string& key) const {
-  return files_.AttachmentProgressForKey(key);
-}
-
-void ConversationsHub::SetOnChatPreviewDone(
-    std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)> callback) {
-  files_.SetOnChatPreviewDone(std::move(callback));
-}
-
 void ConversationsHub::SetOnPeerIconsChanged(std::function<void()> callback) {
   on_peer_icons_changed_ = std::move(callback);
 }
@@ -1323,10 +1248,6 @@ void ConversationsHub::NotifyPeerIconsChanged() {
   if (on_peer_icons_changed_) {
     on_peer_icons_changed_();
   }
-}
-
-std::string ConversationsHub::ContactIconLocalPath(const Contact& contact) {
-  return known_people_.ContactIconLocalPath(contact);
 }
 
 std::string ConversationsHub::IdentityIconLocalPath(const std::string& identity) {
@@ -1338,60 +1259,6 @@ std::string ConversationsHub::IdentityIconLocalPath(const std::string& identity)
     return own;
   }
   return known_people_.IdentityIconLocalPath(identity);
-}
-
-void ConversationsHub::EnsureDirectoryHitIconCached(const core::DirectoryHit& hit) {
-  known_people_.EnsureDirectoryHitIconCached(hit);
-}
-
-void ConversationsHub::EnsureContactIconCached(const Contact& contact) {
-  known_people_.EnsureContactIconCached(contact);
-}
-
-void ConversationsHub::RefreshContactProfileIfStale(const std::string& contact_id, const bool force) {
-  known_people_.RefreshContactProfileIfStale(contact_id, force);
-}
-
-ContactRelayView ConversationsHub::ContactRelay(const Contact& contact) {
-  return known_people_.ContactRelay(contact);
-}
-
-bool ConversationsHub::RefreshContact(const std::string& contact_id,
-                                      std::function<void(const ContactRefreshResult&)> done) {
-  return known_people_.RefreshContact(contact_id, std::move(done));
-}
-
-void ConversationsHub::RefreshStaleContactProfiles() {
-  known_people_.RefreshStaleContactProfiles();
-}
-
-ProfileIdentityView ConversationsHub::LoadProfileIdentityView() {
-  return own_account_.LoadProfileIdentityView();
-}
-
-Roe<void> ConversationsHub::SaveProfileNickname(const std::string& nickname) {
-  return own_account_.SaveProfileNickname(nickname);
-}
-
-Roe<RegistrationJob> ConversationsHub::BeginRegistration(const std::string& nickname) {
-  return registrations_.BeginRegistration(nickname);
-}
-
-Roe<RegistrationResult> ConversationsHub::RunRegistration(const RegistrationJob& job) {
-  return ProviderRegistrations::RunRegistration(job);
-}
-
-Roe<void> ConversationsHub::FinishRegistration(const RegistrationResult& result, const std::string& account_id) {
-  return registrations_.FinishRegistration(result, account_id);
-}
-
-Roe<void> ConversationsHub::RegisterIdentity(const std::string& nickname) {
-  return registrations_.RegisterIdentity(nickname);
-}
-
-Roe<void> ConversationsHub::RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
-                                                      const std::vector<std::string>& saved_copies) {
-  return own_account_.RestoreFromRecoveryPhrase(phrase, pin, saved_copies);
 }
 
 void ConversationsHub::TakeLockerGrants(const std::vector<AccountStateGrant>& grants, const bool look_up_keys) {
@@ -1407,10 +1274,6 @@ void ConversationsHub::TakeLockerGrants(const std::vector<AccountStateGrant>& gr
     }
   }
   mesh_messaging_->RelayGrants().TakeFromLocker(taken, look_up_keys);
-}
-
-void ConversationsHub::PublishAccountLockerSoon() {
-  own_account_.PublishAccountLockerSoon();
 }
 
 void ConversationsHub::ResumeGroupRosterChecks() {
@@ -1450,18 +1313,6 @@ void ConversationsHub::ResumeGroupRosterChecks() {
   }
 }
 
-Roe<void> ConversationsHub::UploadProfileIcon(const PreparedProfileIcon& prepared) {
-  return own_account_.UploadProfileIcon(prepared);
-}
-
-Roe<void> ConversationsHub::ClearProfileIcon() {
-  return own_account_.ClearProfileIcon();
-}
-
-Roe<BlobQuotaRecoveryPlan> ConversationsHub::PlanRelayQuotaRecovery(const Error& quota_error) {
-  return files_.PlanRelayQuotaRecovery(quota_error);
-}
-
 Roe<void> ConversationsHub::DeleteMessageForEveryone(const std::string& thread_id, const std::string& message_id) {
   if (!IsInitialized()) {
     return Error("Messaging hub not initialized");
@@ -1496,7 +1347,7 @@ Roe<void> ConversationsHub::DeleteMessageForEveryone(const std::string& thread_i
     return deleted.error();
   }
   // Done for everyone once retracted and deleted here; the server copy is a separate, best-effort step.
-  DeleteUploadedCopy(original);
+  files_.DeleteUploadedCopy(kOwner, original);
   return {};
 }
 
@@ -1571,7 +1422,7 @@ void ConversationsHub::ResendMessageAsync(const std::string& thread_id, const st
       }
       if ((*row)->content_type == ChatContentType::Attachment && !MeshMessaging().SendStartedMs(message_id)) {
         std::optional<RelayFileListResult> ours;
-        const std::shared_ptr<IBlobClient> blob = BlobClient();
+        const std::shared_ptr<IBlobClient> blob = relays_.BlobClient(kOwner);
         auto identity = Identity().Get();
         if (blob && identity && identity->registered && !identity->account_id.empty()) {
           if (auto listed = blob->FileList(identity->account_id, "complete")) {
@@ -1624,35 +1475,6 @@ Roe<ThreadMessage> ConversationsHub::ResendEdit(const std::string& thread_id, co
     log().warning << "resent edit: the unsent edit row was not removed";
   }
   return resent->edit_row;
-}
-
-void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
-  files_.DeleteUploadedCopy(kOwner, message);
-}
-
-Roe<RelayFilesOfOurs> ConversationsHub::OurRelayFiles(const std::vector<std::string>& blob_ids,
-                                                      const Error& quota_error) {
-  return files_.OurRelayFiles(blob_ids, quota_error);
-}
-
-Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {
-  return files_.DeleteRelayFileById(blob_id);
-}
-
-AttachmentLimits ConversationsHub::CurrentAttachmentLimits() const {
-  return files_.CurrentAttachmentLimits();
-}
-
-void ConversationsHub::SetOnBlobSpaceWarning(std::function<void(int percent)> callback) {
-  files_.SetOnBlobSpaceWarning(std::move(callback));
-}
-
-void ConversationsHub::SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback) {
-  relays_.SetOnRelayRegistrationSignal(std::move(callback));
-}
-
-void ConversationsHub::InvalidateRelayRegistrationSignals() {
-  relays_.InvalidateRelayRegistrationSignals(kOwner);
 }
 
 std::shared_ptr<NodeRelayStore> ConversationsHub::StoreAt(const RelayId& relay_id) {
@@ -1748,91 +1570,8 @@ void ConversationsHub::SetOnGroupPictureChanged(std::function<void(const std::st
   on_group_picture_changed_ = std::move(callback);
 }
 
-void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
-                                           std::function<void(Roe<ThreadMessage>)> on_done,
-                                           std::function<bool(uint64_t done, uint64_t total)> progress,
-                                           std::shared_ptr<const std::atomic<bool>> cancelled) {
-  files_.SendAttachmentAsync(thread_id, std::move(attachment), std::move(on_done), std::move(progress),
-                             std::move(cancelled));
-}
-
-void ConversationsHub::ResumeAttachmentAsync(const std::string& thread_id, const std::string& record_id,
-                                             std::function<void(Roe<ThreadMessage>)> on_done,
-                                             std::function<bool(uint64_t done, uint64_t total)> progress,
-                                             std::shared_ptr<const std::atomic<bool>> cancelled) {
-  files_.ResumeAttachmentAsync(thread_id, record_id, std::move(on_done), std::move(progress), std::move(cancelled));
-}
-
-std::vector<OutgoingAttachmentRecord> ConversationsHub::PendingOutgoingAttachments(const std::string& thread_id) {
-  return files_.PendingOutgoingAttachments(thread_id);
-}
-
-std::optional<std::vector<OutgoingAttachmentRecord>> ConversationsHub::PendingOutgoingAttachmentsChecked(
-    const std::string& thread_id) {
-  return files_.PendingOutgoingAttachmentsChecked(thread_id);
-}
-
-void ConversationsHub::DiscardOutgoingAttachment(const std::string& record_id) {
-  files_.DiscardOutgoingAttachment(record_id);
-}
-
-void ConversationsHub::CleanStaleAttachmentFiles() {
-  files_.CleanStaleAttachmentFiles();
-}
-
-AttachmentFetchWorkflow& ConversationsHub::Attachments() {
-  return files_.Downloads(kOwner);
-}
-
-void ConversationsHub::RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  files_.RequestAttachmentDownload(thread_id, message_id);
-}
-
-void ConversationsHub::CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  files_.CancelAttachmentDownload(thread_id, message_id);
-}
-
-std::vector<StoredAttachmentItem> ConversationsHub::ListStoredAttachments() {
-  return files_.ListStoredAttachments();
-}
-
-uint64_t ConversationsHub::ReleasableAttachmentBytes(const std::vector<StoredAttachmentRef>& items) {
-  return files_.ReleasableAttachmentBytes(items);
-}
-
-void ConversationsHub::DeleteLocalAttachments(std::vector<StoredAttachmentRef> items,
-                                              std::function<void(StoredAttachmentDeleteResult)> done) {
-  files_.DeleteLocalAttachments(std::move(items), std::move(done));
-}
-
 uint64_t ConversationsHub::MessageStoreBytes() const {
   return message_store_bytes_ ? message_store_bytes_() : 0;
-}
-
-void ConversationsHub::RequestGridThumbnail(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
-                                            const std::string& mime, const uint64_t page_generation) {
-  files_.RequestGridThumbnail(thread_id, content_hash, mime, page_generation);
-}
-
-void ConversationsHub::CancelGridThumbnails(const uint64_t page_generation) {
-  files_.CancelGridThumbnails(page_generation);
-}
-
-void ConversationsHub::CancelChatPreviews() {
-  files_.CancelChatPreviews();
-}
-
-std::string ConversationsHub::GridThumbnailPath(const std::string& thread_id,
-                                                const std::vector<uint8_t>& content_hash) {
-  return files_.GridThumbnailPath(thread_id, content_hash);
-}
-
-Roe<void> ConversationsHub::SendChargeRequired(const std::string& peer_identity,
-                                               const std::optional<int64_t> floor_minor) {
-  if (!IsInitialized() || !IsMessagingReady() || !mesh_messaging_) {
-    return Error("Messaging not ready");
-  }
-  return mesh_messaging_->SendChargeRequired(peer_identity, floor_minor);
 }
 
 AccountSigningKeyLookup ConversationsHub::AccountSigningKeys() const {
@@ -2031,14 +1770,6 @@ void ConversationsHub::BindDeviceFeaturesFamily() {
       }));
 }
 
-Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::string& message_id) {
-  return files_.AskForFile(thread_id, message_id);
-}
-
-std::optional<FileOffer> ConversationsHub::FileAskRefusal(const std::string& thread_id, const std::string& message_id) {
-  return files_.FileAskRefusal(thread_id, message_id);
-}
-
 void ConversationsHub::BindGroupLinkJoinFamily() {
   // A stranger asks to join by one of our links, or answers our ask — judged off the ingest.
   const auto post = [this](auto work) {
@@ -2182,114 +1913,6 @@ void ConversationsHub::BindPricingFamilies() {
       AccountSigningKeys()));
 }
 
-Roe<PaymentPromise> ConversationsHub::CreatePaymentPromiseOffer(const PaymentPromiseLifecycle::OfferParams& params) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::CreateOffer(*payment_promises_, Identity(), params);
-}
-
-Roe<PaymentPromise> ConversationsHub::CreatePaymentPromiseOfferForThread(const std::string& thread_id,
-                                                                         PaymentPromiseLifecycle::OfferParams params) {
-  if (thread_id.empty()) {
-    return Error("thread_id required");
-  }
-  params.service_ref = "thread:" + thread_id;
-  params.release_rule = PaymentPromiseReleaseRule::PayerAck;
-  return CreatePaymentPromiseOffer(params);
-}
-
-Roe<PaymentPromise> ConversationsHub::AcceptPaymentPromise(const std::string& promise_id) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::Accept(*payment_promises_, Identity(), promise_id);
-}
-
-Roe<PaymentPromise> ConversationsHub::MarkPaymentPromiseDelivering(const std::string& promise_id) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::MarkDelivering(*payment_promises_, promise_id);
-}
-
-Roe<PaymentPromise> ConversationsHub::RecordPaymentPromiseOutcome(const std::string& promise_id,
-                                                                  const PaymentPromiseState outcome,
-                                                                  const std::string& note) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::RecordOutcome(*payment_promises_, Identity(), promise_id, outcome, note);
-}
-
-Roe<void> ConversationsHub::AvoidPaymentPromiseCounterparty(const std::string& promise_id) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::AvoidCounterparty(*payment_promises_, Contacts(), Identity(), promise_id);
-}
-
-Roe<std::vector<PaymentPromise>> ConversationsHub::ListPaymentPromises() const {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return payment_promises_->List();
-}
-
-Roe<std::optional<PaymentPromise>> ConversationsHub::GetPaymentPromise(const std::string& promise_id) const {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return payment_promises_->Get(promise_id);
-}
-
-Roe<std::vector<PaymentPromise>> ConversationsHub::ListPendingInboundPaymentPromises() const {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return payment_promises_->ListPendingInbound();
-}
-
-Roe<std::optional<PaymentPromise>> ConversationsHub::GetPendingInboundPaymentPromise(
-    const std::string& promise_id) const {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return payment_promises_->GetPendingInbound(promise_id);
-}
-
-Roe<PaymentPromise> ConversationsHub::AcceptInboundPaymentPromise(const std::string& promise_id) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return PaymentPromiseLifecycle::CommitInbound(*payment_promises_, Identity(), AccountSigningKeys(), promise_id);
-}
-
-Roe<bool> ConversationsHub::IgnoreInboundPaymentPromise(const std::string& promise_id) {
-  if (!payment_promises_) {
-    return Error("payment promise store unavailable");
-  }
-  return payment_promises_->IgnoreInbound(promise_id);
-}
-
-bool ConversationsHub::ShouldAvoidPaymentCounterparty(const std::string& other_account_id) {
-  if (!payment_promises_ || other_account_id.empty()) {
-    return false;
-  }
-  auto local = Identity().GetAccountId();
-  if (!local) {
-    return false;
-  }
-  return PaymentPromiseAvoid::ShouldAvoid(*payment_promises_, Contacts(), *local, other_account_id);
-}
-
-Roe<ThreadMessage> ConversationsHub::BuildPaymentPromiseControlMessage(const std::string& thread_id,
-                                                                       const PaymentPromiseControlType type,
-                                                                       const PaymentPromise& promise,
-                                                                       const std::string& body_text) {
-  return PaymentPromiseWireCodec::BuildSystemMessage(thread_id, type, promise, body_text);
-}
-
 void ConversationsHub::Apply(const NetworkConfig& next) {
   if (!initialized_) {
     return;
@@ -2326,7 +1949,7 @@ void ConversationsHub::Apply(const NetworkConfig& next) {
   if (service_urls_changed) {
     UpdateOrgBackendClients(config_); // our relays to messaging too (WireOurRelays)
     if (actions_) {
-      actions_->SetRegistrationClient(Registration());
+      actions_->SetRegistrationClient(relays_.Registration(kOwner));
     }
   }
   if (mesh_changed && messaging_ready_ && NetworkRuns()) {
@@ -2406,7 +2029,7 @@ void ConversationsHub::UnhookMessaging() {
   if (mesh_messaging_) {
     mesh_messaging_->SetOnRelayPollChanged(nullptr);
     mesh_messaging_->SetOnRelayNotRegistered(nullptr);
-    InvalidateRelayRegistrationSignals();
+    relays_.InvalidateRelayRegistrationSignals(kOwner);
     mesh_messaging_->SetOnMessagesChanged(nullptr);
     mesh_messaging_->SetOnDeliveryNotice(nullptr);
     mesh_messaging_->SetOnBackgroundUnread(nullptr);
@@ -2676,38 +2299,6 @@ ProfileSecretsEngine* ConversationsHub::Secrets() {
   return secrets_;
 }
 
-ContactCardExchange& ConversationsHub::ContactCards() {
-  return *known_people_.Cards(kOwner);
-}
-
-Roe<OwnDeviceList> ConversationsHub::OwnDevices() {
-  return own_account_.OwnDevices();
-}
-
-std::vector<DeviceNameEntry> ConversationsHub::OwnDeviceNames() {
-  return own_account_.OwnDeviceNames();
-}
-
-Roe<void> ConversationsHub::RenameOwnDevice(const std::string& peer_id, const std::string& name) {
-  return own_account_.RenameOwnDevice(peer_id, name);
-}
-
-Roe<void> ConversationsHub::RemoveOwnDevice(const std::string& peer_id) {
-  return own_account_.RemoveOwnDevice(peer_id);
-}
-
-Roe<void> ConversationsHub::StartNewDeviceList() {
-  return own_account_.StartNewDeviceList();
-}
-
-void ConversationsHub::SetOnOwnDevicesChanged(std::function<void()> callback) {
-  own_account_.SetOnOwnDevicesChanged(std::move(callback));
-}
-
-void ConversationsHub::SetDeviceRemovedWatch(std::function<void()> callback) {
-  own_account_.SetDeviceRemovedWatch(std::move(callback));
-}
-
 std::unordered_set<std::string> AutoDownloadSenders(const std::vector<Contact>& contacts) {
   std::unordered_set<std::string> senders;
   for (const Contact& contact : contacts) {
@@ -2765,18 +2356,6 @@ void ConversationsHub::SetOnContactsChanged(std::function<void()> callback) {
   on_contacts_changed_ = std::move(callback);
 }
 
-void ConversationsHub::SetOnAccountSyncResult(std::function<void(AccountSyncResult)> callback) {
-  own_account_.SetOnAccountSyncResult(std::move(callback));
-}
-
-Roe<void> ConversationsHub::MakeMainDevice(const std::string& peer_id) {
-  return own_account_.MakeMainDevice(peer_id);
-}
-
-bool ConversationsHub::OnlyDeviceOnAccount() {
-  return own_account_.OnlyDeviceOnAccount();
-}
-
 bool ConversationsHub::RunOnHubThread(std::function<void()> task) {
   if (!AppRuntime::IsRunning() || AppRuntime::CurrentlyOnUI()) {
     task();
@@ -2809,10 +2388,6 @@ bool ConversationsHub::RunOnHubThread(std::function<void()> task) {
   return true;
 }
 
-std::shared_ptr<RelayRegistrationsWorkflow> ConversationsHub::OtherRelayRegistrations() const {
-  return registrations_.OtherRelayRegistrations(kOwner);
-}
-
 MyRelaysWorkflow::Ports ConversationsHub::MyRelaysPorts() {
   // The account's side of a change; the relays' (the probe, leave, the identity ports, changed) are RelayAccess' own.
   MyRelaysWorkflow::Ports ports;
@@ -2825,7 +2400,7 @@ MyRelaysWorkflow::Ports ConversationsHub::MyRelaysPorts() {
       }
       UpdateOrgBackendClients(config_); // clients, inboxes and the card's relays follow the list
       if (actions_) {
-        actions_->SetRegistrationClient(Registration());
+        actions_->SetRegistrationClient(relays_.Registration(kOwner));
       }
       *applied = true;
     });
@@ -2845,140 +2420,6 @@ MyRelaysWorkflow::Ports ConversationsHub::MyRelaysPorts() {
   };
   ports.announce = [this]() { own_account_.ReissueAndAnnounceCard(kOwner); };
   return ports;
-}
-
-Roe<OurRelaysStatus> ConversationsHub::OurRelays() {
-  return relays_.Status();
-}
-
-Roe<void> ConversationsHub::AddNodeRelay(const std::string& text) {
-  return relays_.NodeRelays().Add(text);
-}
-
-Roe<void> ConversationsHub::RemoveNodeRelay(const RelayId& relay_id) {
-  return relays_.NodeRelays().Remove(relay_id);
-}
-
-Roe<std::string> ConversationsHub::NodeRelayLinkText(const RelayId& relay_id) {
-  return relays_.NodeRelays().LinkText(relay_id);
-}
-
-Roe<void> ConversationsHub::InviteToMyRelay(const std::string& account_id, const RelayId& relay_id) {
-  return relays_.NodeRelays().Invite(account_id, relay_id);
-}
-
-Roe<void> ConversationsHub::RevokeRelayInvites(const std::string& account_id, const bool delete_mail) {
-  return relays_.NodeRelays().RevokeInvites(account_id, delete_mail);
-}
-
-std::vector<IssuedInvite> ConversationsHub::RelayInvitesIssued(const RelayId& relay_id) {
-  return relays_.NodeRelays().IssuedInvites(relay_id);
-}
-
-void ConversationsHub::ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id,
-                                            const std::optional<std::string>& invitee) {
-  relays_.NodeRelays().ReadInvitesSoon(relay_id, invitee);
-}
-
-std::vector<ReceivedInvite> ConversationsHub::PendingRelayInvites() {
-  return relays_.NodeRelays().PendingInvites();
-}
-
-Roe<void> ConversationsHub::AcceptRelayInvite(const RelayId& relay_id) {
-  return relays_.NodeRelays().AcceptInvite(relay_id);
-}
-
-Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
-  return relays_.NodeRelays().DeclineInvite(relay_id);
-}
-
-Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& relay_id) {
-  return owner_pay_.OffersAnswer(relay_id);
-}
-
-Roe<RelayEndSetOutcome> ConversationsHub::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
-  return relays_.NodeRelays().SetEnd(relay_id, ends_at_ms);
-}
-
-Roe<RelayOfferSetResult> ConversationsHub::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
-                                                                   const std::optional<RelayPayTo>& pay_to) {
-  return relays_.NodeRelays().SetOffer(relay_id, terms, pay_to);
-}
-
-Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
-  return owner_pay_.Quote(relay_id, periods);
-}
-
-Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayStatus(const RelayId& relay_id) {
-  return owner_pay_.Status(relay_id);
-}
-
-Roe<RelayOwnerStatus> ConversationsHub::NodeRelayOwnerStatus(const RelayId& relay_id) {
-  return relays_.NodeRelays().OwnerStatus(relay_id);
-}
-
-Roe<NodeRelayMembers> ConversationsHub::NodeRelayOwnerMembers(const RelayId& relay_id) {
-  return relays_.NodeRelays().OwnerMembers(relay_id);
-}
-
-Roe<void> ConversationsHub::SetDelivery(const DeliveryMode mode) {
-  return relays_.NodeRelays().SetDelivery(mode);
-}
-
-DeliveryMode ConversationsHub::Delivery() {
-  return relays_.NodeRelays().Delivery();
-}
-
-std::shared_ptr<IRelayTransport> ConversationsHub::NodeClaimTransport(const NodeClaimCode& code) {
-  return relays_.NodeRelays().ClaimTransport(code);
-}
-
-std::vector<NodeRelayStatus> ConversationsHub::NodeRelays() {
-  return relays_.NodeRelays().Status();
-}
-
-Roe<void> ConversationsHub::AddOurRelay(const std::string& typed) {
-  return relays_.Add(typed);
-}
-
-Roe<void> ConversationsHub::RemoveOurRelay(const std::string& origin) {
-  return relays_.Remove(origin);
-}
-
-Roe<void> ConversationsHub::MakeOurRelayPreferred(const std::string& origin) {
-  return relays_.MakePreferred(origin);
-}
-
-Roe<LinkOffer::Shown> ConversationsHub::BeginLinkOffer() {
-  return own_account_.BeginLinkOffer();
-}
-
-void ConversationsHub::ForgetLinkOffer() {
-  own_account_.ForgetLinkOffer();
-}
-
-Roe<void> ConversationsHub::CheckCanLinkDevice() {
-  return own_account_.CheckCanLinkDevice();
-}
-
-Roe<std::string> ConversationsHub::LinkOfferCode(const std::string& scanned_or_pasted) {
-  return own_account_.LinkOfferCode(scanned_or_pasted);
-}
-
-Roe<ByteVector> ConversationsHub::SealLinkReply(const std::string& scanned_or_pasted) {
-  return own_account_.SealLinkReply(scanned_or_pasted);
-}
-
-Roe<void> ConversationsHub::ImportLinkReply(const std::string& scanned_or_pasted, const SecretText& pin) {
-  return own_account_.ImportLinkReply(scanned_or_pasted, pin);
-}
-
-Roe<std::string> ConversationsHub::OwnContactLocator() {
-  return own_account_.OwnContactLocator();
-}
-
-Roe<std::string> ConversationsHub::OwnContactCardFile() {
-  return own_account_.OwnContactCardFile();
 }
 
 Roe<ThreadMessage> ConversationsHub::ShareContact(const std::string& thread_id, const std::string& contact_id) {
@@ -3012,10 +2453,6 @@ ContactShareResult ConversationsHub::ShareContactStaged(const std::string& threa
   return result;
 }
 
-core::IDirectoryBackend& ConversationsHub::Directory() {
-  return relays_.Directory();
-}
-
 DirectoryShadowCache& ConversationsHub::DirectoryShadows() {
   return *directory_shadows_;
 }
@@ -3024,33 +2461,9 @@ PeerDisplayResolver& ConversationsHub::PeerLabels() {
   return *peer_labels_;
 }
 
-std::shared_ptr<IRegistrationClient> ConversationsHub::Registration() const {
-  return relays_.Registration();
-}
-
 std::string ConversationsHub::OwnAccountId() const {
   auto identity = identity_ ? identity_->Get() : Roe<LocalIdentity>(Error("no identity"));
   return identity ? identity->account_id : std::string();
-}
-
-RegistrationHome ConversationsHub::PreferredRegistrationHome() const {
-  return registrations_.PreferredRegistrationHome();
-}
-
-RegistrationPublishOpts ConversationsHub::RegistrationCard() {
-  return own_account_.RegistrationCard(kOwner);
-}
-
-std::shared_ptr<IBlobClient> ConversationsHub::BlobClient() const {
-  return relays_.BlobClient(kOwner);
-}
-
-std::shared_ptr<IPushDeviceClient> ConversationsHub::PushDevices() const {
-  return relays_.PushDevices(kOwner);
-}
-
-std::shared_ptr<IClientCompatClient> ConversationsHub::ClientCompat() const {
-  return relays_.ClientCompat(kOwner);
 }
 
 } // namespace pp::messaging

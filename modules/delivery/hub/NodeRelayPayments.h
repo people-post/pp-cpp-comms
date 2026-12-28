@@ -89,15 +89,11 @@ public:
   /**
    * A quote for `periods` (1 to kMaxRelayPayPeriods) of the relay's offer to friends. A quote that does not match the
    * offer is asked for again once, after the offer is read again; one that still does not match is an error. None is
-   * asked for when the offer served is older than one seen (kOfferNotCurrent).
+   * asked for when the offer served is older than one seen (kRelayOfferNotCurrent).
    */
   Roe<NodeRelayPayment> Quote(const RelayId& relay_id, uint64_t periods);
   /** The account's newest quote there, or none: shown as it is, offered for payment only when it matches the offer. */
   Roe<NodeRelayPayment> Status(const RelayId& relay_id);
-
-  /** The two codes' former names (delivery/types/NodeRelayPayment.h has them). */
-  static constexpr const char* kQuoteMismatch = kRelayQuoteMismatch;
-  static constexpr const char* kOfferNotCurrent = kRelayOfferNotCurrent;
 
 private:
   struct Relay {
