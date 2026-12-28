@@ -23,8 +23,9 @@ ThreadMessage Row(const ChatContentType type, const std::string& payload_json) {
 }
 
 TEST(SystemMessage, ThePayloadsTextIsItsTypeAndItsDetailAsAString) {
-  EXPECT_EQ(SystemMessageOf(kLeft).payload_json,
-            R"({"control_type":"call_leave","detail":"{\"call_id\":\"call:1\"}"})");
+  // Named outside the macro: MSVC cannot print a raw string that holds a backslash as a macro's argument.
+  const std::string payload = R"({"control_type":"call_leave","detail":"{\"call_id\":\"call:1\"}"})";
+  EXPECT_EQ(SystemMessageOf(kLeft).payload_json, payload);
 }
 
 TEST(SystemMessage, AnEmptyDetailIsStillNamed) {
