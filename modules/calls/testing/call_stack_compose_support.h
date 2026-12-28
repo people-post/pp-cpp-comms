@@ -219,7 +219,7 @@ struct StackSideOptions {
   std::function<std::optional<std::set<std::string>>(const std::string& group_id)> group_members;
   /** Changes the stores before the stack takes them (a session store that fails on cue, say). */
   std::function<void(CallStores&)> stores;
-  /** Changes what the stack is built with (calls_binding's own ports in place of the fakes, say). */
+  /** Changes what the stack is built with (a consumer's own ports in place of the fakes, say). */
   std::function<void(CallStackDeps&)> deps;
   /** Who may see this device's addresses (the stack's disclosure gate); unset = no gate. */
   std::optional<mesh::AddressDisclosurePolicy> disclosure;

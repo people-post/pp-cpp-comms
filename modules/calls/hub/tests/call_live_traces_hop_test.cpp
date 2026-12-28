@@ -778,7 +778,7 @@ TEST_F(GuestTwoRelaysTest, TheOwnersNumberedMoveIsFollowedAndOlderWordsAreNot) {
 }
 
 TEST_F(HopTraceTest, AMemberWhosePairFailedTakesTheRelayTheOwnerNamed) {
-  // Two answering at once (the comms consumer's lab, group_fourth_answers_late): C counts two joined, the owner (A)
+  // Two answering at once (a consumer's lab, group_fourth_answers_late): C counts two joined, the owner (A)
   // counted three, took a relay and said so by number. C's count keeps that notice from moving it (a pair call by its
   // count), but it is recorded. Then C's pair fails (the owner's take closed it): C waits for the group's relay
   // (LS009 change 1, amended) and takes the one the owner named.

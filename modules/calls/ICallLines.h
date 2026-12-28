@@ -11,7 +11,7 @@
 namespace pp::calls {
 
 /**
- * A call's line in a chat (its summary, `CallSummary`), as calls write it: a port of calls' own (`calls_binding` answers it).
+ * A call's line in a chat (its summary, `CallSummary`), as calls write it: a port of calls' own.
  * Which line, and what of an earlier one it keeps, is calls' to say. Any thread.
  */
 class ICallLines {

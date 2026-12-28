@@ -2207,7 +2207,7 @@ void CallHopPath::OnReattaching(const int attempt) {
     // S5e 6d: the seat lost and every clock paused, nobody would take an owner that died with its relay as gone.
     // Nothing heard from the owner for V067's gone window, and no newer word from it: the owner is probed (an owner
     // alive re-picks within seconds, its numbered notice long before this). The window counts from the owner's last
-    // frame, not from the loss: a relay that died is found lost only once its transport gives up (25 s in the comms
+    // frame, not from the loss: a relay that died is found lost only once its transport gives up (25 s in the
     // lab's C8), and the owner has been silent since it died.
     seat_lost_version_ = group_relay_.version;
     seat_lost_owner_ = GroupOwnerOf(call_id_);

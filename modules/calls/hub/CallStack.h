@@ -59,7 +59,7 @@ struct CallStackDeps {
   std::shared_ptr<ICallLines> lines;
   IContactBook* contacts = nullptr;
   const ILocalAccount* account = nullptr;
-  /** What a call to or from someone costs (`calls_binding`'s, over the profile's book); null: calls are free. */
+  /** What a call to or from someone costs (over the profile's price book, say); null: calls are free. */
   std::shared_ptr<ICallBilling> billing;
   /** What goes out, and what the app does for calls beside it. */
   CallDeliveryPorts delivery;

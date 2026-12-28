@@ -1,5 +1,5 @@
 // What a call's control says, byte for byte (calls/testing/CallControlRows.h), written and read, and what is refused. The
-// message that carries it is calls_binding's.
+// message that carries it is its carrier's.
 #include "calls/CallControlCodec.h"
 #include "calls/testing/CallControlRows.h"
 

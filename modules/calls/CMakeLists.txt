@@ -2,8 +2,9 @@
 # session orchestration (hub/), on pp-cpp-media's engine and devices and the live session it shares with broadcast
 # (modules/live: the media legs on the mesh are live's).
 # Includes read "calls/…", namespace pp::calls (cpp-source-layout CS001, CS006). Its targets link only what they name.
-# It includes and links nothing of the records: what it needs of them it asks through ports of its own (pp-specs
-# programs/dependency-graph DG011), which calls_binding answers. Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
+# It includes and links nothing of chats, groups or message delivery: what it needs of them it asks through ports of its
+# own (pp-specs programs/dependency-graph DG011), which whoever composes the stack answers. Nothing of it builds headless
+# (a serving node needs none of it; a call probe is never headless).
 pp_comms_module(calls)
 
 if(NOT PP_HEADLESS)

@@ -9,26 +9,25 @@ wire names, the media sessions' owner, the media legs on the mesh, `live/transpo
 the seat, the path policy, the planners' decisions, the hop's key ring — and the session's handle on the engine,
 `live/hub/`'s `LiveEngineHandle`; calls use live's names since live-sessions S5b). The calls'
 media reach the engine through media's session port (`IMediaSessionEngine`); `CallStack` builds the engine and its
-adapter (`MediaEngineAdapter`). Delivery carries its signaling; it never uses messaging. The first capability made
-repo-ready: it builds and tests with only what is below it, and reaches its host only through the ports below.
+adapter (`MediaEngineAdapter`). What carries its signaling is its host's, asked through a port. It builds and tests with
+only what is below it, and reaches its host only through the ports below.
 
 Docs: [docs/README.md](docs/README.md) (architecture, transport, projects).
 
 ## What it builds on
 
-The capability order: **base, people, net, content, delivery, pricing, conversation, live**, and the pinned
-libraries (pp-cpp-common, -crypto, -amp, -mesh, -media: the engine and the devices; googletest from
-pp-cpp-third-party; [`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)). Not messaging,
-social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
+`live`, pp-cpp-core's base, people and payment, and the pinned libraries (pp-cpp-common, -crypto, -amp, -mesh, -media:
+the engine and the devices; googletest from pp-cpp-third-party; [`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)).
+Nothing of chats, groups, message delivery or prices, nor of an app's: no include root, no link. The gate
 (`scripts/check/check_module_edges.py`) checks the includes and links, the compiler the include roots, and the
 standalone build the link closure.
 
 | Target | What | Links (besides the base) |
 |--------|------|--------------------------|
-| `pp_calls` | the call vocabulary, control codec, store ports, the call's pure hop / migration logic (attach, join, plan, SoftMigrate) | live's types and lib (`pp_live_types`, `pp_live`), delivery's records, the conversation's thread ports, core's payment, sodium |
+| `pp_calls` | the call vocabulary, control codec, store ports, the call's pure hop / migration logic (attach, join, plan, SoftMigrate) | live's types and lib (`pp_live_types`, `pp_live`), media's types, core's payment, sodium |
 | `pp_calls_testing` | calls' stores in memory (tests only) | `pp_calls` |
 | `pp_calls_audio` | the ringtone and ringback | media (`pp_media`) |
-| `pp_calls_hub` | sessions, the device, the call stack, the UI backend | media, delivery, people, `pp_mesh`, live's media legs (`pp_live_transport`) and feature level (`pp_live_hub`) |
+| `pp_calls_hub` | sessions, the device, the call stack, the UI backend | media, people, `pp_mesh`, live's media legs (`pp_live_transport`) and feature level (`pp_live_hub`) |
 
 ## Build and test it on its own
 
@@ -61,7 +60,7 @@ composition is its calls participant (with its mesh owner and its profile sessio
   (`IContactBook`), this account (`ILocalAccount`), what a call costs (`ICallBilling`), where the
   control that comes is bound (`CallInboundPort`), and the conversation a call belongs to
   (`ICallConversation`): the chat an invite lands in, a group's members, standing and copy. All but contacts and the account are ports of calls' own (an
-  app: `calls_binding` over the profile's stores; tests: the fakes in `testing/`).
+  app: over the profile's stores; tests: the fakes in `testing/`).
 
 **Delivery and the mesh** (`CallStackDeps`)
 - `CallDeliveryPorts`: send call control (one peer, many, our own other devices), grant call peers our relay, sync the inbox on a wake, note a missed group call.
@@ -105,6 +104,5 @@ composition is its calls participant (with its mesh owner and its profile sessio
 
 About 800 tests, label `capability:calls`: units in each folder's `tests/`; the call stack composed over loopback Amp
 stacks with calls' in-memory stores and its fakes for what it asks of the records, and the bed of N devices on one group
-call (`hub/tests`, `testing/call_group_bed.h`). What needs the records themselves is with the joins, in
-`calls_binding/tests`. Tests that check the app's wording of call
-lines stay with the app.
+call (`hub/tests`, `testing/call_group_bed.h`). What needs real chats and groups is
+tested by whoever answers the ports with them. Tests that check the app's wording of call lines stay with the app.
