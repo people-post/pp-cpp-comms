@@ -991,7 +991,7 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 | `modules/live/hub/LiveHopPlanning.*` | V050: planned hop at StartCall, invitee probes while ringing, accept reports, join resolution (keep / one adjustment / refuse), hop-hint member filter |
 | `modules/live/LivePathMobility.*` | k6: this device's mobility class (attachment, rebinds, override, timed re-evaluation) and each call peer's → the call's path policy; the stack reacts to a flip (caps update + re-plan) |
 | `modules/calls/CallScreen.*` | The screen model and `DecideInCallStatus` (the in-call status line, pure) |
-| `modules/media/MediaEngine.*` | Opus/H264/SDL capture; libp2p/SFU packet transport |
+| pp-cpp-media's `media/MediaEngine.*` | Opus/H264/SDL capture; libp2p/SFU packet transport |
 | `modules/live/LiveAdaptation.*` | V024 + `LiveTopology` |
 | `modules/calls/ICallSessionStore.*`, `ICallSessionReader.h` | Sessions, participants, invites (the port, and its read side; `CallStores` hands both to `CallStack`); SQLite: the app's storage |
 | `modules/calls/CallSessionQueries.*` | What a call's rows say (who is in it, who is awaited, sticky initiator, our unanswered call to a peer, a peer still to answer our 1:1); a peer's roster applied (our own row never overridden, no resurrection, no demotion) |

@@ -1,7 +1,7 @@
 # pp-cpp-comms: the comms modules — the records plane (content, delivery, pricing, conversation, account, messaging) and
-# the realtime plane (media, live, calls) — on pp-cpp-core, peer_rpc (a protocol on a node's port, one request and one
-# answer), net_binding, the records' ports bound to Amp and the mesh, calls_binding, calls' ports bound to the records, and
-# voice_binding, messaging's voice ports bound to media's devices.
+# the realtime plane (live, calls, on pp-cpp-media) — on pp-cpp-core, peer_rpc (a protocol on a node's port, one request
+# and one answer), net_binding, the records' ports bound to Amp and the mesh, calls_binding, calls' ports bound to the
+# records, and voice_binding, messaging's voice ports bound to pp-cpp-media's devices.
 #
 # An app adds this repo's cmake/ to its module path after pp-cpp-core's, includes this file, and calls
 # pp_comms_add_modules(<names>): each named module with the modules below it, in their order. This repo's own root
@@ -17,16 +17,17 @@ set(PP_CAPABILITY_BELOW_peer_rpc base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_pricing base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_account base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pricing)
-set(PP_CAPABILITY_BELOW_media "") # nothing of pp-cpp-core's, nor of this repository's
-set(PP_CAPABILITY_BELOW_live base people payment net media)
+set(PP_CAPABILITY_BELOW_live base people payment net)
 set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account)
-set(PP_CAPABILITY_BELOW_calls base people payment net media live)
+set(PP_CAPABILITY_BELOW_calls base people payment net live)
 set(PP_CAPABILITY_BELOW_net_binding base people payment net content delivery peer_rpc pricing conversation account
     messaging)
-set(PP_CAPABILITY_BELOW_calls_binding base people payment net content delivery pricing conversation media live calls)
-set(PP_CAPABILITY_BELOW_voice_binding base people payment net content delivery pricing conversation account media messaging)
+set(PP_CAPABILITY_BELOW_calls_binding base people payment net content delivery pricing conversation live calls)
+set(PP_CAPABILITY_BELOW_voice_binding base people payment net content delivery pricing conversation account messaging)
 # The order their targets need the ones below them defined first.
-set(PP_COMMS_MODULES content delivery peer_rpc pricing conversation account media live messaging net_binding calls calls_binding voice_binding)
+set(PP_COMMS_MODULES content delivery peer_rpc pricing conversation account live messaging net_binding calls calls_binding voice_binding)
+# The modules that use pp-cpp-media (cmake/PpCppMedia.cmake); the same check holds the includes of media/ to it.
+set(PP_COMMS_ON_MEDIA live calls voice_binding)
 
 include(PpCommsModule)
 
@@ -39,16 +40,16 @@ function(pp_comms_add_modules)
     endif()
     list(APPEND _pp_want ${_pp_m} ${PP_CAPABILITY_BELOW_${_pp_m}})
   endforeach()
-  # Opus is for media's engine (pp_media) and for messaging's voice messages, SDL3 for media's devices alone: a GUI build's.
-  # A headless one (live alone) builds on media's types only, and adds neither.
-  if(NOT PP_HEADLESS)
-    if("media" IN_LIST _pp_want OR "messaging" IN_LIST _pp_want)
-      include(PpCommsDependencies) # Opus
-    endif()
-    if("media" IN_LIST _pp_want)
-      include(PpCommsSdl)
-    endif()
+  # Opus here is for messaging's voice messages, a GUI build's. pp-cpp-media adds what its devices and codecs need, and
+  # is its types alone in a headless build.
+  if(NOT PP_HEADLESS AND "messaging" IN_LIST _pp_want)
+    include(PpCommsDependencies)
   endif()
+  foreach(_pp_m IN LISTS PP_COMMS_ON_MEDIA)
+    if(_pp_m IN_LIST _pp_want)
+      include(PpCppMedia)
+    endif()
+  endforeach()
   get_property(_pp_added GLOBAL PROPERTY PP_COMMS_ADDED)
   foreach(_pp_m IN LISTS PP_COMMS_MODULES)
     if(_pp_m IN_LIST _pp_want AND NOT _pp_m IN_LIST _pp_added)
@@ -61,8 +62,9 @@ endfunction()
 
 # A module's floor is what its files need (projects/records-off-network R3). Every pp_* name a target of the module links
 # must be a target when the module is added: a module is added after those below it, so a name from a module that is
-# not below it is no target in a build of the module alone (scripts/check/check_module_floors.sh configures each so),
-# and fails here instead of reaching a consumer's linker as -l<name>.
+# not below it, or from pp-cpp-media for one not on it, is no target in a build of the module alone
+# (scripts/check/check_module_floors.sh configures each so), and fails here instead of reaching a consumer's linker as
+# -l<name>.
 function(_pp_comms_check_link_names dir module)
   get_property(_pp_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
   foreach(_pp_t IN LISTS _pp_targets)

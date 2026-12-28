@@ -1,4 +1,4 @@
-# Opus, for media's audio engine and messaging's voice messages, in a GUI build only (cmake/PpComms.cmake): from
+# Opus, for messaging's voice messages, in a GUI build only (cmake/PpComms.cmake): from
 # pp-cpp-third-party at its pin (pp-specs cpp-source-layout CS020, programs/dependency-graph DG013), its module alone.
 # curl and zlib are pp-cpp-core's to add, googletest pp-cpp-third-party's.
 #

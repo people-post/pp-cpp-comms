@@ -2,7 +2,7 @@
 
 <!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-As the top-level project, the root builds the thirteen modules, pp-cpp-core's capabilities below them, and the modules'
+As the top-level project, the root builds the twelve modules, pp-cpp-core's capabilities below them, and the modules'
 tests (core's own tests run in core's CI):
 
 ```sh
@@ -13,8 +13,8 @@ ctest --test-dir build -j
 
 | Option | Default | |
 |--------|---------|---|
-| `PP_CAPABILITIES` | `net_binding;calls_binding;voice_binding` (all thirteen) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
-| `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3, from pp-cpp-sdl) and what needs them: calls, voice messages |
+| `PP_CAPABILITIES` | `net_binding;calls_binding;voice_binding` (all twelve) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
+| `PP_HEADLESS` | `OFF` | `ON` takes pp-cpp-media's types alone (no devices, no SDL3, no Opus) and leaves out what needs its engine: calls, voice messages |
 | `PP_COMMS_BUILD_TESTS` | `ON` as the top-level project, `OFF` inside another | the tests and the `testing/` kits (`OFF` on iOS and Android); `PP_BUILD_TESTS` and `PP_COMMS_TESTS`, the old names, are no longer read |
 | `PP_COMMS_BUILD_LAB` | `OFF` | the lab's node, `pp-comms-lab-node` (with the `testing/` kits it needs; `tools/lab/README.md`) |
 | `PP_COMMS_WARNINGS_AS_ERRORS` | the build's `PP_WARNINGS_AS_ERRORS` when set, else on only as the top-level project | `-Werror` / `/WX` on this repo's targets |
@@ -52,8 +52,8 @@ Add the repository's root, at a release tag (pp-specs
 [cpp-source-layout § 8](https://github.com/people-post/pp-specs/blob/main/programs/cpp-source-layout/README.md)):
 
 ```cmake
-set(PP_CAPABILITIES live)   # the modules it needs, each with what is below it (default: all ten)
-set(PP_HEADLESS ON)         # no media devices (SDL3), no calls
+set(PP_CAPABILITIES live)   # the modules it needs, each with what is below it (default: all)
+set(PP_HEADLESS ON)         # media's types alone (no devices, no SDL3), no calls
 include(FetchContent)
 FetchContent_Declare(pp_cpp_comms
   GIT_REPOSITORY https://github.com/people-post/pp-cpp-comms.git
@@ -72,8 +72,9 @@ What it needs and what it reads:
   BoringSSL needs (`ASM_NASM`; see pp-cpp-crypto's docs/BUILD.md); on Apple, Objective-C++ (`OBJCXX`) for media's
   devices and voice messages unless headless. **C++20**.
 - **The libraries below it:** pp-cpp-common, pp-cpp-crypto, pp-cpp-mesh-types, pp-cpp-amp, pp-cpp-mesh, pp-cpp-core,
-  and unless headless pp-cpp-sdl and pp-cpp-third-party (its Opus, from v1.3.0). A build that pinned one first (`pp_pin`)
-  keeps its tag; `pp_pins_from(pp-cpp-comms)` takes this repository's whole set, the one its CI tested (CS017);
+  pp-cpp-media, and unless headless what media's devices need (pp-cpp-sdl) and pp-cpp-third-party (its Opus, from
+  v1.3.0). A build that pinned one first (`pp_pin`) keeps its tag; `pp_pins_from(pp-cpp-comms)` takes this repository's
+  whole set, the one its CI tested (CS017);
   otherwise its pins ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)) are fetched.
 - **Shared libraries:** a googletest (`GTest::gtest`), zlib (`ZLIB::ZLIB`) or Opus (`Opus::opus`) the build already has
   is used as it is, so define them where this repository can see them (at the root, or `IMPORTED GLOBAL`). Opus and
@@ -103,11 +104,11 @@ neither pp-cpp-amp nor pp-cpp-mesh since v3.0.0: `cmake/PpCommsMesh.cmake` adds 
 (delivery, live, messaging, calls), through `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake`. They are this repo's
 own; when another build adds this one, that build's own modules come first on its module path and are the ones loaded.
 
-Media's devices take SDL3 from **pp-cpp-sdl** (pp-specs cpp-source-layout CS022), pinned here and added by
-`cmake/PpCommsSdl.cmake` for a GUI build. A build that added pp-cpp-sdl already (an app, or pp-cpp-ui before this repo)
-keeps it, with the SDL options it set; any other SDL3 stops the configure, since it lacks pp's patches. This repo sets
-no SDL option: media needs camera and audio, which are on by pp-cpp-sdl's defaults, so a build that turns either off
-before adding it leaves media without that device.
+**pp-cpp-media** is added by `cmake/PpCppMedia.cmake` when a module that uses it is built (live, calls, voice_binding;
+`PP_COMMS_ON_MEDIA`), unless the build has it already. Headless, it is its types alone; with this build's tests, its test
+kit comes too (`PP_MEDIA_TESTING`). Its own pins bring pp-cpp-sdl: a build that added pp-cpp-sdl already keeps it, and
+any other SDL3 stops the configure (pp-cpp-media's docs/BUILD.md). A build cannot hold two copies of media: before
+v0.94.0 this repository built its own, so a build moves to v0.94.0 and to pp-cpp-media together.
 
 ## CI
 
@@ -142,7 +143,7 @@ cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COM
   -DCMAKE_CXX_COMPILER=clang++ -DPP_SANITIZE=address,undefined
 cmake --build build-san
 ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS=suppressions=$PWD/cmake/lsan-suppressions.txt \
-  ctest --test-dir build-san -j --timeout 900 -LE "matrix-full|membership-full|ar4-random"
+  ctest --test-dir build-san -j --timeout 900 -LE membership-full
 ```
 
 `cmake/sanitizer-ignorelist.txt` (Clang) and `cmake/lsan-suppressions.txt` list code outside this repo whose reports
@@ -176,7 +177,8 @@ CI's lint job runs, and each can run locally:
 
 | Script | Holds |
 |--------|-------|
-| `scripts/check/check_module_edges.py` | each module includes only itself, the modules and core capabilities below it, and the pinned libraries; the records include nothing of the realtime half |
+| `scripts/check/check_module_edges.py` | each module includes only itself, the modules and core capabilities below it, and the pinned libraries; the records include nothing of the realtime half or of pp-cpp-media |
+| `scripts/check/check_media_interface.py <source>` | what is included of pp-cpp-media is its public surface: `types/`, its `interface.txt`, and from tests its `testing/` (`<source>`: its tree at the pin; the floors check fetches one) |
 | `scripts/check/tests_left_out.py --self-test` | the rule for the tests a pull request leaves out: none that what it changes can reach |
 | `scripts/check/check_text_keys.py` | each module declares the catalog keys it passes to `Localized()` |
 | `scripts/check/check_platform_ifdefs.sh` | OS `#ifdef`s only in the platform backends (`*_Win32.*`, `*_Darwin.*`, …) |

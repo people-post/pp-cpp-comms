@@ -2,15 +2,15 @@
 """Each module includes only what it builds on.
 
 A module's files (modules/<name>/, tests included) may include its own headers, the modules below it, pp-cpp-core's
-capabilities below it, and pp-cpp-common and -crypto. Amp and the mesh (amp/, mesh/, mesh/types/) are the binding
-modules' (net_binding, peer_rpc, live); elsewhere no file includes amp/ or the mesh proper (the records' list and calls'
+capabilities below it, and pp-cpp-common and -crypto. pp-cpp-media (media/) is for the modules PP_COMMS_ON_MEDIA names
+in cmake/PpComms.cmake. Amp and the mesh (amp/, mesh/, mesh/types/) are the binding modules' (net_binding, peer_rpc, live); elsewhere no file includes amp/ or the mesh proper (the records' list and calls'
 closed empty, projects/records-off-network and projects/calls-through-live), and an include of mesh/types/ must be on
 [mesh-types] of scripts/check/network_includes.txt, which only shrinks: an entry its file no longer includes fails, so
 does an include not on it. There is never another list: a new file that needs either goes into a binding module, or the
 design changes first. One header is a shared word, on no list: the media channel byte (mesh/types/MediaChannel.h),
-which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). Of core/product/,
-one header: the host's mesh settings (HOST_SETTINGS). SDL
-(<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
+which pp-cpp-media labels its packets with, live carries and calls read (projects/calls-through-live CT005). Of
+core/product/, one header: the host's mesh settings (HOST_SETTINGS). SDL
+(<SDL3/…>) is pp-cpp-media's alone: no file here includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure). An include in angle
 brackets is held to the same rules when its first folder is a module, pp-cpp-core or the network: modules/ is on every
@@ -19,7 +19,7 @@ module's include path, so it compiles just as well.
 The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, and the
 realtime half on nothing of the records, their tests with them. Two modules join them, and they alone include both
 (JOIN): calls_binding, of calls its vocabulary and its ports and never calls/hub/, so that no rule of a call moves there;
-and voice_binding, messaging's voice on media's devices, of messaging its voice/ alone. Their tests may include more.
+and voice_binding, messaging's voice on pp-cpp-media's devices, of messaging its voice/ alone. Their tests may include more.
 
 The key to what only the owner does to a part (OWNER_KEY) is included by source files alone, in the whole repository: a
 header that included it would hand it to every page that reaches that header. What it guards is messaging/hub/tests/
@@ -51,10 +51,12 @@ CORE = {
 LIBRARIES = {"common", "crypto"}
 # Amp and the mesh: the binding modules include them freely; any other file only by an entry of network_includes.txt.
 NETWORK = {"amp", "mesh"}
+# pp-cpp-media's include folder.
+MEDIA = "media"
 BINDING = {"net_binding", "peer_rpc", "live"}
 LISTS = {"mesh-types"}
 # A mesh header a module may include by name (CT005): one word with no behaviour, the same in every module that has it.
-SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
+SHARED_WORDS = {"mesh/types/MediaChannel.h": {"calls"}}
 # The one header of core/product/ a module may include, by name: the host's mesh settings as values, which the app hands
 # to the modules that run on its mesh (pp-specs programs/dependency-graph DG008, 2.4). The rest of product/ is the apps'.
 HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
@@ -65,7 +67,7 @@ OWNER_KEY = "delivery/hub/OwnerKey.h"
 HEADER = (".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp")
 
 
-REALTIME = {"media", "live", "calls"}
+REALTIME = {"live", "calls"}
 # Knows both halves, and is part of neither: what each may include of the module whose ports it answers, tests left out.
 JOIN = {
     "calls_binding": ("calls", re.compile(r"^calls/(?!hub/)"), "of calls it takes the vocabulary and the ports alone"),
@@ -109,6 +111,17 @@ def below() -> dict[str, set[str]]:
     return table
 
 
+def on_media() -> set[str]:
+    """The modules that may include pp-cpp-media: some of the realtime half and of what joins the halves, no other."""
+    named = re.search(r"^set\(PP_COMMS_ON_MEDIA\s+([^)]*)\)", (ROOT / "cmake" / "PpComms.cmake").read_text(encoding="utf-8"), re.M)
+    if not named:
+        sys.exit("cmake/PpComms.cmake: no PP_COMMS_ON_MEDIA")
+    modules = set(named.group(1).split())
+    if other := sorted(modules - REALTIME - set(JOIN)):
+        sys.exit(f"cmake/PpComms.cmake: PP_COMMS_ON_MEDIA names {', '.join(other)}: the records build on nothing of media")
+    return modules
+
+
 def across_the_halves(table: dict[str, set[str]]) -> list[str]:
     """What the table may not say: a half on the other half, or any module, a joining one too, on a joining one."""
     records = set(table) - REALTIME - set(JOIN)
@@ -122,7 +135,7 @@ def across_the_halves(table: dict[str, set[str]]) -> list[str]:
 
 def includes_of(text: str, modules: set[str]) -> list[str]:
     """The includes of `text` the rules hold: every quoted one, and one in <…> whose first folder is one of ours."""
-    ours = modules | NETWORK | {"core"}
+    ours = modules | NETWORK | {"core", MEDIA}
     return QUOTED.findall(text) + [header for header in ANGLED.findall(text) if header.split("/", 1)[0] in ours]
 
 
@@ -158,6 +171,7 @@ def self_test() -> int:
         ("  #  include <content/types/a.h>  // why", ["content/types/a.h"]),
         ("#import <content/a.h>", ["content/a.h"]),
         ("#include<mesh/a.h>\n#include <core/base/a.h>", ["mesh/a.h", "core/base/a.h"]),
+        ('#include <media/a.h>\n#include "media/types/b.h"', ["media/types/b.h", "media/a.h"]),
         ("#include <vector>\n#include <gtest/gtest.h>\n#include <contents/a.h>", []),
         ("// #include <content/a.h>", []),
     ):
@@ -171,13 +185,12 @@ def self_test() -> int:
         wrong = 1
     joining = sorted(JOIN)
     for one, on in (
-        ("messaging", "media"),
+        ("messaging", "live"),
         ("net_binding", "live"),
         ("content", "calls"),
         ("calls", "content"),
         ("live", "conversation"),
-        ("media", "delivery"),
-        *((one, on) for one in ("messaging", "calls", "live", "media") for on in joining),
+        *((one, on) for one in ("messaging", "calls", "live") for on in joining),
         *((one, on) for one in joining for on in joining if one != on),
     ):
         if across_the_halves(table | {one: table[one] | {on}}) != [f"{one} is said to build on {on}"]:
@@ -195,6 +208,7 @@ def main() -> int:
     modules = set(table)
     if across := across_the_halves(table):
         sys.exit("cmake/PpComms.cmake: " + "; ".join(across) + ": neither half builds on the other, and nothing on what joins them")
+    media_users = on_media()
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
@@ -208,9 +222,8 @@ def main() -> int:
             continue
         allowed = table[own]
         text = (ROOT / rel).read_text(encoding="utf-8", errors="ignore")
-        if own != "media":
-            for header in SDL.findall(text):
-                wrong.append(f"{rel}: {own} includes <{header}> (SDL is media's: reach the platform through media)")
+        for header in SDL.findall(text):
+            wrong.append(f"{rel}: {own} includes <{header}> (SDL is pp-cpp-media's: reach the platform through media)")
         for header in includes_of(text, modules):
             if "/" not in header:
                 continue  # beside the file
@@ -234,6 +247,10 @@ def main() -> int:
                     wrong.append(f"{rel}: {header} is on [{listed[key]}]: " + (f"belongs on [{want}]" if want else "no list may hold it"))
                 seen.add(key)
                 continue
+            if top == MEDIA:
+                if own not in media_users:
+                    wrong.append(f"{rel}: {own} includes {header} (it is not on pp-cpp-media: PP_COMMS_ON_MEDIA)")
+                continue
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
@@ -247,7 +264,7 @@ def main() -> int:
                 if not any(folder in CORE[c] for c in allowed if c in CORE):
                     wrong.append(f"{rel}: {own} includes {header} (core/{folder} is not below {own})")
                 continue
-            wrong.append(f"{rel}: {own} includes {header} (not a module, pp-cpp-core or a pinned library)")
+            wrong.append(f"{rel}: {own} includes {header} (not a module, pp-cpp-core, pp-cpp-media or a pinned library)")
     everything = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
     for rel in everything:
         if rel.endswith(HEADER) and hands_out_the_key(rel, (ROOT / rel).read_text(encoding="utf-8", errors="ignore")):

@@ -4,7 +4,7 @@ The calls module (`modules/calls`, includes `calls/…`, namespace `pp::calls`).
 
 1:1 and group audio / video calls: the call vocabulary and its store ports (`calls/`), the call's sounds
 (`calls/audio/`) and the session orchestration and composition root (`calls/hub/`: `CallStack`, `CallUiBackend`),
-on media's engine and devices and the live session it shares with broadcast (`modules/live`: the leg's health and
+on pp-cpp-media's engine and devices and the live session it shares with broadcast (`modules/live`: the leg's health and
 wire names, the media sessions' owner, the media legs on the mesh, `live/transport/`, the pure session logic —
 the seat, the path policy, the planners' decisions, the hop's key ring — and the session's handle on the engine,
 `live/hub/`'s `LiveEngineHandle`; calls use live's names since live-sessions S5b). The calls'
@@ -16,8 +16,8 @@ Docs: [docs/README.md](docs/README.md) (architecture, transport, projects).
 
 ## What it builds on
 
-The capability order: **base, people, net, content, delivery, pricing, conversation, media, live**, and the pinned
-libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-sdl for media's devices; Opus and googletest from
+The capability order: **base, people, net, content, delivery, pricing, conversation, live**, and the pinned
+libraries (pp-cpp-common, -crypto, -amp, -mesh, -media: the engine and the devices; googletest from
 pp-cpp-third-party; [`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)). Not messaging,
 social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
 (`scripts/check/check_module_edges.py`) checks the includes and links, the compiler the include roots, and the
@@ -83,8 +83,8 @@ composition is its calls participant (with its mesh owner and its profile sessio
 - The ring: `CallRingtone::SetRingSoundPath` (the host resolves its asset), `CallRingtone::OutputPorts` (the phone's
   ringer mode, the vibration).
 
-**The platform — through media** ([`media/AudioSession.h`](../media/AudioSession.h),
-[`media/MediaHost.h`](../media/MediaHost.h))
+**The platform — through media** ([`media/AudioSession.h`](https://github.com/people-post/pp-cpp-media/blob/main/src/media/AudioSession.h),
+[`media/MediaHost.h`](https://github.com/people-post/pp-cpp-media/blob/main/src/media/MediaHost.h))
 - **Audio route:** the host's speaker button drives media's session (`SupportsSpeakerToggle`, `IsSpeakerphoneOn`,
   and the Call claim's output choice: `AudioOwner::SetOutputChoice`, or `SetOutputChoiceAndWait` inside
   `MediaEngine::RequestAudioRouteChange`'s apply, where Android routes with the mic closed; `SetSpeakerphoneOn` and
