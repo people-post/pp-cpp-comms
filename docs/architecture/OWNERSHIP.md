@@ -24,18 +24,13 @@ request that adds the capture.
 | | `groups_lifetime_` | not queued: `WithGroups` runs its step under a bound call, so `CloseGroups` waits for a step that saw the groups open | `CloseGroups`, `InvalidateAndWait` |
 | `messaging::MeshDeliveryOrchestrator` (`hub/`) | `copies_lifetime_` | the copy-accepted hook (`CopyAcceptedHook`) and the "messages changed" UI post | the destructor, `InvalidateAndWait` |
 
-One owner uses a ticket without capturing itself: `calls::CallStack`'s `chrome_self_` binds the chrome refresh posted
-to the UI thread (a copy of the app's callback). The destructor, `ResetSessionsOnOwner` and `Shutdown` invalidate it,
-so a queued refresh never runs after them.
-
 ## Tickets borrowed from below
 
 pp-cpp-mesh's `MeshConnectivity` owns the ticket for the objects a mesh stop replaces (`ObjectsToken`,
-`ObjectsSnapshot`); the list it belongs on is mesh's. Two places here carry it into work they queue, so the work does
+`ObjectsSnapshot`); the list it belongs on is mesh's. One place here carries it into work it queues, so the work does
 nothing once a stop replaced those objects:
 
 - `delivery::PeerPort` (`peer_rpc/PeerPort.cpp`), `MeshPorts::Prefetch`: the association it posts to the mesh lane.
-- `live::LiveHopRelayDeps::objects_alive` (`live/hub/LiveHopRelayDeps.h`; CALLS.md, A2): the relay deps' objects.
 
 ## Weak, not a ticket (rule 5)
 
@@ -51,6 +46,3 @@ Messaging's two transports are also shared outward: `messaging::PeerTransports` 
 upload's options) keeps a `std::weak_ptr`; a call or a started job locks it and holds it to its end. `Detach` stops them
 and lets go: a stopped transport is an empty shell (no port, no callback into the hub's side, no profile key) whose every
 call answers "detached" at once, and the last holder frees it on any thread. `Detach` waits for no one.
-
-Where the rules show up in checks: `check_owner_runners.sh` keeps posting, scheduling and waiting to a hub's runner
-(AGENTS.md).

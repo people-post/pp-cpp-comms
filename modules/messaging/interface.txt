@@ -33,7 +33,7 @@ hub/MessagingContactsPorts.h
 hub/MessagingUiPorts.h
 hub/MessagingCompatPorts.h
 # Voice messages and sound files, which the screens drive: recording and playing a clip, the gesture and touch-and-hold,
-# the clip's file, the system's player for sound files. The microphone, the speaker and the audio session: voice_binding's.
+# the clip's file, the system's player for sound files. The microphone, the speaker and the audio session: the app's.
 voice/VoicePlayer.h
 voice/VoiceRecorder.h
 voice/VoiceGesture.h

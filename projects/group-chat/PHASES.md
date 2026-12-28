@@ -101,10 +101,10 @@ Accepted 2026-11-05 (Hongwei), revised the same day after review (statement plus
 - [x] gtests `group_invite_links_test` (the link's text and malformed ones, the hash, the wire, each refusal, the rate, the uses, a link dying with its maker, the drafts, the join record), `group_roster_rules_test` (ended links, uses and the fold), `LinkJoinBundleIngestTest`
 - [ ] Lab (written, not yet run): `join_by_link` (a member's link, a stranger with no contacts joins, the full roster, the use counted), `refused_links` (revoked by the owner, expired, a maker who left; a wrong secret gets no answer)
 
-**Guests in a group's call ([calls V062](../p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins))** — after o1 and o4
+**Guests in a group's call ([calls V062](https://github.com/people-post/pp-cpp-realtime/blob/main/projects/p2p-av-calls/DECISIONS.md#v062--guests-in-a-groups-call-labelled-brought-by-members-removed-by-owner-and-admins))** — after o1 and o4
 - [x] `guest` / `brought_by` on the mid-call invite in a group's call
 - [x] Only members allowed to invite bring guests; each participant's device checks
 - [x] `call_remove` for guests from the owner / admins; key rotates without them; their device leaves
 - [x] A guest added to the group by whoever may invite under the preset since o4 (`GroupAllows(Invite, …)`)
-- [x] [CALLS.md](../../docs/architecture/CALLS.md) updated when it ships
+- [x] [CALLS.md](https://github.com/people-post/pp-cpp-realtime/blob/main/docs/architecture/CALLS.md) updated when it ships
 - [ ] Lab `group_call_guest` run (registered; Bob brings Erin, a member's remove refused, the owner's rotates the key, no rejoin by herself)

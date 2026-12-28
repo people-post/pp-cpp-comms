@@ -63,7 +63,7 @@ if(NOT PP_HEADLESS)
   pp_add_test_subdirectory(tests)
 
   # Voice messages: recording and playing a clip as Ogg Opus, and the touch-and-hold gesture. The microphone and the
-  # speaker come through ports (IVoiceCaptureSource, IVoicePlaybackSink), which voice_binding answers.
+  # speaker come through ports (IVoiceCaptureSource, IVoicePlaybackSink), which the app answers.
   pp_comms_add_library(pp_messaging_voice
     SOURCES
       voice/AudioContainerSniff.cpp

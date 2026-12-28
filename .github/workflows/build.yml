@@ -1,8 +1,7 @@
 name: build
 
 # The comms modules on every platform they ship on: Linux, macOS and Windows build and run the tests; Linux also builds
-# headless (live and the records plane, without media's devices); iOS and Android build the libraries. `changes` plans
-# the run:
+# headless (the modules' vocabulary alone); iOS and Android build the libraries. `changes` plans the run:
 # - none: docs alone (lint still runs);
 # - draft: a draft PR builds the Linux Release job alone, the same job (and cache) as the full run's Linux leg;
 # - full: everything (every platform, the phones, the sanitizers, the consumer) for a PR marked ready, a draft PR
@@ -39,7 +38,7 @@ jobs:
       - name: Install ripgrep, clang-format 23.1.5, and what a module's configure needs
         run: |
           sudo apt-get update
-          sudo apt-get install -y ripgrep ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
+          sudo apt-get install -y ripgrep ninja-build libssl-dev
           pipx install clang-format==23.1.5
       - name: Module edges (each module includes only what it builds on; Amp and the mesh on shrinking lists)
         run: python3 scripts/check/check_module_edges.py --self-test && python3 scripts/check/check_module_edges.py
@@ -47,14 +46,10 @@ jobs:
         run: python3 scripts/check/tests_left_out.py --self-test
       - name: Module floors (each module configures alone, linking only what is below it)
         run: ./scripts/check/check_module_floors.sh "$RUNNER_TEMP/floors"
-      - name: Media's interface (of pp-cpp-media, its public surface alone; at the pin, as the floors fetched it)
-        run: python3 scripts/check/check_media_interface.py "$RUNNER_TEMP/floors/_deps/pp_cpp_media-src"
       - name: Text keys (each module declares the catalog keys it names)
         run: python3 scripts/check/check_text_keys.py
       - name: Platform ifdef locations
         run: ./scripts/check/check_platform_ifdefs.sh
-      - name: Owner runners
-        run: ./scripts/check/check_owner_runners.sh
       - name: pp-cpp-core's CMake copies (the files a root loads before fetching it)
         run: ./scripts/check/check_core_cmake_copies.sh
       - name: PpFetchPin is pp-cpp-common's (at the pin)
@@ -161,7 +156,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ccache ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
+          sudo apt-get install -y ccache ninja-build libssl-dev
 
       - name: Install Windows deps
         if: runner.os == 'Windows'
@@ -245,10 +240,8 @@ jobs:
         shell: bash
         run: |
           ccache --zero-stats || true
-          # Linux also builds the lab's node (tools/lab), so a change that breaks it is found here, not by the nightly.
           cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_COMPILER_CACHE=ON \
-            -DPP_HEADLESS=${{ matrix.headless && 'ON' || 'OFF' }} \
-            -DPP_COMMS_BUILD_LAB=${{ matrix.name == 'linux' && 'ON' || 'OFF' }}
+            -DPP_HEADLESS=${{ matrix.headless && 'ON' || 'OFF' }}
 
       - name: Build
         shell: bash
@@ -266,10 +259,9 @@ jobs:
             export HOME="$RUNNER_TEMP/test-home"
             mkdir -p "$HOME"
           fi
-          # The membership bed's larger seeded set (label membership-full) is run by hand: `ctest -L membership-full`.
           echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
           ctest --test-dir build -C Release -j --output-on-failure --timeout 600 \
-            -LE "membership-full${LEFT_OUT:+|$LEFT_OUT}"
+            ${LEFT_OUT:+-LE "$LEFT_OUT"}
 
       - name: ccache stats
         if: always()
@@ -375,8 +367,6 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
-  # A product that uses only live adds this repository the documented way (docs/BUILD.md; pp-specs cpp-source-layout
-  # CS019), with its own googletest and zlib: built and run, then configured again with this repository's tests on.
   # The whole ctest on an ASan+UBSan+LSan build (cmake/Sanitizers.cmake), wherever a desktop build is planned. Its own
   # ccache (sanitized objects differ from Release ones).
   sanitizers:
@@ -392,7 +382,7 @@ jobs:
       - name: Install Linux deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ccache clang ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
+          sudo apt-get install -y ccache clang ninja-build libssl-dev
 
       - name: ccache directory and key
         run: |
@@ -424,14 +414,12 @@ jobs:
         env:
           # Leaks too (LeakSanitizer, on by default on Linux); what is not reported is listed in the file.
           ASAN_OPTIONS: detect_leaks=1
-          LSAN_OPTIONS: suppressions=${{ github.workspace }}/cmake/lsan-suppressions.txt
           UBSAN_OPTIONS: print_stacktrace=1
           LEFT_OUT: ${{ needs.changes.outputs.left_out }}
-        # As the build job's: the membership bed's larger seeded set is run by hand.
         run: |
           echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
           ctest --test-dir build -j --output-on-failure --timeout 900 \
-            -LE "membership-full${LEFT_OUT:+|$LEFT_OUT}"
+            ${LEFT_OUT:+-LE "$LEFT_OUT"}
 
       - name: ccache stats
         if: always()
@@ -444,63 +432,8 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
-  # The fuzz targets (pp-specs cpp-source-layout CS027; docs/BUILD.md § Fuzz targets) under libFuzzer, ASan and UBSan:
-  # each runs its seeds and a fixed number of inputs from a fixed seed, so the same code gives the same result. Every
-  # other build replays the seeds as ordinary tests.
-  fuzz:
-    needs: changes
-    if: needs.changes.outputs.plan == 'full'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CCACHE_COMPRESSLEVEL: 5
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Linux deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ccache clang ninja-build
-
-      - name: ccache directory and key
-        run: |
-          mkdir -p .cache/ccache
-          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
-          echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
-
-      - name: Restore ccache
-        id: ccache-restore
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-${{ github.sha }}
-          restore-keys: |
-            Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-
-            Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
-
-      # Headless: no target needs media's devices.
-      - name: Configure
-        run: |
-          flags="-fsanitize=fuzzer-no-link"
-          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_HEADLESS=ON \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
-            -DPP_FUZZ=ON -DPP_SANITIZE=address,undefined -DPP_COMPILER_CACHE=ON
-
-      - name: Build the fuzz targets
-        run: cmake --build build --target pp_fuzz_targets -j "$(cmake -P cmake/HostCores.cmake)"
-
-      - name: Run them
-        env:
-          UBSAN_OPTIONS: print_stacktrace=1
-        run: ctest --test-dir build -L fuzz -j --output-on-failure --no-tests=error
-
-      - name: Save ccache
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
-
+  # A product that uses the records adds this repository the documented way (docs/BUILD.md; pp-specs cpp-source-layout
+  # CS019), with its own googletest and zlib: built and run, then configured again with this repository's tests on.
   consumer:
     needs: changes
     if: needs.changes.outputs.plan == 'full'
@@ -514,12 +447,12 @@ jobs:
           sudo apt-get install -y ninja-build
       - name: Configure, build and run the consumer
         run: |
-          cmake -S cmake/consumers/live -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-consumer -j "$(cmake -P cmake/HostCores.cmake)" --target pp_comms_live_consumer
-          ./build-consumer/pp_comms_live_consumer
+          cmake -S cmake/consumers/records -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-consumer -j "$(cmake -P cmake/HostCores.cmake)" --target pp_comms_records_consumer
+          ./build-consumer/pp_comms_records_consumer
       - name: Configure it with this repository's tests on
         run: |
-          cmake -S cmake/consumers/live -B build-consumer-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          cmake -S cmake/consumers/records -B build-consumer-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPP_COMMS_BUILD_TESTS=ON
 
   # The run checked against its plan: each planned job passed, each unplanned one was skipped. A job planned yet skipped
@@ -530,7 +463,7 @@ jobs:
   required:
     name: ${{ github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full') && 'draft' || 'required' }}
     if: ${{ always() && !(cancelled() && github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full')) }}
-    needs: [lint, changes, build, sanitizers, fuzz, ios, android, consumer]
+    needs: [lint, changes, build, sanitizers, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job ran as planned
@@ -543,7 +476,7 @@ jobs:
           case "$PLAN" in
             none) planned='lint changes' ;;
             draft) planned='lint changes build' ;;
-            full) planned='lint changes build sanitizers fuzz ios android consumer' ;;
+            full) planned='lint changes build sanitizers ios android consumer' ;;
             *) echo "::error::changes gave no plan"; exit 1 ;;
           esac
           if [ "$PLAN" = draft ] && [ "$STATE" != draft ]; then

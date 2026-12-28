@@ -485,7 +485,7 @@ public:
   /**
    * A device of `account_id` was unlinked: its newest card no longer lists it (ours included, on every device of ours
    * that learns the card; never for this device itself). Told on a worker, once per card. Set by the app before
-   * messaging starts (its calls: a live call's key moves on, CallStack::OnAccountDevicesRemoved); nullptr clears it.
+   * messaging starts (its calls: a live call's key moves on); nullptr clears it.
    */
   void SetOnAccountDevicesRemoved(std::function<void(const std::string& account_id)> callback);
 

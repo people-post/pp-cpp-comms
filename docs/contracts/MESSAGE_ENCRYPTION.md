@@ -206,7 +206,7 @@ messages and the at-rest store use is pp-cpp-core's (`core/crypto/`); generic pi
 | `EnvelopeSigner` | `modules/delivery` | Envelope v4 signed bytes, signing, the receiver's order |
 | `IPeerSessionStore` | `modules/delivery/types` (the app fills it on SQLite) | PSK + retired epochs + public `key_scope` / conversation KEM on `chat_targets` |
 | `AttachmentContentCipher` | `modules/content` | Per-file attachment key and AEAD |
-| `MediaKeyWrap` | `modules/live` | A broadcast's media key wrapped for a viewer (a call's key rides its lane copy, M024) |
+| `MediaKeyWrap` | [pp-cpp-realtime](https://github.com/people-post/pp-cpp-realtime)'s `modules/live` | A broadcast's media key wrapped for a viewer (a call's key rides its lane copy, M024) |
 | `MessageCipher` | pp-cpp-core `core/crypto` | AEAD encrypt/decrypt |
 | `EncryptedPayload` | pp-cpp-core `core/crypto` | Blob codec + base64 |
 | `ReplayWindow` | pp-cpp-crypto (`crypto/ReplayWindow.h`) | Seq acceptance helper (D013 classifier, `conversation/E2eIngestClassifier`, is authoritative); in memory, so the classifier starts it at the persisted `contiguous_peer_seq` (`CatchUpTo`) |

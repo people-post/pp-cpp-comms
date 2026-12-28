@@ -87,10 +87,10 @@ def self_test(table: dict[str, set[str]]) -> int:
             wrong.append(f"{what}: leaves out {sorted(out)}")
 
     expect("no files", [], lambda out: not out)
-    expect("documents alone", ["docs/BUILD.md", "modules/live/docs/a.md"], lambda out: not out)
-    expect("a document beside", ["modules/live/README.md", "modules/content/a.cpp"], lambda out: out == {"live", "calls"})
-    expect("a move between halves", ["modules/content/a.cpp", "modules/live/a.cpp"], lambda out: "live" not in out)
-    for path in ("cmake/PpPins.cmake", "CMakeLists.txt", "scripts/check/x.sh", "tools/lab/x.cpp", "modules/new/x.cpp", "modules/x.cmake"):
+    expect("documents alone", ["docs/BUILD.md", "modules/content/docs/a.md"], lambda out: not out)
+    expect("a document beside", ["modules/messaging/README.md", "modules/account/a.cpp"], lambda out: "conversation" in out)
+    expect("a move between modules", ["modules/account/a.cpp", "modules/pricing/a.cpp"], lambda out: not out & {"account", "pricing"})
+    for path in ("cmake/PpPins.cmake", "CMakeLists.txt", "scripts/check/x.sh", "tools/x.cpp", "modules/new/x.cpp", "modules/x.cmake"):
         expect(path, ["modules/content/a.cpp", path], lambda out: not out)
     for module in sorted(modules):
         reached = {module} | {m for m in modules if module in table[module] or module in table[m]}
@@ -111,21 +111,14 @@ def self_test(table: dict[str, set[str]]) -> int:
         names = names_of([{"filename": "CMakeLists.txt", "patch": patch}])
         if bool(names) != counts:
             wrong.append(f"{what} of the root CMakeLists.txt: {names}")
-    one = {"filename": "modules/content/a.cpp"}
+    one = {"filename": "modules/net_binding/a.cpp"}
     release = {"filename": "CMakeLists.txt", "patch": f"{was}\n{now}"}
     if not left_out_by([one, release], table) or left_out_by([one] * (MOST_LISTED - 1) + [release], table):
         wrong.append("a list cut off: counted after the release commit's file was dropped")
     if names_of([{"filename": "a", "previous_filename": "b"}]) != ["a", "b"]:
         wrong.append("a file that moved: not both names")
-    # What DG011 says, in its own words.
-    records = modules - {"live", "calls", "calls_binding", "voice_binding"}
-    expect("records alone", [f"modules/{m}/a.cpp" for m in records], lambda out: out == {"live", "calls"})
-    expect("live alone", ["modules/live/a.cpp"], lambda out: out >= records)
-    expect("calls alone", ["modules/calls/a.cpp"], lambda out: out >= records)
-    for side in sorted(modules - {"peer_rpc", "account", "messaging", "net_binding", "voice_binding"}):
-        expect(f"{side}, which the binding joins", [f"modules/{side}/a.cpp"], lambda out: "calls_binding" not in out)
-    for side in ("messaging", "voice_binding"):
-        expect(f"{side}, which the voice binding joins", [f"modules/{side}/a.cpp"], lambda out: "voice_binding" not in out)
+    expect("content, below all the rest", ["modules/content/a.cpp"], lambda out: not out)
+    expect("net_binding, on all the rest", ["modules/net_binding/a.cpp"], lambda out: out == modules - {"net_binding"})
     for line in wrong:
         print(f"FAIL: {line}")
     if not wrong:

@@ -9,7 +9,7 @@
 #include <fstream>
 #include "messaging/types/Names.h"
 
-// No test here opens a speaker or a microphone: the sink is recorded in memory (voice_binding's tests play
+// No test here opens a speaker or a microphone: the sink is recorded in memory (the app's tests play
 // through the devices).
 
 namespace pp::messaging {

@@ -16,7 +16,7 @@ struct AndroidVoicePlatform {
 };
 
 /**
- * Gives them, once, at the app's start (voice_binding's BindAndroidVoice). Until then no sound file plays and no tags are
+ * Gives them, once, at the app's start (the app's code that binds voice to the phone). Until then no sound file plays and no tags are
  * read, as when Android has no environment to give; the first ask then says so in the log. `platform` lasts as long as the
  * process: any thread may be reading it, also while this is called.
  */
