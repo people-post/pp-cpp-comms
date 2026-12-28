@@ -103,7 +103,8 @@ composition is its calls participant (with its mesh owner and its profile sessio
 
 ## Tests
 
-761 tests, label `capability:calls`: units in each folder's `tests/`, and the call stack composed over loopback Amp
-stacks with calls' in-memory stores and its fakes for what it asks of the records (`hub/tests`); over the records themselves,
-in `calls_binding/tests`. Tests that check the app's wording of call
+About 800 tests, label `capability:calls`: units in each folder's `tests/`; the call stack composed over loopback Amp
+stacks with calls' in-memory stores and its fakes for what it asks of the records, and the bed of N devices on one group
+call (`hub/tests`, `testing/call_group_bed.h`). What needs the records themselves is with the joins, in
+`calls_binding/tests`. Tests that check the app's wording of call
 lines stay with the app.
