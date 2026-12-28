@@ -74,7 +74,7 @@ void ProviderRegistrations::Close(const OwnerKey&) {
   }
 }
 
-Roe<RegistrationJob> ProviderRegistrations::BeginRegistration(const std::string& nickname) {
+Roe<ProviderRegistrations::PendingRegistration> ProviderRegistrations::BeginRegistration(const std::string& nickname) {
   IdentityStore* const store = Identity();
   if (!Initialized() || store == nullptr) {
     return AppError::Pin(Err::Pin::Required, "Messaging hub not initialized");
@@ -101,12 +101,12 @@ Roe<RegistrationJob> ProviderRegistrations::BeginRegistration(const std::string&
   }
 
   std::vector<std::string> listen_addrs = ports_.listen_addrs ? ports_.listen_addrs() : std::vector<std::string>{};
-  return MakeRegistrationJob(relays_.Registration(kOwner), *store, *identity, std::move(listen_addrs),
-                             RegistrationCard());
+  return PendingRegistration(MakeRegistrationJob(relays_.Registration(kOwner), *store, *identity,
+                                                 std::move(listen_addrs), RegistrationCard()));
 }
 
-Roe<RegistrationResult> ProviderRegistrations::RunRegistration(const RegistrationJob& job) {
-  return RunRegistrationJob(job);
+Roe<RegistrationResult> ProviderRegistrations::RunRegistration(const PendingRegistration& pending) {
+  return RunRegistrationJob(pending.job_);
 }
 
 Roe<void> ProviderRegistrations::FinishRegistration(const RegistrationResult& result, const std::string& account_id) {
@@ -180,6 +180,21 @@ Roe<RegistrationResult> ProviderRegistrations::UpdateRegisteredNickname(const st
     return Error("no identity");
   }
   return pp::core::UpdateRegisteredNickname(*relays_.Registration(kOwner), *store, nickname);
+}
+
+Roe<void> ProviderRegistrations::RenewLlmKey() {
+  IdentityStore* const store = Identity();
+  if (store == nullptr) {
+    return Error("no identity");
+  }
+  const std::shared_ptr<IRegistrationClient> org = relays_.LlmKeyRegistration(kOwner);
+  if (!org) {
+    return Error(kOrgRelayNotOurs);
+  }
+  if (auto renewed = RenewBackendLlmTokenWithIdentity(*org, *store); !renewed) {
+    return renewed.error();
+  }
+  return {};
 }
 
 std::string ProviderRegistrations::RegistrationBackendUrl() const {

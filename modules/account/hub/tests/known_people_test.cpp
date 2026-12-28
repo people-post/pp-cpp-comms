@@ -8,6 +8,7 @@
 
 #include "delivery/hub/OwnerKey.h"
 #include "core/net/AccountKeyResolver.h"
+#include "core/net/SwitchableDirectoryClient.h"
 #include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
 #include "delivery/BackendClientSet.h"
@@ -109,7 +110,7 @@ protected:
     contacts_ = std::make_unique<ContactsStore>(dir_.string());
     cards_ = std::make_unique<InMemoryPeerCards>();
     keys_ = std::make_unique<AccountKeyResolver>(signing_, kem_, *cards_, no_directory_);
-    relays_.SetDirectoryForTest(kOwner, directory_);
+    Directory().SetBackend(directory_);
     people_.SetRunner(
         kOwner, {.running = [this]() { return running_; },
                  .post_background = [this](std::function<void()> task) { background_.push_back(std::move(task)); },
@@ -131,12 +132,17 @@ protected:
     people_.UnwireCardReaders(kOwner);
     people_.Close(kOwner);
     people_.SetPorts(kOwner, {}); // nothing of the fixture is reached once it goes
-    relays_.SetDirectoryForTest(kOwner, nullptr);
+    Directory().SetBackend(nullptr);
     keys_.reset();
     cards_.reset();
     contacts_.reset();
     identity_.reset();
     std::filesystem::remove_all(dir_);
+  }
+
+  /** Our relays' one directory object, to answer its lookups from the fixture's. */
+  core::SwitchableDirectoryClient& Directory() {
+    return dynamic_cast<core::SwitchableDirectoryClient&>(relays_.Directory());
   }
 
   /** The profile open, as the hub answers once initialized. */

@@ -29,9 +29,13 @@ concept QuotesForAnyone = requires(T& part) { part.Payments(); } || requires(T& 
 
 /** The relays' own clients (they sign for our account) or the preferred relay's registration, without the key. */
 template <typename T>
-concept HandsOutClientsForAnyone = requires(T& part) { part.Clients(); } || requires(T& part) {
-  part.Clients({});
-} || requires(T& part) { part.Registration(); } || requires(T& part) { part.Registration({}); };
+concept HandsOutClientsForAnyone =
+    requires(T& part) { part.Clients(); } || requires(T& part) { part.Clients({}); } ||
+    requires(T& part) { part.Registration(); } || requires(T& part) { part.Registration({}); } ||
+    requires(T& part) { part.LlmKeyRegistration(); } || requires(T& part) { part.LlmKeyRegistration({}); };
+/** What a registration under way asks the relay with, read off what a page holds between the steps. */
+template <typename T>
+concept ShowsItsClient = requires(T& pending) { pending.registration; } || requires(T& pending) { pending.job_; };
 
 template <typename T>
 concept StoppedByAnyone = requires(T& part) { part.Stop(); } || requires(T& part) { part.Stop({}); };
@@ -42,6 +46,7 @@ static_assert(!ClosedByAnyone<KnownPeople> && !WiredByAnyone<KnownPeople>);
 static_assert(!ClosedByAnyone<ProviderRegistrations> && !WiredByAnyone<ProviderRegistrations>);
 static_assert(!ClosesClientsForAnyone<RelayAccess> && !WiredByAnyone<RelayAccess>);
 static_assert(!HandsOutClientsForAnyone<RelayAccess>);
+static_assert(!ShowsItsClient<ProviderRegistrations::PendingRegistration>);
 static_assert(std::is_same_v<decltype(std::declval<RelayAccess&>().Directory()), core::IDirectoryBackend&>,
               "a page looks people up; what the lookups are answered from is the owner's");
 static_assert(!ClosedByAnyone<NodeRelayAccess> && !QuotesForAnyone<NodeRelayAccess>);
@@ -53,8 +58,8 @@ static_assert(requires(OwnAccount& account, KnownPeople& people, ProviderRegistr
   account.OwnDevices();
   people.SetContactTrust(id, TrustLevel::Blocked);
   registrations.BeginRegistration(id);
+  registrations.RenewLlmKey();
   relays.Status();
-  relays.LlmKeyRegistration();
   relays.NodeRelays().Add(id);
   pay.Status(RelayId{});
   files.CancelAttachmentDownload(id, id);

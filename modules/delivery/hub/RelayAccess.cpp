@@ -626,7 +626,7 @@ AccountStateRelays RelayAccess::LockerRelays() const {
   return relays;
 }
 
-std::shared_ptr<IRegistrationClient> RelayAccess::LlmKeyRegistration() const {
+std::shared_ptr<IRegistrationClient> RelayAccess::LlmKeyRegistration(const OwnerKey&) const {
   if (std::shared_ptr<IRegistrationClient> preferred = Registration(kOwner); preferred->TakesBackendLlmKey()) {
     return preferred;
   }

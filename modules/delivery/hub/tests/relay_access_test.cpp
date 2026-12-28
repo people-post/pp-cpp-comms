@@ -65,7 +65,7 @@ TEST(OurRelaysTest, TheAiKeysRegistrationIsOursAtTheOrgsRelayOrNone) {
     const std::string org = "https://org.example/api/relay";
     const std::string other = "https://other.example/api/relay";
     RelayAccess relays;
-    EXPECT_EQ(relays.LlmKeyRegistration(), nullptr) << "no relay yet: the stand-in gives no key";
+    EXPECT_EQ(relays.LlmKeyRegistration(kOwner), nullptr) << "no relay yet: the stand-in gives no key";
     RelayAccess::Settings settings;
     settings.relay.base_url = org;
     settings.relay.relay_id = test::TestRelay(0x23).Id().ToString();
@@ -73,8 +73,8 @@ TEST(OurRelaysTest, TheAiKeysRegistrationIsOursAtTheOrgsRelayOrNone) {
     OurRelaysStore* const store = relays.Store(kOwner);
     ASSERT_NE(store, nullptr);
     relays.ApplyClients(kOwner, settings);
-    ASSERT_NE(relays.LlmKeyRegistration(), nullptr);
-    EXPECT_EQ(relays.LlmKeyRegistration(), relays.Registration(kOwner)) << "the preferred relay is the org's";
+    ASSERT_NE(relays.LlmKeyRegistration(kOwner), nullptr);
+    EXPECT_EQ(relays.LlmKeyRegistration(kOwner), relays.Registration(kOwner)) << "the preferred relay is the org's";
 
     auto both = WithRelayAdded(store->List(), other, test::TestRelay(0x24).Id());
     ASSERT_TRUE(both) << both.error().message;
@@ -82,7 +82,7 @@ TEST(OurRelaysTest, TheAiKeysRegistrationIsOursAtTheOrgsRelayOrNone) {
     ASSERT_TRUE(preferred) << preferred.error().message;
     ASSERT_TRUE(store->Replace(*preferred));
     relays.ApplyClients(kOwner, settings);
-    const std::shared_ptr<IRegistrationClient> second = relays.LlmKeyRegistration();
+    const std::shared_ptr<IRegistrationClient> second = relays.LlmKeyRegistration(kOwner);
     ASSERT_NE(second, nullptr);
     EXPECT_TRUE(SameRelay(second->BaseUrl(), org));
     EXPECT_TRUE(SameRelay(relays.Registration(kOwner)->BaseUrl(), other));
@@ -93,7 +93,7 @@ TEST(OurRelaysTest, TheAiKeysRegistrationIsOursAtTheOrgsRelayOrNone) {
     ASSERT_TRUE(two) << two.error().message;
     ASSERT_TRUE(store->Replace(*two));
     relays.ApplyClients(kOwner, settings);
-    EXPECT_EQ(relays.LlmKeyRegistration(), nullptr) << "two relays of ours, neither the org's";
+    EXPECT_EQ(relays.LlmKeyRegistration(kOwner), nullptr) << "two relays of ours, neither the org's";
     relays.CloseWorkflows(kOwner);
     relays.CloseClients(kOwner);
   }

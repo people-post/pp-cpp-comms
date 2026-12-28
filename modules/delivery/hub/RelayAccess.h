@@ -106,11 +106,6 @@ public:
   /** False when no HTTP directory provider is configured. */
   bool HasDirectory() const { return directory_.Configured(); }
   /**
-   * The registration client that renews the backend's AI service key: the one of ours at the org's relay (the only relay
-   * that gives it), the preferred relay or another. Null when the org's relay is not ours. Any thread.
-   */
-  std::shared_ptr<IRegistrationClient> LlmKeyRegistration() const;
-  /**
    * The provider whose registrar our relay `name` is (as Registrar names it), when that is known: a node relay's owner,
    * which its certificate named when it was added and which was us or the provider of the invite we held; an https
    * relay's when its certificate names an owner and `card_of` that owner lists the relay among the ones they own. ""
@@ -218,15 +213,17 @@ public:
   /** Shutdown's: every client goes and the pins' hooks are cleared (a client in flight may hold the pins longer). */
   void CloseClients(const OwnerKey&);
   BackendClientSet& Clients(const OwnerKey&) { return clients_; }
-  /** Lookups answer from `directory` (null: from none) until the clients are built again. */
-  void SetDirectoryForTest(const OwnerKey&, std::shared_ptr<core::IDirectoryBackend> directory) {
-    directory_.SetBackend(std::move(directory));
-  }
   /**
    * The preferred relay's registration client, shared: a registration in flight keeps the one it started with when a
    * preferred change replaces it. Never null (a stand-in that refuses when none is configured). Any thread.
    */
   std::shared_ptr<IRegistrationClient> Registration(const OwnerKey&) const;
+  /**
+   * The registration client that renews the backend's AI service key: the one of ours at the org's relay (the only relay
+   * that gives it), the preferred relay or another. Null when the org's relay is not ours. For
+   * ProviderRegistrations::RenewLlmKey. Any thread.
+   */
+  std::shared_ptr<IRegistrationClient> LlmKeyRegistration(const OwnerKey&) const;
   /** The preferred relay's message client (shared: work in flight keeps the one it started with). Owner's thread. */
   std::shared_ptr<IRelayClient> Relay(const OwnerKey&) const { return relay_; }
   /**

@@ -9,6 +9,8 @@
 #include "delivery/hub/RelayAccess.h"
 #include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/crypto/CryptoConstants.h"
+#include "core/net/testing/TestRelayCertificates.h"
+#include "core/sockets/testing/ScriptedHttpServer.h"
 #include "core/error/AppError.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
@@ -17,6 +19,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -235,6 +238,60 @@ TEST_F(ProviderRegistrationsTest, ABeginSavesTheNicknameAndTheRunWithoutARelayIs
   EXPECT_EQ(identity_->Get().value().nickname, "Nick") << "saved first";
   EXPECT_EQ(job->account_id, identity_->Get().value().account_id);
   EXPECT_FALSE(static_cast<bool>(ProviderRegistrations::RunRegistration(*job))) << "no relay configured";
+}
+
+// The AI service key is renewed at the org's relay and kept in the identity; a page is told by name when that relay is
+// not ours, and the key it holds stays.
+TEST_F(ProviderRegistrationsTest, TheAiKeyIsRenewedAtTheOrgsRelayAndKeptInTheIdentity) {
+  auto refused = registrations_.RenewLlmKey();
+  ASSERT_FALSE(static_cast<bool>(refused)) << "no profile open";
+  EXPECT_NE(refused.error().message, ProviderRegistrations::kOrgRelayNotOurs);
+
+  Ready();
+  RegisteredThere();
+  LocalIdentity identity = identity_->Get().value();
+  identity.backend_llm_api_key = "ppl1.old";
+  ASSERT_TRUE(static_cast<bool>(identity_->Update(identity)));
+  refused = registrations_.RenewLlmKey();
+  ASSERT_FALSE(static_cast<bool>(refused));
+  EXPECT_EQ(refused.error().message, ProviderRegistrations::kOrgRelayNotOurs);
+  EXPECT_EQ(identity_->Get().value().backend_llm_api_key.Reveal(), "ppl1.old");
+
+  core::test::ScriptedHttpServer server;
+  std::atomic<bool> gives{false};
+  server.SetHandler([&gives](const core::test::ScriptedHttpServer::Request& request) {
+    if (request.target != "/api/llm/v1/token/renew" || !gives) {
+      return core::test::ScriptedHttpServer::Reply{.status = 503, .headers = {}, .body = "{}"};
+    }
+    return core::test::ScriptedHttpServer::Reply{
+        .status = 200,
+        .headers = {},
+        .body = R"({"llm_token":"ppl1.new","llm_token_expires_at":"2099-01-15T00:00:00.000Z"})"};
+  });
+  const test::TestRelay org(0x23);
+  RelayAccess::Settings settings;
+  settings.relay.base_url = server.Origin();
+  settings.relay.relay_id = org.Id().ToString();
+  settings.llm_token_url = server.Origin() + "/api/llm/v1";
+  settings.developer_relays = true; // the scripted relay is on loopback
+  relays_.Open(kOwner, settings, dir_.string(), {});
+  relays_.AllowLocalRelays(kOwner, true);
+  relays_.ApplyClients(kOwner, settings);
+  ASSERT_TRUE(relays_.Pins(kOwner)->Expect(server.Origin(), org.Id()));
+  ASSERT_TRUE(relays_.Pins(kOwner)->OfferCertificate(org.Id(), org.Certificate(1, {server.Origin()}, 0x33), "a test"));
+
+  refused = registrations_.RenewLlmKey();
+  ASSERT_FALSE(static_cast<bool>(refused)) << "the relay's refusal";
+  EXPECT_NE(refused.error().message, ProviderRegistrations::kOrgRelayNotOurs);
+  EXPECT_EQ(identity_->Get().value().backend_llm_api_key.Reveal(), "ppl1.old");
+
+  gives = true;
+  auto renewed = registrations_.RenewLlmKey();
+  ASSERT_TRUE(static_cast<bool>(renewed)) << renewed.error().message;
+  EXPECT_EQ(identity_->Get().value().backend_llm_api_key.Reveal(), "ppl1.new");
+  server.Stop();
+  relays_.CloseWorkflows(kOwner);
+  relays_.CloseClients(kOwner);
 }
 
 TEST_F(ProviderRegistrationsTest, OurRelaysAreToldTheAccountIdOnlyOnceRegistered) {

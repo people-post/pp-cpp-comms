@@ -74,6 +74,23 @@ public:
     std::function<void(const std::string& provider)> provider_revoked;
   };
 
+  /**
+   * A registration under way, between its three steps: which account it is for, and what its requests need (the relay's
+   * client among it), which only the steps read.
+   */
+  class PendingRegistration {
+  public:
+    std::string account_id;
+
+  private:
+    friend class ProviderRegistrations;
+    explicit PendingRegistration(RegistrationJob job) : account_id(job.account_id), job_(std::move(job)) {}
+    RegistrationJob job_;
+  };
+
+  /** RenewLlmKey's error (its message): the org's relay is not one of ours, so nobody of ours gives the key. */
+  static constexpr const char* kOrgRelayNotOurs = "org_relay_not_ours";
+
   /** `relays`: our relays (their clients, the list, the push bindings); outlives this. */
   explicit ProviderRegistrations(RelayAccess& relays);
 
@@ -87,9 +104,9 @@ public:
    * UI thread: saves a non-empty `nickname`, reads the addresses to advertise and the account card, and returns what
    * RunRegistration needs. Refused when not ready (PIN).
    */
-  Roe<RegistrationJob> BeginRegistration(const std::string& nickname);
+  Roe<PendingRegistration> BeginRegistration(const std::string& nickname);
   /** Worker: the registration's two requests; touches neither the hub nor the stored identity. */
-  static Roe<RegistrationResult> RunRegistration(const RegistrationJob& job);
+  static Roe<RegistrationResult> RunRegistration(const PendingRegistration& pending);
   /**
    * UI thread: stores what RunRegistration brought (the registration fields only, refused when the stored account is
    * not `account_id`), then the locker keeps the binding (Ports::binding_stored) and the other relays follow.
@@ -114,6 +131,12 @@ public:
                                                 const std::string& expected_account_id);
   /** The registered account's nickname at the preferred relay. Stores nothing here. Blocks (HTTP). */
   Roe<RegistrationResult> UpdateRegisteredNickname(const std::string& nickname);
+  /**
+   * Renews the backend's AI service key the identity holds, at the org's relay when it is one of ours, and keeps the new
+   * one in the identity. kOrgRelayNotOurs when it is not; an error without an identity or a key to renew, or as the relay
+   * refused. Blocks (HTTP).
+   */
+  Roe<void> RenewLlmKey();
   /** The registration base URL in use (empty when none is configured): what a registration is bound to. Any thread. */
   std::string RegistrationBackendUrl() const;
   /** The identity's registration on the preferred relay, as a My relays record (none: not registered there). */
