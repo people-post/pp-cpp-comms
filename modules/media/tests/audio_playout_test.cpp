@@ -1,4 +1,3 @@
-#include "core/base/ByteRateLimiter.h"
 #include "media/AudioPlayout.h"
 
 #include <gtest/gtest.h>
@@ -8,20 +7,6 @@
 
 namespace pp::media {
 namespace {
-
-TEST(ByteRateLimiterTest, UnboundedAlwaysAllows) {
-  ByteRateLimiter lim;
-  lim.Configure(0);
-  EXPECT_TRUE(lim.TryConsume(1'000'000, 1000));
-}
-
-TEST(ByteRateLimiterTest, EnforcesRate) {
-  ByteRateLimiter lim;
-  lim.Configure(/*rate_bps=*/8'000, /*burst_bytes=*/100); // 1000 bytes/s
-  EXPECT_TRUE(lim.TryConsume(100, 0));
-  EXPECT_FALSE(lim.TryConsume(100, 0));  // burst spent
-  EXPECT_TRUE(lim.TryConsume(50, 1000)); // +1000ms → +1000 bytes tokens, capped at burst 100
-}
 
 // A 20 ms packet of a steady sender: captured at seq × 20 ms on its clock.
 AudioPacket Pkt(uint32_t seq, uint8_t fill = 1) {

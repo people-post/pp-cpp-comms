@@ -1,9 +1,10 @@
 #pragma once
-// The names `pp::media` code reads unqualified (transitional): pp-cpp-common's and pp-cpp-core's
-// (core/types/CommonNames.h), and the modules below it. Each module carries its own, so none depends on an app's
-// namespace bridge; qualifying the names (`delivery::Foo`, CS002) can replace these directives module by module later.
-#include "core/types/CommonNames.h"
+// The names `pp::media` code reads unqualified: pp-cpp-common's Roe, Error, Module and logging, which live in `pp` and so
+// need no using. Media builds on nothing of pp-cpp-core (pp-specs programs/dependency-graph DG013).
+#include "common/Error.h"
+#include "common/Logger.h"
+#include "common/Module.h"
+#include "common/ResultOrError.hpp"
+#include "common/Utilities.h"
 
-namespace pp::media {
-using namespace ::pp::core;
-} // namespace pp::media
+namespace pp::media {} // namespace pp::media

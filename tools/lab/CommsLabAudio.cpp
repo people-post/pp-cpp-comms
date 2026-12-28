@@ -1,6 +1,7 @@
 #include "CommsLabAudio.h"
 
 #include "common/Value.h"
+#include "common/ValueJson.h"
 #include "media/AudioSession.h"
 #include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
