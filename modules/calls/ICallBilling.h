@@ -21,7 +21,7 @@ struct CallOffer {
 
 /**
  * What a call to or from someone costs, as calls ask it at each step of an invite and its answer: a port of calls' own.
- * The rules on money are whoever's answers it (`calls_binding` answers with pricing's). None bound: calls are free and
+ * The rules on money are whoever's answers it (a price book's, say). None bound: calls are free and
  * carry no price. Any thread.
  */
 class ICallBilling {

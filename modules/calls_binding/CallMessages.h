@@ -11,9 +11,8 @@
 namespace pp::calls_binding {
 
 /**
- * A call's control as the records' message: a system message whose payload names its type and holds its detail
- * (`{"control_type":…,"detail":…}`). `message_id` empty: a new id, so each copy of one control has its own (the outbox's
- * retries and the receiver's dedupe go by it).
+ * A call's control as the records' message: a system message of its type and detail, as delivery spells one
+ * (delivery/types/SystemMessage.h). `message_id` empty: a new id, so each copy of one control has its own.
  */
 delivery::ThreadMessage CallMessageOf(const calls::CallControl& control, const std::string& thread_id = {},
                                       const std::string& message_id = {});

@@ -57,3 +57,11 @@ hub/ProfileData.h
 hub/SessionRuntimes.h
 hub/AgentInboundPorts.h
 hub/ContactActionDispatcher.h
+# For the module that binds voice messages to the devices: a clip's sample rate, which
+# both are opened at, and Android's activity and JNI environment, handed in once at the start.
+voice/OggOpus.h
+voice/VoicePlatform_Android.h
+
+[testing]
+# For a consumer's tests alone, as everything under testing/: a microphone and a speaker that a test drives.
+testing/voice_test_support.h

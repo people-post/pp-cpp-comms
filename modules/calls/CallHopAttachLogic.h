@@ -39,7 +39,7 @@ inline constexpr int kSfuAttachWaitAgainMax = 6;
 /**
  * S5e 6d: how long a member whose seat is lost waits for its probes of the owner and another member. A device not
  * reached by then counts as unreachable: a live one answers within seconds (the reach races the relay circuit), and a
- * dead owner's reach would run its whole dial and circuit budgets (40-75 s in the comms lab's C8) before giving up.
+ * dead owner's reach would run its whole dial and circuit budgets (40-75 s in the lab's C8) before giving up.
  */
 inline constexpr int64_t kOwnerProbeBudgetMs = 15000;
 

@@ -12,6 +12,7 @@ add_library(pp_delivery_types STATIC
   types/MessagingJson.cpp
   types/RelayStreamKey.cpp
   types/SystemControl.cpp
+  types/SystemMessage.cpp
   types/MessageKinds.cpp
   types/NodeRelayLines.cpp)
 target_include_directories(pp_delivery_types PUBLIC ${PP_CAPABILITY_SRC})

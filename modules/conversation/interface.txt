@@ -16,3 +16,14 @@ GroupRosterSync.h
 # The groups' workflows the app's session builds.
 hub/GroupInviteBatch.h
 hub/GroupMembershipWorkflow.h
+
+[testing]
+# For a consumer's tests alone, as everything under testing/: what the tests of a module that joins calls to its chats
+# run on. The conversation and its stores in memory.
+testing/FakeLiveSessionConversation.h
+testing/InMemoryConversationStore.h
+testing/InMemoryGroupStores.h
+# A group's signed statement and the messages of its catch-up, which a test of a call in a changing group signs and
+# carries itself (with GroupRosterSync.h above).
+GroupRosterStatement.h
+GroupRosterSyncCodec.h

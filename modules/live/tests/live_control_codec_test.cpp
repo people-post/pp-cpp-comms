@@ -1,5 +1,5 @@
-// The 1:1 call-media control channel's wire messages, byte for byte: the session's (LiveControlCodec, comms') and the
-// path messages, which the live paths write (no wire change: a call between a comms on LiveLinkCoordinator,
+// The 1:1 call-media control channel's wire messages, byte for byte: the session's (LiveControlCodec) and the
+// path messages, which the live paths write (no wire change: a call between a build on LiveLinkCoordinator,
 // v0.2, and one on the live paths moves, keeps and releases its paths).
 #include "live/LiveControlCodec.h"
 #include "live/transport/LivePathMessages.h"
@@ -58,10 +58,10 @@ TEST(LiveControlCodecTest, EachMessageIsPinned) {
   EXPECT_EQ(EncodeLiveBye(), R"({"v":1,"type":"bye"})");
 }
 
-// The path messages as comms' LiveControlCodec wrote them up to v0.2.0 (these strings are that test's pins), now the
+// The path messages as LiveControlCodec wrote them up to v0.2.0 (these strings are that test's pins), now the
 // mesh's: the same bytes, so a peer on either side reads the other. The bye the live paths send on a hang-up is the
 // session's. And none of them reaches the call: they decode here as no session message.
-TEST(LiveControlCodecTest, ThePathMessagesTheMeshWritesAreTheOnesCommsWrote) {
+TEST(LiveControlCodecTest, ThePathMessagesTheMeshWritesAreTheOnesTheCodecWrote) {
   EXPECT_EQ(EncodeLivePathHeartbeat(true), R"({"v":1,"type":"hb","active":true})");
   EXPECT_EQ(EncodeLivePathHeartbeat(false), R"({"v":1,"type":"hb"})");
   EXPECT_EQ(EncodeLivePathMigrate("call:pin", 3, 7, /*standby_only=*/false),

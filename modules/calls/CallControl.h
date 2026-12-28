@@ -11,7 +11,7 @@ namespace pp::calls {
 
 /**
  * One message of a call's control, or a call's line in a chat (`CallSummary`), as calls write and read it: what it is and its
- * detail (CallControlCodec). What carries it is not calls' to know: calls_binding turns it into the records' message, and that
+ * detail (CallControlCodec). What carries it is not calls' to know: whoever delivers it makes a message of it, and that
  * message's bytes are the wire's.
  */
 struct CallControl {

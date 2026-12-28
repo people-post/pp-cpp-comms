@@ -1,0 +1,11 @@
+# What an app may include of pricing beyond types/ and testing/ (checked by the app's own include check). It moves with the
+# module: its public surface.
+
+[composition]
+# What a first contact costs, for the module that joins calls to it: the offer against the book, and what cannot be paid.
+InitiationOffers.h
+InitiationPricing.h
+
+[testing]
+# For a consumer's tests alone, as everything under testing/: the book a test of such a module fills.
+InitiationBillingStore.h

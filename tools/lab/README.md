@@ -7,10 +7,11 @@ soft-required before a tag.
 
 - **`pp-comms-lab-node`** (`CommsLabNode.cpp`; `-DPP_COMMS_BUILD_LAB=ON`, which builds the modules' `testing/` kits
   for the in-memory stores, with or without the tests): the call stack a product runs — `CallStack` and
-  `CallUiBackend` on a `MeshHost` (the mesh's connectivity, the media relay client, the call-media transport, the media engine) — over in-memory stores and with
-  no devices: the engine sends silence every 40 ms, as for a mic that gives nothing (V067), so frames flow and are
+  `CallUiBackend` on a `MeshHost` (the mesh's connectivity, the media relay client, the call-media transport, the media
+  engine) — over in-memory stores and calls' own fakes for what it asks of chats and groups (no records are in it), and
+  with no devices: the engine sends silence every 40 ms, as for a mic that gives nothing (V067), so frames flow and are
   counted. Call control goes through a file per message in the peer's inbox folder (`--inbox`, on the lab's shared
-  output: a stand-in for a product's delivery); media and its control channel go over the mesh. With `--serve` it is a
+  output: a stand-in for a product's delivery; its form is `CommsLabControl.h`'s, and stays, so older nodes read it); media and its control channel go over the mesh. With `--serve` it is a
   serving node instead (circuit and media relay): the devices' seed and their group calls' relay.
 
   With `--tone N` a calling node has devices (`CommsLabAudio.cpp`; B1 and B5 of pp-cpp-media's project
@@ -27,7 +28,7 @@ soft-required before a tag.
   | In | Out |
   |---|---|
   | `{"cmd":"contact","account":A,"peer":P,"multiaddr":M}` | `{"event":"contact","ok":…}` (a person this device knows, and the 1:1 chat a call to them starts from) |
-  | `{"cmd":"group","group_id":G,"members":[A,…],"epoch":E}` | `{"event":"group","ok":…}` (a group's chat; this device is a member. `epoch`, optional: this device's copy of the list, newer the higher — a peer's copy with a higher one is newer, as the conversation's statement and changes say; nothing catches up in the lab) |
+  | `{"cmd":"group","group_id":G,"members":[A,…],"epoch":E}` | `{"event":"group","ok":…}` (a group's chat; this device is a member. `epoch`, optional: this device's copy of the list, newer the higher — a peer's copy with a higher one is newer; nothing catches up in the lab) |
   | `{"cmd":"call","to":[A,…],"group_id":G}` | `{"event":"call","ok":…,"call_id":…}` (`group_id` optional: one person's call, or a group's) |
   | `{"cmd":"accept"}`, `{"cmd":"decline"}` | `{"event":"accept","ok":…,"call_id":…}` (the top ring) |
   | `{"cmd":"leave"}` | `{"event":"leave","ok":…,"call_id":…}` (the active call) |

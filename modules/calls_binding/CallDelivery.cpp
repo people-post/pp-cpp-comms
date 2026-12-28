@@ -1,6 +1,7 @@
 #include "calls_binding/CallDelivery.h"
 
 #include "calls_binding/CallMessages.h"
+#include "delivery/types/SystemMessage.h"
 
 #include <optional>
 #include <utility>
@@ -33,12 +34,7 @@ public:
       return Error("no chat stream to send a call's line into");
     }
     const delivery::ThreadMessage message = CallMessageOf(line, chat_id);
-    delivery::SendRelayOptions options;
-    options.content_type = message.content_type;
-    options.payload_json = message.payload_json;
-    options.generation = "system";
-    options.wake = wake;
-    if (auto sent = send_(chat_id, message.text, options); !sent) {
+    if (auto sent = send_(chat_id, message.text, delivery::SystemLineOptions(message, wake)); !sent) {
       return sent.error();
     }
     return {};

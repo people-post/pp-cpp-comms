@@ -27,7 +27,7 @@ struct CallControlSent {
 };
 using CallControlsSent = std::function<void(std::vector<CallControlSent> results)>;
 
-/** What calls ask of whoever delivers their messages (`calls_binding` answers with delivery's). */
+/** What calls ask of whoever delivers their messages (whoever composes the stack answers). */
 struct CallDeliveryPorts {
   /**
    * Call signaling to a peer on the control lane (no thread, never a transcript row; a copy per device of the peer's).
@@ -73,7 +73,7 @@ struct CallInbound {
 };
 
 /**
- * Where calls bind and unbind what they give (`calls_binding` binds it as delivery's family of call control). One call stack
+ * Where calls bind and unbind what they give: whoever hands them the control that comes takes it from here. One call stack
  * at a time: a host builds the next one after this one's is unbound (`unbind` takes away whatever is bound). A copy of what
  * was bound may still be used after `unbind`, and after the stack: it says no call goes on, and what it is given goes nowhere.
  */

@@ -1,7 +1,7 @@
 // The membership-convergence test bed's scenarios (MC006): a whole call agrees; the field case's paths (DESIGN F6–F9),
 // each a known red until the phase that fixes it; seeded drops of call control over the same invariants.
 
-#include "calls_binding/tests/call_group_bed.h"
+#include "calls/testing/call_group_bed.h"
 
 #include "calls/CallControlCodec.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -20,7 +20,6 @@
 namespace pp::calls {
 namespace {
 
-using namespace ::pp::conversation;
 using bed::Envelope;
 using bed::GroupCallBed;
 using bed::Switchboard;
@@ -81,9 +80,8 @@ void ExpectHolds(const std::string& scenario, const std::vector<std::string>& br
   std::cout << "[ known red ] " << scenario << " (fixed by " << red->fixed_by << "):" << Lines(broken) << "\n";
 }
 
-class CallMembershipBedTest : public ::testing::Test {
+class CallMembershipBedTest : public bed::GroupCallBedTest {
 protected:
-  /** A roster from `from` to `to` that lists everyone Joined but `left`, as Left, at `from`'s key epoch. */
   /**
    * A device other than `to` and `left` that is not the key's coordinator of a roster listing everyone but `left`
    * joined (the lowest identity among them): its word about `left` is a stranger's (MC003 4). The bed's identities
@@ -105,6 +103,7 @@ protected:
     return to; // fewer than four devices: no stranger
   }
 
+  /** A roster from `from` to `to` that lists everyone Joined but `left`, as Left, at `from`'s key epoch. */
   static void InjectRosterWithLeft(GroupCallBed& bed, const std::string& call_id, size_t from, size_t to, size_t left) {
     CallRosterDetail roster;
     roster.call_id = call_id;
@@ -121,69 +120,6 @@ protected:
     ASSERT_TRUE(detail);
     bed.Inject(from, to, CallControlType::CallRoster, *detail);
   }
-
-  void SetUp() override {
-    EnsureSodiumInit();
-    AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
-    AppRuntime::InitializeUI();
-  }
-
-  void TearDown() override {
-    if (bed_) {
-      bed_->SoftStop();
-    }
-    AppRuntime::ShutdownUI();
-    AppRuntime::Shutdown();
-    if (bed_) {
-      bed_->Destroy();
-      bed_.reset();
-    }
-  }
-
-  GroupCallBed& Make(size_t n) {
-    bed_ = std::make_unique<GroupCallBed>(n);
-    return *bed_;
-  }
-
-  /** The bed with the group's own stack (each device's copy a roster store). */
-  GroupCallBed& MakeWithGroups(size_t n) {
-    bed_ = std::make_unique<GroupCallBed>(n, GroupCallBed::WithGroups{});
-    return *bed_;
-  }
-
-  /** Device 0 calls everyone else; each answers in turn; the call runs until every answerer is in it. */
-  std::string CallEveryone(GroupCallBed& bed) {
-    std::vector<size_t> invitees;
-    for (size_t i = 1; i < bed.Size(); ++i) {
-      invitees.push_back(i);
-    }
-    return Call(bed, 0, invitees);
-  }
-
-  /** `caller` calls `invitees`; each answers in turn; the call runs until all of them are in it. */
-  std::string Call(GroupCallBed& bed, size_t caller, const std::vector<size_t>& invitees) {
-    const std::string call_id = bed.StartGroupCall(caller, invitees);
-    if (call_id.empty()) {
-      return {};
-    }
-    for (size_t i : invitees) {
-      EXPECT_TRUE(bed.Accept(i, call_id)) << "device " << i << " holds no ring";
-      bed.RunFor(300);
-    }
-    bed.RunUntil(
-        [&]() {
-          if (bed.Side(caller).ui->Phase() != CallPhase::InCall) {
-            return false;
-          }
-          return std::all_of(invitees.begin(), invitees.end(),
-                             [&](size_t i) { return bed.Side(i).ui->Phase() == CallPhase::InCall; });
-        },
-        20000);
-    bed.RunFor(2000); // the hop settles; every publisher's frames flow
-    return call_id;
-  }
-
-  std::unique_ptr<GroupCallBed> bed_;
 };
 
 // The bed itself: four devices that hold the same list, nothing dropped — every invariant holds.
@@ -232,41 +168,6 @@ TEST_F(CallMembershipBedTest, AStaleCopyKeepsAMemberOnThoseDevices) {
   const std::string call_id = CallEveryone(bed);
   ASSERT_FALSE(call_id.empty());
   ExpectHolds("AStaleCopyKeepsAMemberOnThoseDevices", bed.Check(call_id), "(2) device 1 has Joined {0,1,2,3,4,6}");
-}
-
-// F1/F2 with the group's own stack (MC002 1, 3): the owner adds device 3 and device 2 misses the statement. Device 3
-// calls the group: its invite carries its copy, newer than device 2's, so device 2 rings although its copy does not
-// list device 3, catches up from device 3, and the whole call agrees — the group's lists included.
-TEST_F(CallMembershipBedTest, ADeviceThatMissedAnAddRingsAndCatchesUp) {
-  GroupCallBed& bed = MakeWithGroups(4);
-  bed.FoundGroup({0, 1, 2});
-  bed.board.Add({.to = 2,
-                 .fate = Switchboard::Fate::Drop,
-                 .times = 1,
-                 .group_kind = GroupMembershipControlType::GroupRosterStatement});
-  ASSERT_EQ(bed.OwnerSigns({0, 1, 2, 3}), 2u);
-  ASSERT_EQ(bed.CopyOf(2)->statement_epoch, 1u) << "device 2 missed the add";
-  ASSERT_EQ(bed.CopyOf(3)->statement_epoch, 2u);
-  const std::string call_id = Call(bed, 3, {0, 1, 2});
-  ASSERT_FALSE(call_id.empty());
-  ExpectHolds("ADeviceThatMissedAnAddRingsAndCatchesUp", bed.Check(call_id));
-  EXPECT_EQ(bed.CopyOf(2)->statement_epoch, 2u) << "caught up from the caller";
-}
-
-// The other way (MC002 3): device 2 missed the add and calls devices 0 and 1. Their copies are ahead, so each asks it
-// for a catch-up; its request back carries what they hold, and device 2 catches up from them.
-TEST_F(CallMembershipBedTest, ACallerThatMissedAnAddCatchesUpFromItsInvitees) {
-  GroupCallBed& bed = MakeWithGroups(4);
-  bed.FoundGroup({0, 1, 2});
-  bed.board.Add({.to = 2,
-                 .fate = Switchboard::Fate::Drop,
-                 .times = 1,
-                 .group_kind = GroupMembershipControlType::GroupRosterStatement});
-  ASSERT_EQ(bed.OwnerSigns({0, 1, 2, 3}), 2u);
-  const std::string call_id = Call(bed, 2, {0, 1});
-  ASSERT_FALSE(call_id.empty());
-  ExpectHolds("ACallerThatMissedAnAddCatchesUpFromItsInvitees", bed.Check(call_id));
-  EXPECT_EQ(bed.CopyOf(2)->statement_epoch, 2u) << "caught up from its invitees";
 }
 
 // F8: a decline that names a joined member, sent by someone else, demoted her row on the receiver (and with it her
@@ -390,62 +291,6 @@ TEST_F(CallMembershipBedTest, TheKeysCoordinatorTakesAGoneMemberOutEverywhere) {
     ASSERT_TRUE(session && session->has_value());
     EXPECT_EQ((*session)->media_epoch, 2u) << "device " << i << ": the key moved on without her";
   }
-}
-
-/** Runs a UI intent with a result (`on_done` on UI) to its report, the bed's wire and owners moving meanwhile. */
-Roe<void> Intent(GroupCallBed& bed, const std::function<void(std::function<void(Roe<void>)>)>& intent) {
-  std::optional<Roe<void>> result;
-  intent([&result](Roe<void> done) { result = std::move(done); });
-  for (int i = 0; i < 1000 && !result; ++i) {
-    AppRuntime::RunUIAndOwnerTasks();
-    bed.Pump(1);
-  }
-  return result ? *result : Roe<void>(Error("the intent did not report"));
-}
-
-CallParticipantState StateOn(GroupCallBed& bed, size_t on, const std::string& call_id, size_t who) {
-  auto row = bed.Side(on).stack->Sessions()->FindParticipant(call_id, bed.Id(who));
-  return row && row->has_value() ? (*row)->state : CallParticipantState::Invited;
-}
-
-// MC007: device 2 misses every call_remove of a guest (device 4, brought by device 1); the owner (device 0) took her
-// out. The removal rides with the rotated key and every roster, so device 2 holds her Removed too, and a member's
-// roster that lists her joined with a newer stamp (as a device on the old key would send it) takes her back nowhere,
-// nor does device 2 hand her the key. Before MC007 device 2 held her Left by the coordinator's word, the roster's stamp
-// took her back to Joined there, and its key gate let her have the next key.
-TEST_F(CallMembershipBedTest, ADeviceThatMissedEveryRemovalLearnsItWithTheKey) {
-  GroupCallBed& bed = MakeWithGroups(5);
-  bed.FoundGroup({0, 1, 2, 3}); // device 4 is in no group: a guest
-  const std::string call_id = Call(bed, 0, {1, 2, 3});
-  ASSERT_FALSE(call_id.empty());
-  const size_t guest = 4;
-  ASSERT_TRUE(Intent(bed, [&](auto done) { bed.Side(1).ui->InviteParticipant(call_id, bed.Id(guest), done); }));
-  ASSERT_TRUE(bed.Accept(guest, call_id));
-  bed.RunUntil([&]() { return StateOn(bed, 2, call_id, guest) == CallParticipantState::Joined; }, 20000);
-  ASSERT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Joined);
-
-  bed.board.Add({.kind = CallControlType::CallRemove, .to = 2, .fate = Switchboard::Fate::Drop});
-  ASSERT_TRUE(Intent(bed, [&](auto done) { bed.Side(0).ui->RemoveFromCall(call_id, bed.Id(guest), done); }));
-  // Her own device leaves on the removal, and her leave may rotate the key before the coordinator has the removal, or
-  // device 2 may be the coordinator itself: each device whose set grows sends it to the coordinator, which sends it on.
-  bed.RunUntil([&]() { return StateOn(bed, 2, call_id, guest) == CallParticipantState::Removed; }, 20000);
-  ASSERT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "learnt with the key or a roster";
-
-  CallRosterDetail roster;
-  roster.call_id = call_id;
-  auto session = bed.Side(2).stack->Sessions()->LoadSession(call_id);
-  ASSERT_TRUE(session && session->has_value());
-  roster.media_epoch = (*session)->media_epoch;
-  CallRosterEntry back;
-  back.identity = bed.Id(guest);
-  back.state = CallParticipantState::Joined;
-  back.brought_by = bed.Id(1);
-  back.joined_at = util::NowUnixMs() + 60'000; // newer than any stay of hers
-  roster.participants = {back};
-  bed.Inject(3, 2, CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value());
-  EXPECT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "a join stamp takes her back nowhere";
-  EXPECT_FALSE(bed.Side(2).stack->Device()->Workflow().MayHoldCallKey(call_id, bed.Id(guest), KeyHandout::ToTheirRow))
-      << "device 2 hands her no key";
 }
 
 // --- Whose word moves the call's key ----------------------------------------------------------------------------------

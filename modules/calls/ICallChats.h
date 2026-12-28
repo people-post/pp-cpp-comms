@@ -12,7 +12,7 @@
 
 namespace pp::calls {
 
-/** The chats of this device, as calls ask for one: a port of calls' own (`calls_binding` answers it). Any thread. */
+/** The chats of this device, as calls ask for one: a port of calls' own. Any thread. */
 class ICallChats {
 public:
   virtual ~ICallChats() = default;
@@ -22,7 +22,7 @@ public:
 
 /**
  * The conversation a call belongs to, as this device holds it: the chat it lands in, and a group's members, standing and
- * copy. A port of calls' own (`calls_binding` answers it); calls never read chats' or groups' records. Any thread.
+ * copy. A port of calls' own; calls never read chats' or groups' records. Any thread.
  */
 class ICallConversation {
 public:

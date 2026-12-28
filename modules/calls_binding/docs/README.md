@@ -25,7 +25,8 @@ into the other's fails its build.
 message without a detail goes no further. Whether a detail makes sense, and who may send it, is calls' to say.
 
 Calls include and link nothing of the records, their tests neither (`check_module_edges.py`); what needs both halves to be
-tested is here: the call stack over the records, and the membership bed.
+tested is here: the call stack over the records, and calls' bed of N devices on one group call
+(`calls/testing/call_group_bed.h`) with a group of the records' handed in (`tests/records_group.h`).
 
 **How it is used:** the app links `pp_calls_binding` beside `pp_calls_hub` and gives the call stack what this module makes.
 Nothing in comms depends on it.
