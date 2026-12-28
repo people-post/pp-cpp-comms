@@ -59,5 +59,5 @@ projects, what is changing or has changed (each with its decisions and current s
 
 ## Licence
 
-pp's own code: [LICENSE](LICENSE). The third-party code this repository carries (Opus, vendored unchanged) and its
-authors' licences and notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+pp's own code: [LICENSE](LICENSE). This repository carries no third-party code; what its build fetches, and whose
+notices cover the rest: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

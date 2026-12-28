@@ -21,12 +21,11 @@ All pinned in `cmake/PpPins.cmake`:
 - pp-cpp-mesh-types, pp-cpp-crypto, pp-cpp-common: the mesh's vocabulary, keys, the runtime;
 - pp-cpp-sdl: SDL3 for media's devices (left out with `PP_HEADLESS`);
 - pp-specs: the shared contracts' frozen vectors, for tests;
-- pp-cpp-third-party: googletest.
+- pp-cpp-third-party: Opus, for media's engine and voice messages (left out with `PP_HEADLESS`); googletest.
 
-opus is vendored under `third_party/`, upstream's release as it came. Each third-party component that can reach a
-binary, and each fetched only to build or test, has an entry in `third_party/UPSTREAM.json` and a section in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (pp-specs cpp-source-layout CS023): a component enters or changes
-version in the same pull request as both.
+No third-party code is vendored here. Each component that can reach a binary, and each fetched only to build or test,
+has an entry in `third_party/UPSTREAM.json` and a section in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (pp-specs
+cpp-source-layout CS023): a component enters or changes version in the same pull request as both.
 
 ## Docs
 

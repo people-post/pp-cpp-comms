@@ -17,8 +17,8 @@ Docs: [docs/README.md](docs/README.md) (architecture, transport, projects).
 ## What it builds on
 
 The capability order: **base, people, net, content, delivery, pricing, conversation, media, live**, and the pinned
-libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-ui for media's devices;
-[`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)) and `third_party/` (Opus, curl, zlib, googletest). Not messaging,
+libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-sdl for media's devices; Opus and googletest from
+pp-cpp-third-party; [`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)). Not messaging,
 social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
 (`scripts/check/check_module_edges.py`) checks the includes and links, the compiler the include roots, and the
 standalone build the link closure.
