@@ -64,7 +64,7 @@ bed) is the larger seeded set CI leaves out: run it when you change group-call m
 - **Module edges.** A module includes only itself, the modules below it and the pinned libraries
   (`check_module_edges.py`), and of pp-cpp-media only its public surface (`check_media_interface.py`). An app may
   include a module's `types/`, `testing/` (from tests) and what its
-  `interface.txt` names; a change there that breaks an app is a major version.
+  `interface.txt` names (`[testing]`: from tests); a change there that breaks an app is a major version.
 - **Only a hub's runner posts, schedules or waits** (`check_owner_runners.sh`). A hook that may run after its owner is
   gone goes through `pp::Lifetime`, and its owner enters [the list](docs/architecture/OWNERSHIP.md) in the same pull
   request.

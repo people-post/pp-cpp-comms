@@ -13,7 +13,8 @@ git push origin vX.Y.Z
 ```
 
 Semver on the modules' public surface: their `types/`, `testing/`, and what each `interface.txt` names. A change
-there that breaks an app is a major version. The first is `v0.1.0`, the state the app's `modules/` had when they left
+there that breaks an app is a major version. `testing/` and the `[testing]` sections are held to it for a consumer's tests
+alone: product code that includes them has no promise. The first is `v0.1.0`, the state the app's `modules/` had when they left
 it; 0.x while the realtime plane's live-session work settles here.
 
 **Pins:** an app pins a tag (in its own pin list), and moves it in a pins-only PR after the tag. To work on

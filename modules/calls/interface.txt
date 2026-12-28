@@ -40,3 +40,14 @@ CallDeliveryPorts.h
 ICallLines.h
 hub/CallStack.h
 hub/CallSessionManager.h
+
+[testing]
+# For a consumer's tests alone, as everything under testing/: what the tests of a module that joins calls to its chats
+# run on. The call stack over fakes, the bed of N devices with a place for the consumer's group, one control's rows.
+testing/CallControlRows.h
+testing/FakeCallChats.h
+testing/InMemoryCallStores.h
+testing/call_group_bed.h
+testing/call_stack_compose_support.h
+# What a call's summary says once the call has ended.
+CallSummaryLogic.h

@@ -23,5 +23,7 @@ hub/NodeRelayAccess.h
 BackendClientSet.h
 # A peer request's signature, which the app's probes drive (direct chat's transport is net_binding's).
 PeerRequestAuth.h
+# A control message's send on the control lane, which the module that joins calls to their messages hands to calls.
+ControlSend.h
 # The key to what only the owner does to the parts above and to account's: start, stop, wire. For .cpp files alone.
 hub/OwnerKey.h

@@ -46,3 +46,10 @@ transport/LivePathPort.h
 transport/LivePaths.h
 transport/LivePathsTransport.h
 transport/MonotonicClock.h
+
+[testing]
+# For a consumer's tests alone, as everything under testing/: the hop, the mesh and the inbound hello that calls' own kits
+# run on, which a test of a call stack compiles with them.
+testing/FakeRelayHop.h
+testing/InboundHelloFake.h
+testing/LiveTestMesh.h
