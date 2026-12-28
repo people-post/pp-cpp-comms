@@ -96,7 +96,7 @@ private:
 
 /**
  * Where asking for a received file stands (projects/file-delivery DESIGN.md § The file ask): the one rule
- * ConversationsHub::AskForFile goes by, and the transcript's card reads (TranscriptAttachmentView::ask).
+ * ChatFiles::AskForFile goes by, and the transcript's card reads (TranscriptAttachmentView::ask).
  */
 struct FileAskStanding {
   /** Why no ask may go now (AskForFile's error code and text): not a received file, the sender's app cannot answer, asked

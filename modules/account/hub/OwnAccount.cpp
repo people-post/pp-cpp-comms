@@ -189,8 +189,8 @@ void OwnAccount::ReissueAndAnnounceCard(const OwnerKey&) {
   }
   AnnounceOwnDevicesToContacts(kOwner);
   registrations_.RegisterOnOtherRelaysSoon();
-  if (auto published = MaybeAutoRenewRegistration(*relays_.Registration(), Identity(), false, RegistrationCard(kOwner),
-                                                  registrations_.PreferredRegistrationHome());
+  if (auto published = MaybeAutoRenewRegistration(*relays_.Registration(kOwner), Identity(), false,
+                                                  RegistrationCard(kOwner), registrations_.PreferredRegistrationHome());
       !published) {
     log().info << "the re-issued card did not reach the preferred relay yet: " << published.error().message;
   }
@@ -409,7 +409,7 @@ Roe<void> OwnAccount::LeaveRelaysOnReset() {
   }
   auto identity = Identity().Get();
   const std::string registration_id = identity ? identity->registration_id : std::string();
-  return RevokeRegistrationWithIdentity(*relays_.Registration(), Identity(), registration_id);
+  return RevokeRegistrationWithIdentity(*relays_.Registration(kOwner), Identity(), registration_id);
 }
 
 Roe<void> OwnAccount::StartNewDeviceList() {
@@ -506,7 +506,7 @@ void OwnAccount::OpenLocker(const OwnerKey&, IdentityStore& identity, ContactsSt
   };
   sources.relays = [this]() { return LockerRelays(); };
   locker_ = std::make_unique<AccountLockerWorkflow>(identity, contacts, std::move(sources));
-  locker_->SetClient(relays_.Clients().Locker());
+  locker_->SetClient(relays_.Clients(kOwner).Locker());
   locker_->SetDataDir(backend_data_dir);
   // The account's devices keep one address book: a write here nudges the others; a nudge from one syncs here.
   locker_->SetOnWritten([this]() { NudgeSiblings(); });
@@ -518,7 +518,7 @@ void OwnAccount::CloseLocker(const OwnerKey&) {
 
 void OwnAccount::UseLockerClient(const OwnerKey&) {
   if (locker_) {
-    locker_->SetClient(relays_.Clients().Locker());
+    locker_->SetClient(relays_.Clients(kOwner).Locker());
   }
 }
 
@@ -538,42 +538,46 @@ void OwnAccount::PublishAccountLockerSoon() {
   AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kLockerPublishDelayMs), [this]() {
     AppRuntime::PostWorkerNormal([this]() {
       locker_publish_queued_.store(false, std::memory_order_release);
-      if (!locker_ || !MessagingReady() || Stopping()) {
-        return;
-      }
-      const auto report = [this](const AccountSyncResult result) {
-        std::function<void(AccountSyncResult)> on_result;
-        {
-          std::lock_guard lock(account_sync_result_mu_);
-          on_result = on_account_sync_result_;
-        }
-        if (on_result) {
-          on_result(result);
-        }
-      };
-      auto seed = Identity().RecoverySeed();
-      auto identity = Identity().Get();
-      if (!seed || !identity) {
-        return; // could not be read now: the next attempt tries again
-      }
-      // An older account (no recovery seed), not registered, or a signed-out device that no longer speaks for the
-      // account: nothing to publish, now or later — the indicator must not wait for it.
-      OwnCards* const own = Own();
-      const bool signed_out = own != nullptr && own->SignedOut();
-      if (LockerSyncImpossible(seed->has_value(), identity->registered, signed_out)) {
-        report(AccountSyncResult::CannotSync);
-        return;
-      }
-      auto published = locker_->Publish();
-      if (!published) {
-        log().info << "Account locker not published: " << published.error().message;
-      }
-      report(published ? AccountSyncResult::Synced : AccountSyncResult::Failed);
-      if (published) {
-        RefreshOwnProfileIconSoon(kOwner); // a photo set on another device of the account: ours has none yet
-      }
+      SyncAccountLocker(kOwner);
     });
   });
+}
+
+void OwnAccount::SyncAccountLocker(const OwnerKey&) {
+  if (!locker_ || !MessagingReady() || Stopping()) {
+    return;
+  }
+  const auto report = [this](const AccountSyncResult result) {
+    std::function<void(AccountSyncResult)> on_result;
+    {
+      std::lock_guard lock(account_sync_result_mu_);
+      on_result = on_account_sync_result_;
+    }
+    if (on_result) {
+      on_result(result);
+    }
+  };
+  auto seed = Identity().RecoverySeed();
+  auto identity = Identity().Get();
+  if (!seed || !identity) {
+    return; // could not be read now: the next attempt tries again
+  }
+  // An older account (no recovery seed), not registered, or a signed-out device that no longer speaks for the
+  // account: nothing to publish, now or later — the indicator must not wait for it.
+  OwnCards* const own = Own();
+  const bool signed_out = own != nullptr && own->SignedOut();
+  if (LockerSyncImpossible(seed->has_value(), identity->registered, signed_out)) {
+    report(AccountSyncResult::CannotSync);
+    return;
+  }
+  auto published = locker_->Publish();
+  if (!published) {
+    log().info << "Account locker not published: " << published.error().message;
+  }
+  report(published ? AccountSyncResult::Synced : AccountSyncResult::Failed);
+  if (published) {
+    RefreshOwnProfileIconSoon(kOwner); // a photo set on another device of the account: ours has none yet
+  }
 }
 
 AccountStateRelays OwnAccount::LockerRelays() const {
@@ -761,7 +765,7 @@ ProfileIdentityView OwnAccount::LoadProfileIdentityView() {
   view.account_id = identity->account_id;
   view.contact_locator = OwnContactLocator().valueOr("");
   view.public_key_b64 = identity->account_signing_public_key_b64;
-  FillRegistrationFields(view, *identity, relays_.Registration()->BaseUrl()); // the preferred relay's
+  FillRegistrationFields(view, *identity, relays_.Registration(kOwner)->BaseUrl()); // the preferred relay's
   view.profile_icon_path = ProfileIconLocalPath(data_dir_);
   view.profile_has_icon = !view.profile_icon_path.empty();
   return view;
@@ -792,7 +796,7 @@ Roe<void> OwnAccount::SaveProfileNickname(const std::string& nickname) {
   }
 
   if (identity->registered) {
-    auto result = UpdateRegisteredNickname(*relays_.Registration(), Identity(), nickname);
+    auto result = UpdateRegisteredNickname(*relays_.Registration(kOwner), Identity(), nickname);
     if (!result) {
       return result.error();
     }
@@ -877,7 +881,7 @@ Roe<ContactLocator> OwnAccount::OwnLocator() const {
   ContactLocator locator{.account_id = identity->account_id, .nickname = identity->nickname};
   // Our preferred relay (the one we register on) and the relay id it proves, so a contact adding us can write before it
   // has our card; an `http://` lab relay, or one not pinned, is left out, as our card leaves it.
-  const std::string preferred = NormalizeRegistrationBackend(relays_.Registration()->BaseUrl());
+  const std::string preferred = NormalizeRegistrationBackend(relays_.Registration(kOwner)->BaseUrl());
   if (const auto pins = relays_.Pins(kOwner)) {
     locator.relay = RelayAddress{.origin = preferred, .relay_id = pins->PinnedRelayId(preferred).value_or(RelayId{})};
   }
@@ -1002,7 +1006,7 @@ std::optional<RelayAddress> OwnAccount::LinkRelayHint() const {
     return std::nullopt;
   }
   const OurRelayEntry& preferred = list.relays.front();
-  if (preferred.relay_id.empty() || SameRelay(preferred.origin, relays_.Clients().OrgRelay()) ||
+  if (preferred.relay_id.empty() || SameRelay(preferred.origin, relays_.Clients(kOwner).OrgRelay()) ||
       !IsCardRelayOrigin(preferred.origin)) {
     return std::nullopt; // the deployment's relay (the new device has it), or one a card could not carry either
   }

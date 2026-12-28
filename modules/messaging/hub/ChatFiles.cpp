@@ -241,7 +241,7 @@ Roe<RelayFilesOfOurs> ChatFiles::OurRelayFiles(const std::vector<std::string>& b
     return Error("Blob client not configured");
   }
   // Read beside the client the list is asked of: another relay may be preferred by the time it answers.
-  const std::string relay_base = relays_.Registration()->BaseUrl();
+  const std::string relay_base = relays_.Registration(kOwner)->BaseUrl();
   auto listed = blob->FileList(account, "complete");
   if (!listed) {
     return listed.error();

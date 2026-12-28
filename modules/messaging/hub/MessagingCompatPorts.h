@@ -25,13 +25,13 @@ struct MessagingCompatPorts {
   std::function<std::string()> backend_data_dir;
   /**
    * Subscribes `upgrade_required` (nullptr: unsubscribes): the org's relay answered a call `426
-   * client_upgrade_required` (any thread; ConversationsHub::SetOnOrgRelayRequiresUpgrade).
+   * client_upgrade_required` (any thread; RelayAccess::SetOnOrgRelayRequiresUpgrade).
    */
   std::function<void(std::function<void()> upgrade_required)> watch_upgrade_required;
   /**
    * The org relay's certificate a document carried (`relay_certificate_b64`): offered to the relay pins, which keep it
    * when it verifies against the relay id the build names and is higher than the one held
-   * (ConversationsHub::OfferOrgRelayCertificate).
+   * (RelayAccess::OfferOrgRelayCertificate).
    */
   std::function<void(const std::string& certificate_b64)> relay_certificate;
 };

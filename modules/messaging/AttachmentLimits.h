@@ -23,7 +23,7 @@ inline constexpr uint64_t kDefaultAttachmentReceiveMaxBytes = kLargeAttachmentMa
 /**
  * Every number that limits what a person may send, receive or keep, behind one value so a later tier
  * (a member level) swaps the source and no caller changes. Sizes are decimal bytes. Read it through
- * `ConversationsFacade::CurrentAttachmentLimits()`.
+ * `ChatFiles::CurrentAttachmentLimits()`.
  */
 struct AttachmentLimits {
   /** A picture after the automatic shrink. */

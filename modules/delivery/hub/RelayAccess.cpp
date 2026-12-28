@@ -626,7 +626,19 @@ AccountStateRelays RelayAccess::LockerRelays() const {
   return relays;
 }
 
-std::shared_ptr<IRegistrationClient> RelayAccess::Registration() const {
+std::shared_ptr<IRegistrationClient> RelayAccess::LlmKeyRegistration(const OwnerKey&) const {
+  if (std::shared_ptr<IRegistrationClient> preferred = Registration(kOwner); preferred->TakesBackendLlmKey()) {
+    return preferred;
+  }
+  for (const BackendClientSet::OurRelay& relay : clients_.OurRelays()) {
+    if (relay.registration && relay.registration->TakesBackendLlmKey()) {
+      return relay.registration;
+    }
+  }
+  return nullptr;
+}
+
+std::shared_ptr<IRegistrationClient> RelayAccess::Registration(const OwnerKey&) const {
   static const auto unconfigured = std::make_shared<UnconfiguredRegistrationClient>();
   std::lock_guard lock(clients_mu_);
   return registration_ ? registration_ : unconfigured;

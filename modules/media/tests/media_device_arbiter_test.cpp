@@ -1,4 +1,5 @@
 #include "media/MediaEngine.h"
+#include "media/AudioSessionPlatform.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/VideoCodecUnavailable.h"
 #include "mesh/types/MediaChannel.h"
@@ -285,6 +286,38 @@ TEST_F(MediaDeviceArbiterTest, ReleaseThenReacquireClosesBeforeOpening) {
 
 // The ringtone ↔ call-media hang: two holders opening / closing from their own threads must never
 // overlap at the OS, and all of it runs on the one device thread.
+/** Notes in the devices' log when it is told that a speaker's stream has closed. */
+class ToneNotes final : public AudioSessionPlatform {
+public:
+  explicit ToneNotes(DeviceLog& log) : log_(log) { SetAudioSessionPlatformForTest(this); }
+  ~ToneNotes() override { SetAudioSessionPlatformForTest(nullptr); }
+  void NoteToneStreamClosed(const char* holder, const int64_t since_stop_ms) override {
+    EXPECT_GE(since_stop_ms, 0);
+    log_.Enter(std::string("noted ") + holder);
+    log_.Leave();
+  }
+
+private:
+  DeviceLog& log_;
+};
+
+// The session is told that a tone's stream closed once it did, never while it still closes; a microphone's is not noted.
+TEST_F(MediaDeviceArbiterTest, TheSessionHearsOfAClosedSpeakerAfterItClosed) {
+  const ToneNotes notes(log_);
+  auto ring = arbiter_->AcquireAudio(Request(MediaDeviceKind::Speaker, "ringback"));
+  auto mic = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "voice"));
+  ASSERT_TRUE(ring);
+  ASSERT_TRUE(mic);
+  ring.value().reset();
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty()) << "let go at once, whenever the device closes";
+  mic.value().reset();
+  Settle();
+  const std::string speaker = MediaDeviceKindName(MediaDeviceKind::Speaker);
+  const std::string microphone = MediaDeviceKindName(MediaDeviceKind::Mic);
+  EXPECT_EQ(log_.Events(), (std::vector<std::string>{"open " + speaker, "open " + microphone, "close " + speaker,
+                                                     "noted ringback", "close " + microphone}));
+}
+
 TEST_F(MediaDeviceArbiterTest, OpensAndClosesFromManyThreadsRunSeriallyOnOneThread) {
   std::vector<std::thread> holders;
   for (int t = 0; t < 4; ++t) {

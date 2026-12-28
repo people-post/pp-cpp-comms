@@ -335,6 +335,33 @@ TEST_F(OwnAccountTest, TheLockerOpensAndClosesWithMessagingAndGivesOurRelaysWith
   account_.PublishAccountLockerSoon(); // no locker: nothing is queued
 }
 
+// What the sync indicator waits for: a sync that can never run as things are says so, one that only cannot run yet says
+// nothing, and one that ran and did not reach the locker is a failure to try again.
+TEST_F(OwnAccountTest, ALockerSyncThatCanNeverRunSaysSoAndOneThatWaitsForMessagingSaysNothing) {
+  Ready();
+  std::vector<AccountSyncResult> results;
+  account_.SetOnAccountSyncResult([&results](const AccountSyncResult result) { results.push_back(result); });
+  account_.SyncAccountLocker(kOwner);
+  EXPECT_TRUE(results.empty()) << "no locker open";
+
+  account_.OpenLocker(kOwner, *identity_, *contacts_, dir_.string());
+  messaging_ready_ = false;
+  account_.SyncAccountLocker(kOwner);
+  EXPECT_TRUE(results.empty()) << "messaging is not up: it runs once it is";
+
+  messaging_ready_ = true;
+  ASSERT_FALSE(identity_->Get().value().registered);
+  account_.SyncAccountLocker(kOwner);
+  EXPECT_EQ(results, std::vector<AccountSyncResult>{AccountSyncResult::CannotSync}) << "not registered anywhere";
+
+  Registered();
+  ASSERT_TRUE(identity_->RecoverySeed().value()) << "an account made here has its seed";
+  results.clear();
+  account_.SyncAccountLocker(kOwner);
+  EXPECT_EQ(results, std::vector<AccountSyncResult>{AccountSyncResult::Failed}) << "tried: no locker service answers";
+  account_.SetOnAccountSyncResult(nullptr);
+}
+
 TEST_F(OwnAccountTest, ARunWithNothingRestoredHandsNoGrantOnAndAnnouncesNothing) {
   Ready();
   AddContact("acct-alice");

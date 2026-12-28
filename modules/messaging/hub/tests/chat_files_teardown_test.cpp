@@ -686,7 +686,7 @@ TEST_F(ChatFilesTeardownTest, TheRelaysCopyOfADeletedMessageGoes) {
   ASSERT_NO_FATAL_FAILURE(Open());
   const ThreadMessage message = OurFileMessage(kSmall);
   EXPECT_EQ(relay_.Count("delete"), 0);
-  hub_->DeleteUploadedCopy(message);
+  hub_->Files().DeleteUploadedCopy(kOwner, message);
   EXPECT_EQ(relay_.Count("delete"), 1);
 }
 

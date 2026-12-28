@@ -1,4 +1,7 @@
 #include "messaging/hub/ConversationsHub.h"
+#include "messaging/hub/SessionRuntimes.h"
+
+#include "delivery/hub/OwnerKey.h"
 
 #include "common/runtime/AppRuntime.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
@@ -148,7 +151,8 @@ TEST(HubListenerTest, ThePollTurningOkIsPostedToTheUiAsPollOk) {
   LinkFixture f;
   AppRuntime::RunUITasks(); // nothing of an earlier test left
   std::vector<RelayRegistrationSignal> signals;
-  f.hub->SetOnRelayRegistrationSignal([&signals](RelayRegistrationSignal signal) { signals.push_back(signal); });
+  f.hub->Runtimes(kOwner).relays.SetOnRelayRegistrationSignal(
+      [&signals](RelayRegistrationSignal signal) { signals.push_back(signal); });
   f.hub->OnRelayPollChanged(LinkFixture::Health::Failed);
   AppRuntime::RunUITasks();
   EXPECT_TRUE(signals.empty()) << "a failed poll alone says nothing about the registration";
@@ -156,7 +160,7 @@ TEST(HubListenerTest, ThePollTurningOkIsPostedToTheUiAsPollOk) {
   EXPECT_TRUE(signals.empty()) << "posted, not called on the poll worker";
   AppRuntime::RunUITasks();
   EXPECT_EQ(signals, (std::vector<RelayRegistrationSignal>{RelayRegistrationSignal::PollOk}));
-  f.hub->SetOnRelayRegistrationSignal(nullptr);
+  f.hub->Runtimes(kOwner).relays.SetOnRelayRegistrationSignal(nullptr);
   f.hub->OnRelayPollChanged(LinkFixture::Health::Ok);
   AppRuntime::RunUITasks();
   EXPECT_EQ(signals.size(), 1u) << "cleared: nothing more";
@@ -167,9 +171,11 @@ TEST(HubListenerTest, ARegistrationSignalOfAnEndedSessionIsDropped) {
   LinkFixture f;
   AppRuntime::RunUITasks();
   std::vector<RelayRegistrationSignal> signals;
-  f.hub->SetOnRelayRegistrationSignal([&signals](RelayRegistrationSignal signal) { signals.push_back(signal); });
+  f.hub->Runtimes(kOwner).relays.SetOnRelayRegistrationSignal(
+      [&signals](RelayRegistrationSignal signal) { signals.push_back(signal); });
   f.hub->OnRelayPollChanged(LinkFixture::Health::Ok);
-  f.hub->InvalidateRelayRegistrationSignals(); // teardown / a new session before the posted task ran
+  f.hub->Runtimes(kOwner).relays.InvalidateRelayRegistrationSignals(
+      kOwner); // teardown / a new session before the posted task ran
   AppRuntime::RunUITasks();
   EXPECT_TRUE(signals.empty());
   f.hub->OnRelayPollChanged(LinkFixture::Health::Failed);
@@ -177,7 +183,7 @@ TEST(HubListenerTest, ARegistrationSignalOfAnEndedSessionIsDropped) {
   AppRuntime::RunUITasks();
   EXPECT_EQ(signals, (std::vector<RelayRegistrationSignal>{RelayRegistrationSignal::PollOk}))
       << "the new session's own";
-  f.hub->SetOnRelayRegistrationSignal(nullptr);
+  f.hub->Runtimes(kOwner).relays.SetOnRelayRegistrationSignal(nullptr);
 }
 
 } // namespace

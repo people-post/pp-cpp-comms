@@ -155,7 +155,7 @@ TEST(FileOffersTest, TheLadderTakesAnOfferedPlaceAndTellsOneThatFailed) {
   EXPECT_EQ(failed[0], offered[0]);
 }
 
-// --- What a card shows of its ask (the transcript's TranscriptAttachmentView::ask, the hub's AskForFile) -------------
+// --- What a card shows of its ask (the transcript's TranscriptAttachmentView::ask, ChatFiles::AskForFile) -------------
 
 ThreadMessage ReceivedFile(const std::string& sender) {
   ContentRef fields;
