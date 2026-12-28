@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What this repository includes of pp-cpp-media is its public surface: its types/, what its src/media/interface.txt
-names, and from tests and the lab its testing/. Anything else of it may change without notice, and would break here at a
+names, and from tests and the lab alone its testing/ and that file's [testing] section. Anything else of it may change without notice, and would break here at a
 pin.
 
 Usage: scripts/check/check_media_interface.py <pp-cpp-media's source tree at its pin>
@@ -28,8 +28,14 @@ def main() -> int:
     interface = Path(sys.argv[1]) / "src" / "media" / "interface.txt"
     if not interface.is_file():
         sys.exit(f"{interface}: no such file (pp-cpp-media's source tree?)")
-    lines = [raw.split("#", 1)[0].strip() for raw in interface.read_text(encoding="utf-8").splitlines()]
-    named = {line for line in lines if line and not line.startswith("[")}
+    named: dict[str, str] = {}
+    section = ""
+    for raw in interface.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line.startswith("["):
+            section = line
+        elif line:
+            named[line] = section
     files = subprocess.run(["git", "ls-files", "modules", "tools"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
     seen, wrong = 0, []
     for rel in files:
@@ -37,9 +43,9 @@ def main() -> int:
             continue
         for header in INCLUDE.findall((ROOT / rel).read_text(encoding="utf-8", errors="ignore")):
             seen += 1
-            if header.startswith("testing/"):
+            if header.startswith("testing/") or named.get(header) == "[testing]":
                 if not for_tests(rel):
-                    wrong.append(f"{rel}: media/{header} (testing/ is for tests)")
+                    wrong.append(f"{rel}: media/{header} (pp-cpp-media has it for tests alone)")
             elif not header.startswith("types/") and header not in named:
                 wrong.append(f"{rel}: media/{header} is not in pp-cpp-media's interface.txt")
     for line in wrong:

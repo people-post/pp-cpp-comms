@@ -178,7 +178,7 @@ CI's lint job runs, and each can run locally:
 | Script | Holds |
 |--------|-------|
 | `scripts/check/check_module_edges.py` | each module includes only itself, the modules and core capabilities below it, and the pinned libraries; the records include nothing of the realtime half or of pp-cpp-media |
-| `scripts/check/check_media_interface.py <source>` | what is included of pp-cpp-media is its public surface: `types/`, its `interface.txt`, and from tests its `testing/` (`<source>`: its tree at the pin; the floors check fetches one) |
+| `scripts/check/check_media_interface.py <source>` | what is included of pp-cpp-media is its public surface: `types/`, its `interface.txt`, and from tests what it has for tests (`<source>`: its tree at the pin; the floors check fetches one) |
 | `scripts/check/tests_left_out.py --self-test` | the rule for the tests a pull request leaves out: none that what it changes can reach |
 | `scripts/check/check_text_keys.py` | each module declares the catalog keys it passes to `Localized()` |
 | `scripts/check/check_platform_ifdefs.sh` | OS `#ifdef`s only in the platform backends (`*_Win32.*`, `*_Darwin.*`, …) |
