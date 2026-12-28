@@ -8,6 +8,7 @@
 #include "live/transport/LivePathPort.h"
 #include "live/transport/LivePaths.h"
 #include "mesh/types/MediaChannel.h"
+#include "mesh/testing/lane_held.h"
 #include "mesh/testing/mesh_harness_support.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "crypto/MlDsa.h"
@@ -1221,6 +1222,55 @@ TEST_F(LivePairLegsTest, AMoveOntoTheLinkTheCallRidesSaysAlreadyOnLink) {
   a_call_->MigrateLinkToKind(LiveLinkId{9999}, LiveLinkKind::Relayed,
                              [&](Roe<void> r) { refused.store(!r, std::memory_order_release); });
   EXPECT_TRUE(refused.load(std::memory_order_acquire));
+}
+
+// A call's own threads (a capture's, the one that shows its figures, the page's) never wait for the io lane's turn: while
+// another thread holds it, a frame is posted, the counters read what the lane published, and a leg's start is posted.
+TEST_F(LivePairLegsTest, FramesCountersAndAStartNeverWaitForTheLane) {
+  auto& runtime = *harness_->runtime_a;
+  runtime.PublishLinkState(); // as an app's mesh owner turns it on
+  const ByteVector media_key(32, 0x42);
+  std::atomic<int> frames{0};
+  std::atomic<int> answered{0};
+  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
+    params.media_key = media_key;
+    params.frame_context = "frames|pair";
+    params.media_epoch = 1;
+    params.offerer = false;
+    cbs.on_connected = [&] { answered.fetch_add(1); };
+    cbs.on_audio = [&](const std::vector<uint8_t>&) { frames.fetch_add(1); };
+  }));
+  LivePairConnectParams params;
+  params.peer_key = "b";
+  params.session_id = "call-lane-held";
+  params.media_epoch = 1;
+  params.media_key = media_key;
+  params.frame_context = "frames|pair";
+  params.offerer = true;
+
+  LinkCompletion started;
+  LiveLinkId leg;
+  EXPECT_TRUE(mesh::test::AnswersWhileTheLaneIsHeld(
+      runtime, [&] { return a_call_->StartLink(params, {}, started.Fn(), 5000); }, leg))
+      << "StartLink waited for the lane's turn";
+  ASSERT_TRUE(leg);
+  started.PumpUntilDone(*harness_);
+  ASSERT_TRUE(started.result) << started.result.error().message;
+  harness_->PumpUntil([&] { return answered.load() == 1; });
+  ASSERT_EQ(answered.load(), 1);
+
+  bool sent = false;
+  EXPECT_TRUE(mesh::test::AnswersWhileTheLaneIsHeld(
+      runtime, [&] { return static_cast<bool>(a_call_->SendAudio(leg, {0xde, 0xad}, 1, 0)); }, sent))
+      << "a frame waited for the lane's turn";
+  EXPECT_TRUE(sent);
+  bool available = false;
+  EXPECT_TRUE(mesh::test::AnswersWhileTheLaneIsHeld(
+      runtime, [&] { return a_call_->ActiveLinkCounters().available; }, available))
+      << "the counters waited for the lane's turn";
+  EXPECT_TRUE(available);
+  harness_->PumpUntil([&] { return frames.load() == 1; });
+  EXPECT_EQ(frames.load(), 1) << "the frame posted while the lane was held went";
 }
 
 // What a live-paths failure reads as at the call: a stale link is the paths' LinkGone (the link went under the open:

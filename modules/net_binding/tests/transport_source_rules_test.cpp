@@ -278,4 +278,16 @@ TEST(TransportSourceRulesTest, TheHubReadsNoHost) {
   EXPECT_TRUE(Contains(hub, "mesh_owner_->Running()"));
 }
 
+// The hub's timers and the chats' files run on the coordinator and the workers: neither waits for the io lane's turn, nor
+// drives what the lane drives (the mesh's DHT ticks on it).
+TEST(TransportSourceRulesTest, TheHubAndTheChatsFilesTakeNoLaneTurn) {
+  for (const char* file : {"messaging/hub/ConversationsHub.cpp", "messaging/hub/ChatFiles.cpp"}) {
+    const std::string source = ReadModuleSource(file);
+    ASSERT_FALSE(source.empty()) << file << " not read";
+    for (const char* forbidden : {"WithIoLock", "RunOnLane", "RunAndWait", "AmpDht()", ".Pump()", "->Pump()"}) {
+      EXPECT_FALSE(Contains(source, forbidden)) << file << " uses " << forbidden;
+    }
+  }
+}
+
 } // namespace
