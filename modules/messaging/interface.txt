@@ -26,6 +26,8 @@ EditMessage.h
 # The facade the app's screens and presenters call; paying the owner of a node relay, with its line in the chat.
 hub/ConversationsFacade.h
 hub/RelayOwnerPay.h
+# The files of the chats: sends, downloads, asks, this device's copies.
+hub/ChatFiles.h
 # The ports the app fills (its contacts, screens, client compatibility; its shell's are net_binding's).
 hub/MessagingContactsPorts.h
 hub/MessagingUiPorts.h

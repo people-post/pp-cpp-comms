@@ -71,6 +71,7 @@
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/IPushDeviceClient.h"
 #include "messaging/hub/HubNetworkOwner.h"
+#include "messaging/hub/ChatFiles.h"
 #include "messaging/hub/HubSettings.h"
 #include "messaging/hub/RelayOwnerPay.h"
 #include "delivery/BackendClientSet.h"
@@ -110,7 +111,6 @@ class IPeerSessionStore;
 namespace pp::messaging {
 
 class AttachmentFetchWorkflow;
-class FileAskAnswerer;
 struct ChatAttachmentUploadOptions;
 
 /**
@@ -463,6 +463,8 @@ public:
    * composition root, which hands it to the pages beside the session's four parts.
    */
   RelayOwnerPay& OwnerPay() { return owner_pay_; }
+  /** The chats' files: sends, downloads, asks. For the app's composition root too, handed out in the same bundle. */
+  ChatFiles& Files() { return files_; }
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const;
   /** Profile data directory used for stores and client-compat cache. */
@@ -678,7 +680,7 @@ public:
   void SetOnChatPreviewDone(
       std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)> callback);
   /** True once after an attachment download changed since the last call: the next chat sync's cause (metrics only). */
-  bool TakeAttachmentChange() { return attachment_change_pending_.exchange(false); }
+  bool TakeAttachmentChange() { return files_.TakeAttachmentChange(); }
   /** The chat page was left: its preview requests not started yet go (AttachmentFetchWorkflow::CancelChatPreviews). */
   void CancelChatPreviews();
   /**
@@ -792,9 +794,6 @@ public:
   Roe<ThreadMessage> BuildPaymentPromiseControlMessage(const std::string& thread_id, PaymentPromiseControlType type,
                                                        const PaymentPromise& promise, const std::string& body_text);
 
-  void WireAttachmentDownloads();
-  /** Tells the downloads whether "download everything" applies on the current network (policy_ and the network). */
-  void FeedAttachmentNetwork();
   void Apply(const NetworkConfig& config);
   void Apply(const PolicyPrefs& prefs);
   void Apply(const NotificationPrefs& prefs);
@@ -890,12 +889,6 @@ private:
   void BindCardAskFamily();
   /** Our other devices' features, told on the control lane, for our card (OwnAccount). */
   void BindDeviceFeaturesFamily();
-  /** Asks for a file of ours (answered on the node upload lane) and offers for a file we asked about. */
-  void BindFileAskFamilies();
-  /** A file of ours sealed again from the content store (its own key and nonce) into a file of its own. */
-  Roe<std::filesystem::path> ResealForFileAsk(const ContentRef& fields);
-  /** Whether a sender's app answers file asks (its account lists kDeviceFeatureFileAsk): FileAskStandingOf's input. */
-  std::function<bool(const std::string& sender)> FileAskSenders();
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */
@@ -1065,6 +1058,7 @@ private:
   OwnAccount::Ports OwnAccountPorts();
   /** KnownPeople's ports: what of the hub (the stores, the directories, the card fetch and routes, the redraw) it reads. */
   KnownPeople::Ports KnownPeoplePorts();
+  ChatFiles::Ports ChatFilesPorts();
   std::mutex contacts_changed_mu_;
   std::function<void()> on_contacts_changed_;
   /** UI thread: who sends files that download by themselves, at the last contacts change (taken at Initialize). */
@@ -1122,53 +1116,12 @@ private:
    */
   AccountKeyResolver* account_keys_ = nullptr;
   std::unique_ptr<InboxController> inbox_;
-  std::unique_ptr<AttachmentSuppressionStore> attachment_suppressions_;
-  std::unique_ptr<AttachmentFetchWorkflow> attachment_downloads_;
-  /** The last known kind of network for automatic downloads (written on the network monitor's thread). */
-  std::atomic<AutoDownloadNetwork> attachment_network_{AutoDownloadNetwork::Unknown};
-  /** The 15 s "no network report yet" timer is pending (at most one). */
-  std::atomic<bool> attachment_network_timer_armed_{false};
-  /** Guards that timer and its UI post: invalidated at Shutdown and when the hub goes. */
-  pp::Lifetime attachment_network_lifetime_;
-  AttachmentSendLimiter attachment_send_limiter_;
-  /** Server-space warnings: once per level and run, and at most one list call a day. */
-  BlobSpaceMonitor blob_space_monitor_;
-  std::mutex blob_space_mutex_;
-  std::function<void(int percent)> on_blob_space_warning_;
-  void CheckBlobSpace(bool after_quota_error);
-  struct AttachmentSendJob {
-    std::string thread_id;
-    ThreadKind kind = ThreadKind::Direct;
-    std::shared_ptr<OutgoingAttachmentStore> store;
-    std::string record_id;
-    std::shared_ptr<const ByteVector> plaintext;
-    ByteVector dek;
-    int64_t started_ms = 0; // util::MonotonicNowMs: the transfer metric's duration
-    uint64_t bytes = 0;
-  };
-  Roe<Thread> AttachmentTargetThread(const std::string& thread_id);
-  /**
-   * A staged file's send to `thread` follows the sender's rule (projects/file-delivery): its readers' cards and our
-   * node relays give the plan; a node copy goes to the holder's store, beside the HTTPS upload (`large`: on the node
-   * upload lane, else on a worker).
-   */
-  void SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, bool large);
-  /** The store of our node relay `relay_id` for our account; null when it cannot be reached now. Any thread. */
-  std::shared_ptr<content::NodeRelayStore> OurNodeStore(const RelayId& relay_id);
   /** The store at one of the relays a device may ask unasked (RelayAccess::StoreRelays), over HTTPS or Amp. Any thread. */
   std::shared_ptr<content::NodeRelayStore> StoreAt(const RelayId& relay_id);
   void BuildGroupAssets();
   void DropGroupAssets();
-  void ResumeAttachmentNow(const std::string& thread_id, const std::string& record_id,
-                           std::function<void(Roe<ThreadMessage>)> on_done,
-                           std::function<bool(uint64_t done, uint64_t total)> progress,
-                           std::shared_ptr<const std::atomic<bool>> cancelled);
-  /** The preferred relay's blob client now (none: not configured); a send holds its copy until it ends. */
+  /** The preferred relay's blob client now (none: not configured). */
   std::shared_ptr<IBlobClient> BlobClient() const;
-  std::function<bool(uint64_t done, uint64_t total)> LaneAwareProgress(
-      std::function<bool(uint64_t done, uint64_t total)> progress);
-  void FinishAttachmentSend(const std::shared_ptr<AttachmentSendJob>& job, Roe<ContentRef> fields,
-                            const std::function<void(Roe<ThreadMessage>)>& finish);
   /** Messages whose tap-resend (ResendMessageAsync) is being started: a second tap meanwhile sends nothing. */
   std::mutex tap_resends_mu_;
   std::set<std::string> tap_resends_;
@@ -1183,16 +1136,6 @@ private:
   HubNetworkOwner* mesh_owner_ = nullptr;
   Host host_;
   std::function<void()> on_peer_icons_changed_;
-  /** Me → Storage's callbacks: set on the UI thread, read (copied under the lock) where a change is reported. */
-  std::mutex storage_callbacks_mu_;
-  std::function<void()> on_stored_attachments_changed_;
-  std::atomic<bool> attachment_change_pending_{false};
-  std::function<void(const std::map<std::string, int>& percents)> on_attachment_progress_;
-  std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash)> on_grid_thumbnail_ready_;
-  std::function<void(const std::string& thread_id, const std::vector<uint8_t>& content_hash, bool made)>
-      on_chat_preview_done_;
-  /** Guards the workflow's change reports and their UI posts: invalidated at Shutdown and when the hub goes. */
-  pp::Lifetime storage_callbacks_lifetime_;
   std::function<void()> on_messaging_ready_;
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
@@ -1224,13 +1167,10 @@ private:
   void ResumeGroupRosterChecks();
   uint64_t hub_policy_timer_id_ = 0;
   /**
-   * Where large attachment transfers run (see LargeTransferLane): one upload thread and one download thread,
-   * one job at a time each. Declared last so it is destroyed first, and stopped + joined in Shutdown() and the
-   * destructor before anything a job uses goes away.
+   * The chats' files. Last, so it is destroyed first: what it runs is stopped and joined in Shutdown() and the
+   * destructor before anything it uses goes away.
    */
-  LargeTransferLane transfer_lane_;
-  /** The answers to file asks about our files (BindFileAskFamilies). */
-  std::shared_ptr<FileAskAnswerer> file_ask_answerer_;
+  ChatFiles files_{relays_, own_account_, system_controls_};
 };
 
 /** Preferred name for the app messaging assembler (borrows MeshHost; the profile session hears its lifecycle). */

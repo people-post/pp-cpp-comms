@@ -1,7 +1,6 @@
 #include "messaging/hub/ConversationsFacade.h"
 
 #include "messaging/GroupMentions.h"
-#include "content/AttachmentMetrics.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"
 
@@ -9,14 +8,9 @@
 
 #include "pricing/types/PricingTypes.h"
 #include "common/runtime/AppRuntime.h"
-#include "messaging/AttachmentCache.h"
-#include "messaging/voice/AudioContainerSniff.h"
-#include "core/base/PathUtf8.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "pricing/InitiationOffers.h"
 #include "account/hub/PeopleSearch.h"
-#include "messaging/attachments/AttachmentContent.h"
-#include "messaging/attachments/AttachmentFetchWorkflow.h"
 #include "messaging/hub/ConversationsHub.h"
 #include "account/hub/ContactCardExchange.h"
 #include "common/Utilities.h"
@@ -1240,57 +1234,17 @@ Roe<void> ConversationsFacade::AskForFile(const std::string& thread_id, const st
 }
 
 void ConversationsFacade::ListStoredAttachmentsAsync(std::function<void(std::vector<StoredAttachmentItem>)> done) {
-  AppRuntime::PostWorkerAndReplyOnUI<std::vector<StoredAttachmentItem>>(
-      WorkerLane::Normal,
-      [this]() -> std::vector<StoredAttachmentItem> {
-        if (AppRuntime::IsShuttingDown() || !hub_.IsInitialized()) {
-          return {};
-        }
-        return hub_.ListStoredAttachments();
-      },
-      [done = std::move(done)](std::vector<StoredAttachmentItem> items) {
-        if (done) {
-          done(std::move(items));
-        }
-      });
+  hub_.Files().ListStoredAttachmentsAsync(std::move(done));
 }
 
 void ConversationsFacade::ReleasableAttachmentBytesAsync(std::vector<StoredAttachmentRef> items,
                                                          std::function<void(uint64_t)> done) {
-  AppRuntime::PostWorkerAndReplyOnUI<uint64_t>(
-      WorkerLane::Normal,
-      [this, items = std::move(items)]() -> uint64_t {
-        if (AppRuntime::IsShuttingDown() || !hub_.IsInitialized()) {
-          return 0;
-        }
-        return hub_.ReleasableAttachmentBytes(items);
-      },
-      [done = std::move(done)](const uint64_t bytes) {
-        if (done) {
-          done(bytes);
-        }
-      });
+  hub_.Files().ReleasableAttachmentBytesAsync(std::move(items), std::move(done));
 }
 
 void ConversationsFacade::DeleteLocalAttachmentsAsync(std::vector<StoredAttachmentRef> items,
                                                       std::function<void(StoredAttachmentDeleteResult)> done) {
-  AppRuntime::PostWorkerAndReplyOnUI<StoredAttachmentDeleteResult>(
-      WorkerLane::Normal,
-      [this, items = std::move(items)]() mutable -> StoredAttachmentDeleteResult {
-        StoredAttachmentDeleteResult result;
-        if (AppRuntime::IsShuttingDown() || !hub_.IsInitialized()) {
-          return result;
-        }
-        hub_.DeleteLocalAttachments(std::move(items), [&result](StoredAttachmentDeleteResult done_result) {
-          result = done_result; // called on this worker before DeleteLocalAttachments returns
-        });
-        return result;
-      },
-      [done = std::move(done)](StoredAttachmentDeleteResult result) {
-        if (done) {
-          done(result);
-        }
-      });
+  hub_.Files().DeleteLocalAttachmentsAsync(std::move(items), std::move(done));
 }
 
 void ConversationsFacade::MessageStoreBytesAsync(std::function<void(uint64_t)> done) {
@@ -1403,136 +1357,55 @@ void ConversationsFacade::PublishAccountLockerSoon() {
 }
 
 void ConversationsFacade::EnsureThreadAttachments(const std::string& thread_id) {
-  hub_.Attachments().EnsureThreadQueued(thread_id, hub_.Store());
+  hub_.Files().EnsureThreadAttachments(thread_id);
 }
 
 void ConversationsFacade::RetryAttachmentDownload(const std::string& thread_id, const std::string& message_id) {
-  hub_.Attachments().RetryDownload(thread_id, message_id, hub_.Store());
+  hub_.Files().RetryAttachmentDownload(thread_id, message_id);
 }
 
-namespace {
-std::optional<ContentRef> AttachmentFieldsOfMessage(ConversationsHub& hub, const std::string& thread_id,
-                                                    const std::string& message_id) {
-  auto found = hub.Store().GetMessage(thread_id, message_id); // by id: one row, not a 10000-row scan
-  if (!found || !found->has_value() || (*found)->content_type != ChatContentType::Attachment) {
-    return std::nullopt;
-  }
-  if (auto fields = ChatPayloadCodec::DecodeAttachmentJson((*found)->payload_json)) {
-    return std::move(*fields);
-  }
-  return std::nullopt;
-}
-} // namespace
+namespace {} // namespace
 
 std::optional<ConversationsFacade::AttachmentInfo> ConversationsFacade::AttachmentInfoForMessage(
     const std::string& thread_id, const std::string& message_id) {
-  if (auto fields = AttachmentFieldsOfMessage(hub_, thread_id, message_id)) {
-    return AttachmentInfo{.mime = fields->mime, .byte_length = fields->byte_length};
-  }
-  return std::nullopt;
+  return hub_.Files().AttachmentInfoForMessage(thread_id, message_id);
 }
 
 std::optional<std::string> ConversationsFacade::AttachmentLocalPathForMessage(const std::string& thread_id,
                                                                               const std::string& message_id,
                                                                               bool* made_view) {
-  if (made_view) {
-    *made_view = false;
-  }
-  auto fields = AttachmentFieldsOfMessage(hub_, thread_id, message_id);
-  if (!fields) {
-    return std::nullopt;
-  }
-  // A view made earlier this session is just used (no work, no metric line).
-  if (const std::string existing =
-          AttachmentLocalPath(hub_.ProfileDataDir(), thread_id, fields->content_hash, fields->mime, fields->filename);
-      !existing.empty()) {
-    return existing;
-  }
-  // Opening decrypts the stored copy into the session view: its time, memory and failure are measured.
-  const int64_t open_started_ms = util::MonotonicNowMs();
-  auto view = hub_.Attachments().EnsureLocalViewPath(thread_id, fields->content_hash, fields->mime, fields->filename);
-  const bool ok = view && !view->empty();
-  EmitAttachmentTransferMetric("open", fields->byte_length, util::MonotonicNowMs() - open_started_ms, ok);
-  if (!ok) {
-    return std::nullopt;
-  }
-  if (made_view) {
-    *made_view = true;
-  }
-  if (fields->byte_length > kMaxDirectAttachmentBytes) {
-    hub_.Attachments().MaybeBuildPoster(thread_id, *fields, /*after_open=*/true); // a large video's first poster
-  }
-  return *view;
+  return hub_.Files().AttachmentLocalPathForMessage(thread_id, message_id, made_view);
 }
 
 uint64_t ConversationsFacade::AttachmentStoredBytes(const std::vector<uint8_t>& content_hash) {
-  const std::shared_ptr<CasStore> content = hub_.Content();
-  return content ? AttachmentLocalBytes(*content, content_hash) : 0;
+  return hub_.Files().AttachmentStoredBytes(content_hash);
 }
 
 Roe<ByteVector> ConversationsFacade::StoredAttachmentPlaintext(const std::vector<uint8_t>& content_hash) {
-  const std::shared_ptr<CasStore> content = hub_.Content();
-  if (!content) {
-    return Error("No content store");
-  }
-  const ByteVector dek = hub_.Attachments().CopyDek();
-  if (dek.empty()) {
-    return Error("The profile is locked");
-  }
-  return LoadAttachmentPlaintext(*content, content_hash, dek);
+  return hub_.Files().StoredAttachmentPlaintext(content_hash);
 }
 
 std::optional<std::string> ConversationsFacade::AttachmentOpenPathForMessage(const std::string& thread_id,
                                                                              const std::string& message_id,
                                                                              bool* made_view) {
-  auto view = AttachmentLocalPathForMessage(thread_id, message_id, made_view);
-  auto fields = view ? AttachmentFieldsOfMessage(hub_, thread_id, message_id) : std::nullopt;
-  if (!fields) {
-    return view;
-  }
-  // A sound file's name may not say what it is (an MPEG-4 file named .mp3): the link gets the real extension.
-  std::string content_ext;
-  if (fields->mime.rfind("audio/", 0) == 0) {
-    if (const char* ext = AudioContainerExtension(SniffAudioFile(PathFromUtf8(*view)))) {
-      content_ext = ext;
-    }
-  }
-  return AttachmentNamedOpenPath(hub_.ProfileDataDir(), thread_id, fields->content_hash, fields->mime, fields->filename,
-                                 *view, content_ext);
+  return hub_.Files().AttachmentOpenPathForMessage(thread_id, message_id, made_view);
 }
 
 Roe<ConversationsFacade::StoredAiImage> ConversationsFacade::StoreAiImage(const std::string& thread_id,
                                                                           const std::vector<uint8_t>& bytes,
                                                                           const std::string& mime) {
-  auto stored = hub_.Attachments().StoreLocalImage(thread_id, bytes, mime);
-  if (!stored) {
-    return stored.error();
-  }
-  return StoredAiImage{.content_hash = std::move(stored->content_hash), .view_path = std::move(stored->view_path)};
+  return hub_.Files().StoreAiImage(thread_id, bytes, mime);
 }
 
 std::optional<std::string> ConversationsFacade::AiImageViewPath(const std::string& thread_id,
                                                                 const std::vector<uint8_t>& content_hash,
                                                                 const std::string& mime) {
-  auto view = hub_.Attachments().EnsureLocalViewPath(thread_id, content_hash, mime, std::string());
-  if (!view || view->empty()) {
-    return std::nullopt;
-  }
-  return *view;
+  return hub_.Files().AiImageViewPath(thread_id, content_hash, mime);
 }
 
 bool ConversationsFacade::AttachmentOpenNeedsConfirmForMessage(const std::string& thread_id,
                                                                const std::string& message_id) {
-  auto found = hub_.Store().GetMessage(thread_id, message_id);
-  if (!found || !found->has_value() || (*found)->content_type != ChatContentType::Attachment) {
-    return true;
-  }
-  if (auto fields = ChatPayloadCodec::DecodeAttachmentJson((*found)->payload_json)) {
-    const std::string path =
-        AttachmentLocalPath(hub_.ProfileDataDir(), thread_id, fields->content_hash, fields->mime, fields->filename);
-    return !AttachmentSafeToAutoOpen(path, fields->mime);
-  }
-  return true;
+  return hub_.Files().AttachmentOpenNeedsConfirmForMessage(thread_id, message_id);
 }
 
 bool ConversationsFacade::IsHelpNetworkEnabled() {

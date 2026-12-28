@@ -243,6 +243,32 @@ TEST_F(NodeRelayRulesTest, LookingAtOurRelaysInvitesReadsThereWhoJoinedOnceMessa
   AppRuntime::Shutdown();
 }
 
+// A worker's read of the invites asks whether the owner stops before it touches them: they go with the profile, and the
+// next one's take their place while such a read may still be queued. (Under TSan: a read that touched them first is a
+// race with the opening.)
+TEST_F(NodeRelayRulesTest, OnceAskedToStopNoReadTouchesTheInvitesWhileTheProfileClosesAndTheNextOpens) {
+  ASSERT_NO_FATAL_FAILURE(OpenInvited());
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  hub_->RequestShutdown();
+  for (int i = 0; i < 500; ++i) {
+    runtimes_.relays.NodeRelays().ReadInvitesSoon(std::nullopt, std::nullopt);
+  }
+  hub_->Shutdown();
+  runtimes_.CloseProfile();
+  profile_.reset();
+  auto opened = ProfileData::Open(
+      {.open_stores = &test::OpenInMemoryProfileStores, .open_content_index = &test::OpenInMemoryObjectIndex},
+      data_dir_.string(), "");
+  ASSERT_TRUE(opened) << opened.error().message;
+  profile_ = std::move(*opened);
+  runtimes_.OpenProfile(*profile_);
+  ASSERT_TRUE(hub_->Initialize(HubSettings{}, *profile_));
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(relay_->members_read, 0);
+  hub_->Shutdown();
+  AppRuntime::Shutdown();
+}
+
 TEST_F(NodeRelayRulesTest, AnOffersReadWritesTheOwnersEndNoticeIntoTheChatOnce) {
   ASSERT_NO_FATAL_FAILURE(OpenInvited());
   ASSERT_TRUE(hub_->OwnerPay().OffersAnswer(relay_id_));
