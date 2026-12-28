@@ -47,6 +47,8 @@ jobs:
         run: python3 scripts/check/tests_left_out.py --self-test
       - name: Module floors (each module configures alone, linking only what is below it)
         run: ./scripts/check/check_module_floors.sh "$RUNNER_TEMP/floors"
+      - name: Media's interface (of pp-cpp-media, its public surface alone; at the pin, as the floors fetched it)
+        run: python3 scripts/check/check_media_interface.py "$RUNNER_TEMP/floors/_deps/pp_cpp_media-src"
       - name: Text keys (each module declares the catalog keys it names)
         run: python3 scripts/check/check_text_keys.py
       - name: Platform ifdef locations
@@ -264,12 +266,10 @@ jobs:
             export HOME="$RUNNER_TEMP/test-home"
             mkdir -p "$HOME"
           fi
-          # The audio matrix's full product (label matrix-full), the membership bed's larger seeded set (label
-          # membership-full) and the long run of audio sequences (label ar4-random, the lab's nightly) are run by hand:
-          # `ctest -L matrix-full`, `ctest -L membership-full`, `ctest -L ar4-random`.
+          # The membership bed's larger seeded set (label membership-full) is run by hand: `ctest -L membership-full`.
           echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
           ctest --test-dir build -C Release -j --output-on-failure --timeout 600 \
-            -LE "matrix-full|membership-full|ar4-random${LEFT_OUT:+|$LEFT_OUT}"
+            -LE "membership-full${LEFT_OUT:+|$LEFT_OUT}"
 
       - name: ccache stats
         if: always()
@@ -427,11 +427,11 @@ jobs:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/cmake/lsan-suppressions.txt
           UBSAN_OPTIONS: print_stacktrace=1
           LEFT_OUT: ${{ needs.changes.outputs.left_out }}
-        # As the build job's: the full matrix, the bed's larger seeded set and the long sequences are run by hand.
+        # As the build job's: the membership bed's larger seeded set is run by hand.
         run: |
           echo "Left out by what this PR changes: ${LEFT_OUT:-none}"
           ctest --test-dir build -j --output-on-failure --timeout 900 \
-            -LE "matrix-full|membership-full|ar4-random${LEFT_OUT:+|$LEFT_OUT}"
+            -LE "membership-full${LEFT_OUT:+|$LEFT_OUT}"
 
       - name: ccache stats
         if: always()

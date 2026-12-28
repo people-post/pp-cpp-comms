@@ -88,7 +88,7 @@ def self_test(table: dict[str, set[str]]) -> int:
 
     expect("no files", [], lambda out: not out)
     expect("documents alone", ["docs/BUILD.md", "modules/live/docs/a.md"], lambda out: not out)
-    expect("a document beside", ["modules/live/README.md", "modules/content/a.cpp"], lambda out: out == {"live", "media", "calls"})
+    expect("a document beside", ["modules/live/README.md", "modules/content/a.cpp"], lambda out: out == {"live", "calls"})
     expect("a move between halves", ["modules/content/a.cpp", "modules/live/a.cpp"], lambda out: "live" not in out)
     for path in ("cmake/PpPins.cmake", "CMakeLists.txt", "scripts/check/x.sh", "tools/lab/x.cpp", "modules/new/x.cpp", "modules/x.cmake"):
         expect(path, ["modules/content/a.cpp", path], lambda out: not out)
@@ -118,15 +118,14 @@ def self_test(table: dict[str, set[str]]) -> int:
     if names_of([{"filename": "a", "previous_filename": "b"}]) != ["a", "b"]:
         wrong.append("a file that moved: not both names")
     # What DG011 says, in its own words.
-    records = modules - {"live", "media", "calls", "calls_binding", "voice_binding"}
-    expect("records alone", [f"modules/{m}/a.cpp" for m in records], lambda out: out == {"live", "media", "calls"})
+    records = modules - {"live", "calls", "calls_binding", "voice_binding"}
+    expect("records alone", [f"modules/{m}/a.cpp" for m in records], lambda out: out == {"live", "calls"})
     expect("live alone", ["modules/live/a.cpp"], lambda out: out >= records)
     expect("calls alone", ["modules/calls/a.cpp"], lambda out: out >= records)
     for side in sorted(modules - {"peer_rpc", "account", "messaging", "net_binding", "voice_binding"}):
         expect(f"{side}, which the binding joins", [f"modules/{side}/a.cpp"], lambda out: "calls_binding" not in out)
-    for side in ("messaging", "media", "voice_binding"):
+    for side in ("messaging", "voice_binding"):
         expect(f"{side}, which the voice binding joins", [f"modules/{side}/a.cpp"], lambda out: "voice_binding" not in out)
-    expect("media alone", ["modules/media/a.cpp"], lambda out: out == records)
     for line in wrong:
         print(f"FAIL: {line}")
     if not wrong:

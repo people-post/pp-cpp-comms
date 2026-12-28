@@ -43,23 +43,12 @@ function(pp_comms_apply_warnings target)
   endif()
 endfunction()
 
-# What every target of a module links: pp-cpp-core's base, or pp-cpp-common alone for a module that builds on nothing of
-# pp-cpp-core's (cmake/PpComms.cmake, PP_CAPABILITY_BELOW_<name>).
-function(_pp_comms_ground out)
-  if(PP_MODULE AND NOT "base" IN_LIST PP_CAPABILITY_BELOW_${PP_MODULE})
-    set(${out} pp_common PARENT_SCOPE)
-  else()
-    set(${out} pp_core_base PARENT_SCOPE)
-  endif()
-endfunction()
-
-# A module's static library: its include root is modules/, and it links its ground (above) and what it names.
+# A module's static library: its include root is modules/, and it links pp-cpp-core's base and what it names.
 function(pp_comms_add_library target)
   cmake_parse_arguments(ARG "" "" "SOURCES;PUBLIC_LIBS;PRIVATE_LIBS" ${ARGN})
   add_library(${target} STATIC ${ARG_SOURCES})
   target_include_directories(${target} PUBLIC ${PP_CAPABILITY_SRC})
-  _pp_comms_ground(_pp_ground)
-  target_link_libraries(${target} PUBLIC ${_pp_ground} ${ARG_PUBLIC_LIBS})
+  target_link_libraries(${target} PUBLIC pp_core_base ${ARG_PUBLIC_LIBS})
   if(ARG_PRIVATE_LIBS)
     target_link_libraries(${target} PRIVATE ${ARG_PRIVATE_LIBS})
   endif()
@@ -127,8 +116,7 @@ function(pp_comms_add_folder_tests lib_target test_target)
   endif()
   add_executable(${test_target} ${_test_sources} ${ARG_EXTRA_SOURCES})
   target_include_directories(${test_target} PRIVATE ${PP_CAPABILITY_SRC})
-  _pp_comms_ground(_pp_ground)
-  target_link_libraries(${test_target} PRIVATE GTest::gtest GTest::gtest_main ${lib_target} ${_pp_ground}
+  target_link_libraries(${test_target} PRIVATE GTest::gtest GTest::gtest_main ${lib_target} pp_core_base
                                                ${ARG_LINK_LIBS})
   if(ARG_PRIVATE_DEFINITIONS)
     target_compile_definitions(${test_target} PRIVATE ${ARG_PRIVATE_DEFINITIONS})

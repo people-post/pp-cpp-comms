@@ -13,7 +13,8 @@ soft-required before a tag.
   output: a stand-in for a product's delivery); media and its control channel go over the mesh. With `--serve` it is a
   serving node instead (circuit and media relay): the devices' seed and their group calls' relay.
 
-  With `--tone N` a calling node has devices (`CommsLabAudio.cpp`; audio-resilience B1, B5): media's fault backend,
+  With `--tone N` a calling node has devices (`CommsLabAudio.cpp`; B1 and B5 of pp-cpp-media's project
+  audio-resilience): media's fault backend,
   whose mic sends the hearing check's tone N (`kHearingToneHz`: 440, 560, … 1280 Hz) and whose speaker's tone is read
   back, with the engine's hearing check on — so `state` says whose tone this device hears, and a call that passes on
   counters but nobody hears shows. With `--phone ios|android` too, an emulated phone (media's `EmulatedIosPhone` /

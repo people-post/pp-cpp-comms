@@ -1,4 +1,4 @@
-# The live module: the live plane's media session that calls and broadcast share, above media and below both products
+# The live module: the live plane's media session that calls and broadcast share, above pp-cpp-media's types and below both products
 # (it never uses the conversation). One shared vocabulary and seat, each product's workflow on top (media-client-layers
 # L001, L002: mechanism only, no base class). Includes read "live/…", namespace pp::live (cpp-source-layout CS001,
 # CS006). Its targets link only what they name. All of it builds headless too (LS005): it needs only the base, media's

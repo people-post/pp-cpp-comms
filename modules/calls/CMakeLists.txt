@@ -1,5 +1,5 @@
 # The calls module: 1:1 and group audio / video calls — the call vocabulary and stores, the call sounds (audio/) and the
-# session orchestration (hub/), on the media module's engine and devices and the live session it shares with broadcast
+# session orchestration (hub/), on pp-cpp-media's engine and devices and the live session it shares with broadcast
 # (modules/live: the media legs on the mesh are live's).
 # Includes read "calls/…", namespace pp::calls (cpp-source-layout CS001, CS006). Its targets link only what they name.
 # It includes and links nothing of the records: what it needs of them it asks through ports of its own (pp-specs

@@ -1,5 +1,5 @@
 # The voice_binding module: messaging's ports for a microphone and a speaker (IVoiceCaptureSource, IVoicePlaybackSink) on
-# media's devices, with the audio session and, on Android, the platform its sound files need (pp-specs
+# pp-cpp-media's devices, with the audio session and, on Android, the platform its sound files need (pp-specs
 # programs/dependency-graph DG011). It knows both and holds no rule of a voice message. The app links it beside
 # pp_messaging_voice; nothing in comms uses it. Includes read "voice_binding/…".
 pp_comms_module(voice_binding)

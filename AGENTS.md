@@ -6,9 +6,9 @@ what is specific to this repository.
 ## What this repository is
 
 The comms modules an app builds its messaging and calls on: `content`, `delivery`, `pricing`, `conversation`, `account`,
-`media`, `live`, `messaging`, `calls`, `peer_rpc` (a protocol on a node's port and one request and one answer on it) and
+`live`, `messaging`, `calls`, `peer_rpc` (a protocol on a node's port and one request and one answer on it) and
 `net_binding` (the records' ports bound to Amp and the mesh), whose files keep the delivery and messaging namespaces for
-now, `calls_binding` (calls' own ports bound to the records) and `voice_binding` (messaging's voice on media's devices). Each is `modules/<name>/` in namespace `pp::<name>` (the table in the [README](README.md)). The modules hold no storage and no words: the app owns the database and fills each module's store
+now, `calls_binding` (calls' own ports bound to the records) and `voice_binding` (messaging's voice on pp-cpp-media's devices). Each is `modules/<name>/` in namespace `pp::<name>` (the table in the [README](README.md)). The modules hold no storage and no words: the app owns the database and fills each module's store
 ports, and its catalogs hold the text the modules name by key. Transport, reach and relays are the mesh's and Amp's;
 keys, identity and the base runtime are pp-cpp-core's.
 
@@ -19,9 +19,10 @@ All pinned in `cmake/PpPins.cmake`:
 - pp-cpp-core: base, people, payment, net;
 - pp-cpp-mesh and pp-cpp-amp: the mesh host, the relays; delivery's direct transport;
 - pp-cpp-mesh-types, pp-cpp-crypto, pp-cpp-common: the mesh's vocabulary, keys, the runtime;
-- pp-cpp-sdl: SDL3 for media's devices (left out with `PP_HEADLESS`);
+- pp-cpp-media: the devices, codecs and media engine under live, calls and `voice_binding`; its types alone with
+  `PP_HEADLESS`. A change to media is made there;
 - pp-specs: the shared contracts' frozen vectors, for tests;
-- pp-cpp-third-party: Opus, for media's engine and voice messages (left out with `PP_HEADLESS`); googletest.
+- pp-cpp-third-party: Opus, for voice messages (left out with `PP_HEADLESS`); googletest.
 
 No third-party code is vendored here. Each component that can reach a binary, and each fetched only to build or test,
 has an entry in `third_party/UPSTREAM.json` and a section in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (pp-specs
@@ -55,14 +56,14 @@ python3 scripts/check/check_log_text.py           # pp-cpp-common's copy, unchan
 
 These checks are CI's lint job. A draft pull request builds the Linux job alone and reports `draft`; a PR marked ready
 (or a draft labelled `ci-full`), a manual run (`build.yml`) and a push to `main` build every platform, the phones and
-the sanitizer job, and report `required` ([docs/BUILD.md](docs/BUILD.md#ci)). `ctest -L matrix-full` (the audio
-matrix), `ctest -L membership-full` (the membership bed) and `ctest -L ar4-random` (the audio sequences' long run) are
-the larger seeded sets CI leaves out: run them when you change media's device handling or group-call membership.
+the sanitizer job, and report `required` ([docs/BUILD.md](docs/BUILD.md#ci)). `ctest -L membership-full` (the membership
+bed) is the larger seeded set CI leaves out: run it when you change group-call membership.
 
 ## Rules here
 
 - **Module edges.** A module includes only itself, the modules below it and the pinned libraries
-  (`check_module_edges.py`). An app may include a module's `types/`, `testing/` (from tests) and what its
+  (`check_module_edges.py`), and of pp-cpp-media only its public surface (`check_media_interface.py`). An app may
+  include a module's `types/`, `testing/` (from tests) and what its
   `interface.txt` names; a change there that breaks an app is a major version.
 - **Only a hub's runner posts, schedules or waits** (`check_owner_runners.sh`). A hook that may run after its owner is
   gone goes through `pp::Lifetime`, and its owner enters [the list](docs/architecture/OWNERSHIP.md) in the same pull
@@ -91,7 +92,7 @@ the larger seeded sets CI leaves out: run them when you change media's device ha
 | Threads, groups, membership | `modules/conversation/`, `projects/group-chat/`, `projects/membership-convergence/` |
 | A call | `modules/calls/`, [docs/architecture/CALLS.md](docs/architecture/CALLS.md) |
 | A live session (calls or a data-only product) | `modules/live/`, `projects/live-sessions/`, `projects/live-products/` |
-| Audio devices and the matrix | `modules/media/`, `projects/audio-resilience/` |
+| Audio devices, codecs, the media engine | [pp-cpp-media](https://github.com/people-post/pp-cpp-media) |
 | A lab scenario | `tools/lab/README.md`, `projects/comms-lab/` |
 | A store port an app fills | the module's `types/`, and its `testing/` conformance suite where one exists |
 | Release | [docs/RELEASE.md](docs/RELEASE.md): version bump last, tag the green merge commit |

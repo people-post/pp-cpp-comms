@@ -11,13 +11,15 @@ The comms modules people-post's apps build their messaging and calls on, on top 
 | `pricing` | what contacting someone costs, and the control families payment promises ride | delivery |
 | `conversation` | the thread model and its store ports, groups' membership and its workflows | pricing |
 | `account` | the account locker, contact refresh, card exchange, people search | delivery |
-| `media` | devices, hardware codecs and the media engine | pp-cpp-common, pp-cpp-mesh-types' channel byte, pp-cpp-sdl |
-| `live` | the live plane's media session calls and broadcast share: a call's session on the live paths, the live-session engine | media |
+| `live` | the live plane's media session calls and broadcast share: a call's session on the live paths, the live-session engine | core, pp-cpp-media's types |
 | `messaging` | chat: the inbox, attachments, history, voice messages, the conversations hub | conversation, account |
-| `calls` | 1:1 and group calls: vocabulary, stores, the call stack | live |
+| `calls` | 1:1 and group calls: vocabulary, stores, the call stack | live, pp-cpp-media |
 | `net_binding` | the records' ports bound to Amp and the mesh: transports, peer reach, the hub's records' network | messaging |
 | `calls_binding` | calls' own ports bound to the records: what calls ask of them, in calls' words | calls |
-| `voice_binding` | messaging's ports for a microphone and a speaker, on media's devices | messaging, media |
+| `voice_binding` | messaging's ports for a microphone and a speaker, on media's devices | messaging, pp-cpp-media |
+
+The devices, the codecs and the media engine are [pp-cpp-media](https://github.com/people-post/pp-cpp-media)'s
+(`"media/…"`, `pp::media`).
 
 Each module is `modules/<name>/`, included as `"<name>/…"`, in namespace `pp::<name>`
 ([pp-specs cpp-source-layout](https://github.com/people-post/pp-specs) CS001, CS006). Its folders:
@@ -42,6 +44,9 @@ derives `HubMeshOwner` and builds the records' network the hub takes. The module
 peer_rpc, messaging, net_binding, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
 adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (a serving node's
 files, kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
+
+The modules on pp-cpp-media (live, calls, voice_binding) take it from the app's pins (`pp_pin(pp-cpp-media …)`), or from
+the target the app has defined before (`pp_media`): `cmake/PpCppMedia.cmake`.
 
 The modules' own tests are on only when this repo is the top-level project (`PP_COMMS_BUILD_TESTS`); in an app's
 build their `testing/` kits build with the app's tests. Another project may also add this repo's root
