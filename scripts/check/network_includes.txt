@@ -1,8 +1,7 @@
-# Includes of the mesh's types (mesh/types/) outside the binding modules (net_binding, peer_rpc, live), each a file under
+# Includes of the mesh's types (mesh/types/) outside the binding modules (net_binding, peer_rpc), each a file under
 # modules/ and the include it is listed for. scripts/check/check_module_edges.py reads it. The list only shrinks: an
 # entry whose file no longer includes it fails ("take it off the list"), and so does such an include that is not on it.
-# Amp and the mesh proper have no list: the records' and calls' closed empty (projects/records-off-network,
-# projects/calls-through-live). There is never another list: a new file that needs amp/ or the mesh goes into a binding
+# Amp and the mesh proper have no list: the records' closed empty (projects/records-off-network). There is never another list: a new file that needs amp/ or the mesh goes into a binding
 # module, or the design changes first.
 
 [mesh-types]

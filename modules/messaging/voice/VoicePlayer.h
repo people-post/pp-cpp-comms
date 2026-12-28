@@ -13,7 +13,7 @@
 
 namespace pp::messaging {
 
-/** Where decoded 48 kHz mono s16 PCM goes. Real code: the speaker (voice_binding's); tests: a recording sink. */
+/** Where decoded 48 kHz mono s16 PCM goes. Real code: the speaker (the app's); tests: a recording sink. */
 class IVoicePlaybackSink {
 public:
   static constexpr int32_t kOpenBusy = 1; // a call (or a recording) has the device

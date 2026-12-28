@@ -9,7 +9,7 @@
 #include <iterator>
 #include "messaging/types/Names.h"
 
-// No test here opens a microphone: every recording reads a scripted source (voice_binding's tests record through
+// No test here opens a microphone: every recording reads a scripted source (the app's tests record through
 // the devices).
 
 namespace pp::messaging {

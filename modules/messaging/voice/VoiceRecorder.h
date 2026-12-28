@@ -12,7 +12,7 @@
 
 namespace pp::messaging {
 
-/** Where the recorder gets 48 kHz mono s16 PCM. Real code: the microphone (voice_binding's); tests: a script. */
+/** Where the recorder gets 48 kHz mono s16 PCM. Real code: the microphone (the app's); tests: a script. */
 class IVoiceCaptureSource {
 public:
   /** Error::code of an Open() that failed because something else holds the microphone (a call). */

@@ -7,8 +7,8 @@
 namespace pp::conversation {
 
 /**
- * Who may invite this person into a live session: a call today (the stored preference "who can call me";
- * calls-through-live CT006). A rule about people, beside `GroupInvitePolicy`: the network has no part in it. Messaging
+ * Who may invite this person into a live session: a call today (the stored preference "who can call
+ * me"). A rule about people, beside `GroupInvitePolicy`: the network has no part in it. Messaging
  * reads the preference and calls apply it to an invite.
  */
 enum class LiveInvitePolicy : uint8_t { Everyone = 0, Contacts = 1, Nobody = 2 };

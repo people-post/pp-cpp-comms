@@ -6,7 +6,7 @@
     "source": "https://github.com/google/googletest",
     "spdx": "BSD-3-Clause",
     "shipped": false,
-    "fetched_in": "cmake/consumers/live/CMakeLists.txt",
+    "fetched_in": "cmake/consumers/records/CMakeLists.txt",
     "use": "the CI consumer check's own googletest, as a project outside pp brings its own"
   },
   "zlib": {
@@ -16,7 +16,7 @@
     "source": "https://github.com/madler/zlib",
     "spdx": "Zlib",
     "shipped": false,
-    "fetched_in": "cmake/consumers/live/CMakeLists.txt",
+    "fetched_in": "cmake/consumers/records/CMakeLists.txt",
     "use": "the CI consumer check's own zlib, as a project outside pp brings its own"
   }
 }
