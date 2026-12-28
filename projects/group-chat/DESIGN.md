@@ -534,7 +534,7 @@ pp://join/<base64url(link_id[16] || secret[16] || expires_at u64 BE ms || maker 
 ### Make a group during a call (G022)
 
 - **No new message.** The create-group path and `group_invite`, with `context: "call"` and the `call_id` (optional fields, written only on such an invite), so the invitee's device holds the invite among that call's (`GroupInviteGate::InvitesInSession`); invitees are named by account (people met in the call need not be contacts). Normative: [WIRE § Group made during a call](../../modules/conversation/docs/WIRE.md#group-made-during-a-call).
-- **Consent (amendment, 2026-11-05).** Such an invite passes the invitee's `contacts_only` policy when the invitee is in that live call right now with the inviter (G022 Amended). The conversation asks through a port (`GroupInviteGate::InLiveSessionFn`) the product layer fills from the calls (`InLiveCallWith`, `modules/calls/CallSessionQueries.h`); the conversation never names calls.
+- **Consent (amendment, 2026-11-05).** Such an invite passes the invitee's `contacts_only` policy when the invitee is in that live call right now with the inviter (G022 Amended). The conversation asks through a port (`GroupInviteGate::InLiveSessionFn`) the product layer fills from the calls (`InLiveCallWith`, pp-cpp-realtime's `modules/calls/CallSessionQueries.h`); the conversation never names calls.
 
 ### Guests in a group's call
 
