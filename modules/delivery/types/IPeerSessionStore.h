@@ -17,6 +17,8 @@ struct RetiredPskEntry {
   uint32_t epoch = 0;
   std::string master_psk_b64;
   int64_t retired_at = 0;
+
+  bool operator==(const RetiredPskEntry&) const = default;
 };
 
 struct PskBundleV1 {
@@ -24,6 +26,8 @@ struct PskBundleV1 {
   uint32_t active_epoch = 1;
   std::string master_psk_b64;
   std::vector<RetiredPskEntry> retired_epochs;
+
+  bool operator==(const PskBundleV1&) const = default;
 };
 
 struct PeerSessionRecord {

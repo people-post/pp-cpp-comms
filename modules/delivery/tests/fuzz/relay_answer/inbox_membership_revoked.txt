@@ -1,0 +1,2 @@
+200
+{"messages":[],"next_cursor":"c2","membership":"revoked"}

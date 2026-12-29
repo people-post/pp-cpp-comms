@@ -1,0 +1,1 @@
+{"format":"pp-card","version":1,"name":"Alice Chen","entries":[{"type":"ledger-account","network_id":"pp-testnet-1","account":"01"},{"type":"ledger-account","network_id":"pp-testnet-1","account":"18446744073709551616"},{"type":"ledger-account","network_id":"pp testnet","account":"1"},{"type":"ledger-account","network_id":"pp-testnet-1","account":"18446744073709551615"}]}

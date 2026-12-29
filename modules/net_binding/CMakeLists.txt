@@ -16,6 +16,7 @@ if(NOT PP_HEADLESS)
       PeerAccess.cpp
       PeerWarmMarks.cpp
       AmpChatBlobTransport.cpp
+      ChatBlobAnswers.cpp
       AmpChatHistoryTransport.cpp
       PeerTransports.cpp
       MessagingShellPorts.cpp

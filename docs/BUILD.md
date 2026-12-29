@@ -35,7 +35,7 @@ set(PP_CAPABILITIES conversation)   # the modules it needs, each with what is be
 include(FetchContent)
 FetchContent_Declare(pp_cpp_comms
   GIT_REPOSITORY https://github.com/people-post/pp-cpp-comms.git
-  GIT_TAG v0.97.0)
+  GIT_TAG v0.98.0)
 FetchContent_MakeAvailable(pp_cpp_comms)   # or add_subdirectory(<checkout>), or pp_pin + pp_pin_make_available
 target_link_libraries(your_target PRIVATE pp_conversation)
 ```
@@ -152,10 +152,16 @@ ctest --test-dir build-fuzz -L fuzz --output-on-failure
 | `group_copy` (messaging) | a group message's copy (`GroupE2ePayloadCodec::DecodeCopyPlaintext`) | a group's member |
 | `device_ask` (messaging) | asks for a card, a copy and a file, an offer, a sent copy | a contact, our other devices |
 | `billing_notice` (pricing) | first-contact charges and payment promises | anyone |
+| `psk_bundle` (delivery) | a pasted key, a key bundle, a fingerprint (`PskBundleCodec`, `PskFingerprint::ParseDisplay`) | whoever gave the file or text |
+| `relay_answer` (delivery) | a relay's answers to the mailbox calls (`RelayMailboxClient`) | a relay |
+| `peer_answer` (net_binding) | answer frames over Amp (`ReadRelayAmpAnswer`, `ChatBlobAnswers`) | a relay, a peer |
+| `voice_file` (messaging) | an audio file's kind and an Ogg Opus stream (`SniffAudioContainer`, `ParseOggOpus`) | anyone |
+| `file_link` (content) | a public object's tip, a relay file's link and expiry (`ParseCasPublicTip`, `RelayFileUrl`, `RelayFileGone`) | anyone, a relay |
+| `contact_text` (account) | a card's text or file, a contact locator (`FindContactLocator`) | anyone |
+| `saved_account` (account) | a saved account's file and a relay's copy of it (`LockerRecordFromFileJson`, `LockerSnapshotFromRecord`) | whoever gave the file, a relay |
 
-Decoders without a target yet: the answers of a relay's own calls (`net_binding`, `RelayMailboxClient`), the frames
-that are not JSON objects of the kinds above (`AmpChatBlobTransport`), files (`ParseOggOpus`), contact files and key
-bundles (`PskBundleCodec`), a public object's tip (`ParseCasPublicTip`), the account locker.
+The decoders pp-cpp-core and pp-cpp-mesh own (account cards, relay invites, a store's frames) are fuzzed there; the
+targets here go through them where a message carries one.
 
 ## Checks
 

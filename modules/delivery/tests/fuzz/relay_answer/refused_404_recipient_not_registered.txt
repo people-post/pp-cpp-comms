@@ -1,0 +1,2 @@
+404
+{"code":"recipient_not_registered"}
