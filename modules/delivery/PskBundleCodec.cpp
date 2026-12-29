@@ -5,6 +5,7 @@
 #include "common/ValueJson.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <unordered_set>
 #include "delivery/types/Names.h"
 
@@ -72,7 +73,11 @@ Roe<PskBundleV1> PskBundleCodec::ParseBundleJson(const std::string& json) {
 
   PskBundleV1 bundle;
   bundle.channel = ChannelFromBundleString(parsed->getString("channel").value_or(std::string{"e2e"}));
-  bundle.active_epoch = static_cast<uint32_t>(parsed->getNonNegInt("active_epoch").value_or(0));
+  const auto active_epoch = parsed->getNonNegInt("active_epoch").value_or(0);
+  if (active_epoch > UINT32_MAX) {
+    return Error("PSK bundle epoch out of range"); // rejected, not truncated
+  }
+  bundle.active_epoch = static_cast<uint32_t>(active_epoch);
   bundle.master_psk_b64 = parsed->getString("master_psk_b64").value_or(std::string{});
   if (bundle.active_epoch == 0) {
     return Error("PSK bundle missing active_epoch");
@@ -90,7 +95,11 @@ Roe<PskBundleV1> PskBundleCodec::ParseBundleJson(const std::string& json) {
         continue;
       }
       RetiredPskEntry entry;
-      entry.epoch = static_cast<uint32_t>(item->getNonNegInt("epoch").value_or(0));
+      const auto epoch = item->getNonNegInt("epoch").value_or(0);
+      if (epoch > UINT32_MAX) {
+        return Error("PSK bundle epoch out of range");
+      }
+      entry.epoch = static_cast<uint32_t>(epoch);
       entry.master_psk_b64 = item->getString("master_psk_b64").value_or(std::string{});
       entry.retired_at = item->getIf<int64_t>("retired_at").value_or(0);
       if (entry.epoch == 0 || entry.epoch >= bundle.active_epoch) {

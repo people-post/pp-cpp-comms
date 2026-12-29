@@ -44,6 +44,18 @@ TEST(PskBundleCodecTest, BundleSerializeParseRoundTrip) {
   EXPECT_EQ(parsed->retired_epochs.front().epoch, 2u);
 }
 
+TEST(PskBundleCodecTest, AnEpochOutOfRangeIsRefused) {
+  const std::string key = Base64Encode(TestPskBytes());
+  const auto bundle = [&key](const std::string& active, const std::string& retired) {
+    return R"({"format":"pp-browser-psk-bundle-v1","channel":"e2e","active_epoch":)" + active +
+           R"(,"master_psk_b64":")" + key + R"(","retired_epochs":[{"epoch":)" + retired + R"(,"master_psk_b64":")" +
+           key + R"(","retired_at":1}]})";
+  };
+  EXPECT_TRUE(PskBundleCodec::ParseBundleJson(bundle("4294967295", "4294967294")));
+  EXPECT_FALSE(PskBundleCodec::ParseBundleJson(bundle("4294967299", "2"))) << "2^32 + 3 is not 3";
+  EXPECT_FALSE(PskBundleCodec::ParseBundleJson(bundle("3", "4294967298"))) << "2^32 + 2 is not 2";
+}
+
 TEST(PskBundleCodecTest, CapRetiredTailKeepsMostRecent) {
   std::vector<RetiredPskEntry> retired;
   for (uint32_t epoch = 1; epoch <= 10; ++epoch) {
