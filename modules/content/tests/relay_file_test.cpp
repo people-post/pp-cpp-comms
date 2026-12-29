@@ -40,6 +40,16 @@ TEST(RelayFileTest, AListedFileIsGoneOnceItsExpiryHasPassed) {
       << "listed with no expiry stated: kept";
 }
 
+TEST(RelayFileTest, AnExpiryThatIsNoTimeIsAsNone) {
+  RelayFileListResult ours = Files({kBlobId});
+  for (const char* expires_at : {"2147483647-12-31T23:59:59Z", "-2147483648-01-01T00:00:00Z", "1969-12-31T23:59:59Z",
+                                 "2001-13-09T01:46:40Z", "2001-09-32T01:46:40Z", "2001-09-09T24:46:40Z",
+                                 "2001-09-09T01:60:40Z", "2001-09-09T01:46:61Z", "not a time, but long enough"}) {
+    ours.files[0].expires_at = expires_at;
+    EXPECT_FALSE(RelayFileGone(Link(kBlobId), kSentAt, kSentAt + kRelayFileLifetimeMs * 2, &ours)) << expires_at;
+  }
+}
+
 TEST(RelayFileTest, OnTheServerStillIsNotGone) {
   const RelayFileListResult ours = Files({"other", kBlobId});
   EXPECT_FALSE(RelayFileGone(Link(kBlobId), kSentAt, kSentAt + 60'000, &ours));
