@@ -74,15 +74,17 @@ TEST(TextSpansTest, MentionsRoundTripAndPlainTextStaysTypeZero) {
 
 TEST(TextSpansTest, AKindThisBuildDoesNotKnowIsKeptAndWrittenBack) {
   const std::string text = "see pp.example/doc";
-  TextSpan link{.kind = 9, .start = 4, .end = 18, .body = {0x01, 0x02, 0x03}};
-  const auto bytes = RawSpansPayload(text, {link});
-  auto message = ChatPayloadCodec::DecodeToMessageFields(bytes);
-  ASSERT_TRUE(message) << "an unknown kind is not an error";
-  EXPECT_EQ(message->text, text);
-  ASSERT_EQ(SpansOf(*message).size(), 1u);
-  EXPECT_EQ(SpansOf(*message)[0].body, link.body);
-  EXPECT_TRUE(text_spans::MentionedAccounts(SpansOf(*message)).empty()) << "not acted on";
-  EXPECT_EQ(*ChatPayloadCodec::EncodeToRow(*message), bytes) << "passed on as received";
+  for (const uint8_t kind : {uint8_t{9}, uint8_t{0}}) {
+    TextSpan link{.kind = kind, .start = 4, .end = 18, .body = {0x01, 0x02, 0x03}};
+    const auto bytes = RawSpansPayload(text, {link});
+    auto message = ChatPayloadCodec::DecodeToMessageFields(bytes);
+    ASSERT_TRUE(message) << "an unknown kind is not an error";
+    EXPECT_EQ(message->text, text);
+    ASSERT_EQ(SpansOf(*message).size(), 1u);
+    EXPECT_EQ(SpansOf(*message)[0].body, link.body);
+    EXPECT_TRUE(text_spans::MentionedAccounts(SpansOf(*message)).empty()) << "not acted on";
+    EXPECT_EQ(*ChatPayloadCodec::EncodeToRow(*message), bytes) << "passed on as received";
+  }
 }
 
 TEST(TextSpansTest, StructureErrorsRejectTheMessage) {

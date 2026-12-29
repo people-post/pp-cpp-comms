@@ -154,11 +154,12 @@ std::vector<TextSpan> FromPayloadJson(const std::string& payload_json) {
   }
   for (const Value& item : rows->elements) {
     const Object* row = asObject(item);
-    if (!row) {
+    const auto kind = row ? row->getNonNegInt("k") : std::nullopt;
+    if (!kind) {
       continue;
     }
     TextSpan span;
-    span.kind = static_cast<uint8_t>(row->getNonNegInt("k").value_or(0));
+    span.kind = static_cast<uint8_t>(*kind); // 0 is a kind like any other this app does not know
     span.start = static_cast<uint32_t>(row->getNonNegInt("s").value_or(0));
     span.end = static_cast<uint32_t>(row->getNonNegInt("e").value_or(0));
     span.account_id = row->getString("id").value_or("");
@@ -167,9 +168,7 @@ std::vector<TextSpan> FromPayloadJson(const std::string& payload_json) {
         span.body = std::move(*decoded);
       }
     }
-    if (span.kind != 0) {
-      spans.push_back(std::move(span));
-    }
+    spans.push_back(std::move(span));
   }
   return spans;
 }
