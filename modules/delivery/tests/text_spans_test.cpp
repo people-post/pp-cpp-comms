@@ -87,6 +87,19 @@ TEST(TextSpansTest, AKindThisBuildDoesNotKnowIsKeptAndWrittenBack) {
   }
 }
 
+TEST(TextSpansTest, AStoredSpanWithANumberOutOfRangeIsLeftOut) {
+  const std::string kept = R"({"k":1,"s":0,"e":2,"id":"account:a"})";
+  for (const std::string out_of_range : {
+           R"({"k":257,"s":3,"e":5,"id":"account:b"})", // a mention, were it cut to a byte
+           R"({"k":258,"s":3,"e":5})",                  // and everyone
+           R"({"k":1,"s":4294967299,"e":5,"id":"account:b"})",
+           R"({"k":1,"s":3,"e":4294967301,"id":"account:b"})",
+       }) {
+    const auto spans = text_spans::FromPayloadJson(R"({"text":"@a @b","spans":[)" + out_of_range + "," + kept + "]}");
+    EXPECT_EQ(spans, std::vector<TextSpan>{Mention("account:a", 0, 2)}) << out_of_range;
+  }
+}
+
 TEST(TextSpansTest, StructureErrorsRejectTheMessage) {
   const std::string text = "@a @b @everyone @everyone";
   EXPECT_FALSE(ChatPayloadCodec::DecodeToMessageFields(
