@@ -38,6 +38,8 @@ inline constexpr const char* kRelayRouteControl = "control";
 struct RelayRoute {
   std::string kind = "direct";
   ThreadChannel channel = ThreadChannel::E2e;
+
+  bool operator==(const RelayRoute&) const = default;
 };
 
 /**
@@ -75,10 +77,14 @@ struct RelayE2eBody {
   /** The copy this device reads (SelectRelayCopy): its payload and key_init. Not on the wire. */
   std::string payload_b64;
   std::optional<std::string> key_init_b64;
+
+  bool operator==(const RelayE2eBody&) const = default;
 };
 
 struct RelayMessageBody {
   RelayE2eBody e2e;
+
+  bool operator==(const RelayMessageBody&) const = default;
 };
 
 class CardAhead;
@@ -156,6 +162,8 @@ struct RelayEnvelope {
    * relay's is its NodeRelayKey), noted on the message's row. Empty: not read from a relay inbox.
    */
   std::string read_from_relay;
+
+  bool operator==(const RelayEnvelope&) const = default;
 };
 
 /** A newer app's envelope: a newer version, or something in it this build cannot read. */

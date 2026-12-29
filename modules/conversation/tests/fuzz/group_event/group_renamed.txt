@@ -1,0 +1,2 @@
+group_renamed
+{"group_id":"group:g","title":"Trip","roster_epoch":5,"title_version":2}

@@ -1,0 +1,2 @@
+member_removed
+{"group_id":"group:g","member_identity":"account:bo","roster_epoch":5,"removed_by":"account:alice"}

@@ -191,6 +191,8 @@ struct GroupInvitePayload {
   bool MadeInLiveSession() const { return context == kGroupInviteContextLiveSession && !call_id.empty(); }
   /** The owner as the invite names it: the inviter when it says none. */
   const std::string& Owner() const { return owner_identity.empty() ? inviter_identity : owner_identity; }
+
+  bool operator==(const GroupInvitePayload&) const = default;
 };
 
 struct GroupForkPayload {

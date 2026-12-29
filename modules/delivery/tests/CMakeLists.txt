@@ -15,3 +15,10 @@ pp_comms_add_folder_tests(
     PP_RELAY_SIGN_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/relay_sign_vectors.json"
     PP_ENVELOPE_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/envelope_vectors.json"
     PP_PEER_REQUEST_VECTORS_PATH="${PP_SPECS_VECTORS_DIR}/peer_request_vectors.json")
+
+# Its decoders of bytes from outside (CS027).
+pp_comms_add_fuzz_target(relay_envelope LINK pp_delivery MAX_LEN 32768)
+pp_comms_add_fuzz_target(peer_request LINK pp_delivery MAX_LEN 32768)
+pp_comms_add_fuzz_target(chat_history_answer LINK pp_delivery MAX_LEN 32768)
+pp_comms_add_fuzz_target(chat_payload LINK pp_delivery)
+pp_comms_add_fuzz_target(system_notice LINK pp_delivery MAX_LEN 32768)

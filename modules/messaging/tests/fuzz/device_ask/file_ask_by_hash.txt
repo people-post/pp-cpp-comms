@@ -1,0 +1,2 @@
+file_ask
+{"message_id":"m1","content_hash":"abababababababababababababababababababababababababababababababab","to_device":"dev1","from_device":"dev2"}

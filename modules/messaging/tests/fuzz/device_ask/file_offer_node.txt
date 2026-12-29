@@ -1,0 +1,2 @@
+file_offer
+{"message_id":"m1","blob_id":"blob:AURERERERERERERERERERERERERERERERERERERERERE","result":"node","relay_id":"relay:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc","expires_at":1762646400123}

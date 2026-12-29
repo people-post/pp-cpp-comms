@@ -1,0 +1,2 @@
+group_join_request
+{"request_id":"r1","link_id":"abababababababababababababababab","secret":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}

@@ -40,6 +40,8 @@ struct GroupJoinPreview {
   std::string group_title;
   uint64_t member_count = 0;
   std::string device;
+
+  bool operator==(const GroupJoinPreview&) const = default;
 };
 
 /** A live invite link of a group, as group info lists it. */

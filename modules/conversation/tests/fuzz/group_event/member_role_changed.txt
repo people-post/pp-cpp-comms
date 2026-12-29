@@ -1,0 +1,2 @@
+member_role_changed
+{"group_id":"group:g","member_identity":"account:bo","role":"admin","roster_epoch":5}

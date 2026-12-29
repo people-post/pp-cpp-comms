@@ -41,6 +41,8 @@ struct ChatBlobRequest {
   pp::ExtArea ext;
   /** Set when `ext_b64` did not read (why): refused as malformed, after the version (PeerRequestAuth::Verify). */
   std::string ext_error;
+
+  bool operator==(const ChatBlobRequest&) const = default;
 };
 
 } // namespace pp::delivery

@@ -1,0 +1,2 @@
+member_joined
+{"group_id":"group:g","member_identity":"account:bo","role":"member","roster_epoch":5,"added_by":"account:alice","by_link":true,"invite_nonce":"n1","members":[{"member_identity":"account:alice","role":"owner"},{"member_identity":"account:bo","role":"member","card":{"account_id":"account:bo"}}]}

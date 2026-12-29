@@ -1,0 +1,2 @@
+relay_grant
+{"grant_version":3,"recipient_account_id":"account:jBvtF8ZokqSECdGUp9j-kYdfyDScVhDp-w4RwB_X888","sender_account_id":"account:EsUeSDwFygvfxDzNX20LqawTna-DeSLr3urWUrCywh8","issued_at":1761235200000,"expires_at":1763827200000,"signature":"not even base64"}

@@ -1,0 +1,2 @@
+file_offer
+{"message_id":"m1","blob_id":"blob:AURERERERERERERERERERERERERERERERERERERERERE","result":"busy","retry_after_s":30}

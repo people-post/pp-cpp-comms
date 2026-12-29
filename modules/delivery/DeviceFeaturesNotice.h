@@ -28,6 +28,8 @@ struct Notice {
   /** The sending device's PeerId. */
   std::string device;
   uint32_t features = 0;
+
+  bool operator==(const Notice&) const = default;
 };
 
 Roe<ThreadMessage> Build(const std::string& device, uint32_t features);

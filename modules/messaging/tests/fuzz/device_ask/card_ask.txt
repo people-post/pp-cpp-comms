@@ -1,0 +1,2 @@
+card_ask
+{"to_device":"dev1"}

@@ -1,0 +1,2 @@
+group_invite
+{"group_id":"group:g","group_title":"Trip","inviter_identity":"account:alice","invitee_identity":"account:bo","invite_nonce":"n1","roster_epoch":4,"actor_role":"admin","expires_at":1762646400123,"owner_identity":"account:carol","member_count":3}

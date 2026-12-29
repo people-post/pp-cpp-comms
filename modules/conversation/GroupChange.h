@@ -67,6 +67,8 @@ struct GroupChange {
   std::string signature_b64;
   /** The signed extension area (`ext_b64`): none is defined at release 1; a received change keeps its entries. */
   pp::ExtArea ext;
+
+  bool operator==(const GroupChange&) const = default;
 };
 
 /** Signs bytes with this device's key (base64 out, a bare ML-DSA-65 signature or a typed one), as a device signs its envelopes. */

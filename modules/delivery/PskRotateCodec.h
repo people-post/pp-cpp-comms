@@ -17,6 +17,8 @@ struct PskRotateDetail {
   std::string wrap_kind;
   std::string thread_kem_pk_b64;
   std::string key_init_hash;
+
+  bool operator==(const PskRotateDetail&) const = default;
 };
 
 class PskRotateCodec {

@@ -1,0 +1,2 @@
+group_preset_changed
+{"group_id":"group:g","preset":"managed","roster_epoch":5}

@@ -44,6 +44,8 @@ struct ChatHistoryRequest {
   pp::ExtArea ext;
   /** Set when `ext_b64` did not read (why): refused as malformed, after the version (PeerRequestAuth::Verify). */
   std::string ext_error;
+
+  bool operator==(const ChatHistoryRequest&) const = default;
 };
 
 struct ChatHistoryResponse {
