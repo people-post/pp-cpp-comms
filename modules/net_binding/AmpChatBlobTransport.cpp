@@ -4,6 +4,7 @@
 #include "delivery/PeerRequestAuth.h"
 
 #include "net_binding/AmpLane.h"
+#include "net_binding/ChatBlobAnswers.h"
 #include "peer_rpc/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
@@ -44,50 +45,6 @@ void RunWorker(const AmpChatBlobTransport::WorkerPost& post_worker, std::functio
   } else {
     task();
   }
-}
-
-Roe<std::vector<uint8_t>> ParseFetchResponseBody(const std::vector<uint8_t>& body) {
-  if (body.empty()) {
-    return Error("Empty chat-blob fetch response");
-  }
-  if (body.front() == '{') {
-    const std::string json_utf8(body.begin(), body.end());
-    auto root = TryParseObject(json_utf8);
-    if (root && root->contains("ok")) {
-      if (root->getIf<bool>("ok").value_or(false)) {
-        return Error("Unexpected chat-blob ack on fetch");
-      }
-      if (IsUpdateNeededRefusal(*root)) {
-        return Error("chat-blob: the peer's app cannot read the request (update_needed)");
-      }
-      if (auto err = root->getString("error")) {
-        return Error(*err);
-      }
-      return Error("Chat-blob fetch failed");
-    }
-  }
-  return body;
-}
-
-Roe<void> ParsePushAckBody(const std::vector<uint8_t>& body) {
-  if (body.empty()) {
-    return Error("Empty chat-blob push ack");
-  }
-  const std::string json_utf8(body.begin(), body.end());
-  auto root = TryParseObject(json_utf8);
-  if (!root || !root->contains("ok")) {
-    return Error("Invalid chat-blob push ack");
-  }
-  if (!root->getIf<bool>("ok").value_or(false)) {
-    if (IsUpdateNeededRefusal(*root)) {
-      return Error("chat-blob: the peer's app cannot read the request (update_needed)");
-    }
-    if (auto err = root->getString("error")) {
-      return Error(*err);
-    }
-    return Error("Chat-blob push rejected");
-  }
-  return {};
 }
 
 /** What every call of a stopped transport answers. */
@@ -474,7 +431,7 @@ void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
   OpenAndAsk(
       wire.port, wire.targets, request.peer_identity_value, std::move(frames),
       [finish](Roe<std::vector<uint8_t>> frame) {
-        (*finish)(frame ? ParseFetchResponseBody(*frame) : Roe<std::vector<uint8_t>>(frame.error()));
+        (*finish)(frame ? ReadChatBlobFetchAnswer(*frame) : Roe<std::vector<uint8_t>>(frame.error()));
       },
       [weak]() {
         auto impl = weak.lock();
@@ -536,7 +493,7 @@ void AmpChatBlobTransport::PushChatBlobAsync(const ChatBlobRequest& request, con
   OpenAndAsk(
       wire.port, wire.targets, request.peer_identity_value, std::move(frames),
       [finish](Roe<std::vector<uint8_t>> frame) {
-        (*finish)(frame ? ParsePushAckBody(*frame) : Roe<void>(frame.error()));
+        (*finish)(frame ? ReadChatBlobPushAnswer(*frame) : Roe<void>(frame.error()));
       },
       [weak]() {
         auto impl = weak.lock();
