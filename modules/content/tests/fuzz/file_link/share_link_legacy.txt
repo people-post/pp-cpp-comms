@@ -1,0 +1,2 @@
+https://relay.example/api/relay/v1/files/6b1f/download
+2026-11-29T07:02:00.123Z
