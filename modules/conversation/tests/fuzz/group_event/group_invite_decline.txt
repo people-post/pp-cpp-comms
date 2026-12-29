@@ -1,0 +1,2 @@
+group_invite_decline
+{"group_id":"group:g","invite_nonce":"n1"}

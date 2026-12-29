@@ -737,6 +737,9 @@ Roe<ChatHistoryRequest> ChatHistoryRequestFromJson(const Object& json) {
   if (!requester_kind || !requester_value || !peer_kind || !peer_value || !channel || !session_epoch) {
     return Error("Incomplete ChatHistoryRequest");
   }
+  if (*session_epoch > UINT32_MAX) {
+    return Error("ChatHistoryRequest session_epoch out of range"); // rejected, not truncated
+  }
   request.requester_identity_kind = *requester_kind;
   request.requester_identity_value = *requester_value;
   request.peer_identity_kind = *peer_kind;
@@ -858,6 +861,9 @@ Roe<ChatHistoryResponse> ChatHistoryResponseFromJson(const Object& json) {
       response.channel = ThreadChannelFromString(*channel);
     }
     if (auto session_epoch = json.getNonNegInt("session_epoch")) {
+      if (*session_epoch > UINT32_MAX) {
+        return Error("ChatHistoryResponse session_epoch out of range"); // rejected, not truncated
+      }
       response.session_epoch = static_cast<uint32_t>(*session_epoch);
     }
   } else {

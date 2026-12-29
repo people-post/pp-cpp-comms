@@ -50,8 +50,8 @@ python3 scripts/check/check_log_text.py           # pp-cpp-common's copy, unchan
 ```
 
 These checks are CI's lint job. A draft pull request builds the Linux job alone and reports `draft`; a PR marked ready
-(or a draft labelled `ci-full`), a manual run (`build.yml`) and a push to `main` build every platform, the phones and
-the sanitizer job, and report `required` ([docs/BUILD.md](docs/BUILD.md#ci)).
+(or a draft labelled `ci-full`), a manual run (`build.yml`) and a push to `main` build every platform, the phones, the
+sanitizer job and the fuzz targets, and report `required` ([docs/BUILD.md](docs/BUILD.md#ci)).
 
 ## Rules here
 

@@ -1,0 +1,2 @@
+group_join_confirm
+{"request_id":"r1","device":"dev1"}

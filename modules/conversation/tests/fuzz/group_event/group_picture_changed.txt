@@ -1,0 +1,2 @@
+group_picture_changed
+{"group_id":"group:g","taken_away":false}

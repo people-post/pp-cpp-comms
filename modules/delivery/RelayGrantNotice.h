@@ -39,6 +39,8 @@ struct Notice {
   bool newer_format = false;
   /** Ack: the `issued_at` of the grant kept. */
   int64_t issued_at = 0;
+
+  bool operator==(const Notice&) const = default;
 };
 
 Roe<ThreadMessage> BuildGrant(const RelayGrant& grant);

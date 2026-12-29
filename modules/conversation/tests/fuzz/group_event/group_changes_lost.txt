@@ -1,0 +1,2 @@
+group_changes_lost
+{"group_id":"group:g","lost":[{"kind":"add","member":"account:bo","by_link":true},{"kind":"rename","title":"Trip"},{"kind":"link_add","link_id":"abababababababababababababababab"}]}

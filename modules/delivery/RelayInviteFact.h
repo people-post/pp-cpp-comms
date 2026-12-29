@@ -51,6 +51,8 @@ struct Opening {
   /** A stored row: the invite came to us (the invitee's row); otherwise ours (the owner's). */
   bool to_us = false;
   LineState state = LineState::Waiting;
+
+  bool operator==(const Opening&) const = default;
 };
 
 /** The opening: `invite` with the relay's `link` (the link's relay id must be the invite's). */

@@ -1,0 +1,2 @@
+group_invite_refused
+{"group_id":"group:g","invite_nonce":"n1","reason":"group_full"}

@@ -1,0 +1,2 @@
+group_join_preview
+{"request_id":"r1","group_id":"group:g","owner":"account:alice","group_title":"Trip","member_count":3,"device":"dev1"}

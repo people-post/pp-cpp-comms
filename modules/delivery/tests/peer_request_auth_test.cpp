@@ -191,6 +191,19 @@ TEST(PeerRequestAuthTest, BlobRequestsReadTheSameWay) {
   EXPECT_TRUE(AppError::IsNewerFormat(verified.error()));
 }
 
+TEST(PeerRequestAuthTest, AnEpochOutOfRangeIsRefused) {
+  Object request = ChatHistoryRequestToJson(SignedHistory());
+  request.setJsonUInt("session_epoch", UINT32_MAX);
+  EXPECT_TRUE(ChatHistoryRequestFromJson(request));
+  request.setJsonUInt("session_epoch", uint64_t{UINT32_MAX} + 2);
+  EXPECT_FALSE(ChatHistoryRequestFromJson(request)) << "rejected, not read as epoch 1";
+
+  Object page = ChatHistoryResponseToJson(ChatHistoryResponse{.session_epoch = UINT32_MAX});
+  EXPECT_TRUE(ChatHistoryResponseFromJson(page));
+  page.setJsonUInt("session_epoch", uint64_t{UINT32_MAX} + 2);
+  EXPECT_FALSE(ChatHistoryResponseFromJson(page));
+}
+
 TEST(PeerRequestAuthTest, TheUpdateNeededRefusalIsCoded) {
   const Object refusal = UpdateNeededRefusalToJson();
   EXPECT_EQ(pp::common::DumpJson(refusal), R"({"ok":false,"code":"update_needed"})");

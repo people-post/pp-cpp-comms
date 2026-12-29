@@ -1,0 +1,2 @@
+initiation_offer
+{"peer_identity":"account:alice","offer_minor":300,"floor_minor":250,"currency":"PP"}

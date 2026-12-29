@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <set>
 #include <sstream>
+#include <utility>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -154,22 +155,26 @@ std::vector<TextSpan> FromPayloadJson(const std::string& payload_json) {
   }
   for (const Value& item : rows->elements) {
     const Object* row = asObject(item);
-    if (!row) {
+    const auto kind = row ? row->getNonNegInt("k") : std::nullopt;
+    if (!kind) {
       continue;
     }
+    const auto start = row->getNonNegInt("s").value_or(0);
+    const auto end = row->getNonNegInt("e").value_or(0);
+    if (!std::in_range<uint8_t>(*kind) || !std::in_range<uint32_t>(start) || !std::in_range<uint32_t>(end)) {
+      continue; // no span a message can carry: left out, never read as another one
+    }
     TextSpan span;
-    span.kind = static_cast<uint8_t>(row->getNonNegInt("k").value_or(0));
-    span.start = static_cast<uint32_t>(row->getNonNegInt("s").value_or(0));
-    span.end = static_cast<uint32_t>(row->getNonNegInt("e").value_or(0));
+    span.kind = static_cast<uint8_t>(*kind); // 0 is a kind like any other this app does not know
+    span.start = static_cast<uint32_t>(start);
+    span.end = static_cast<uint32_t>(end);
     span.account_id = row->getString("id").value_or("");
     if (auto body = row->getString("body")) {
       if (auto decoded = Base64Decode(*body)) {
         span.body = std::move(*decoded);
       }
     }
-    if (span.kind != 0) {
-      spans.push_back(std::move(span));
-    }
+    spans.push_back(std::move(span));
   }
   return spans;
 }

@@ -1,0 +1,2 @@
+group_join_refused
+{"request_id":"r1","reason":"used_up"}

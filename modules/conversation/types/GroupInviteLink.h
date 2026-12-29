@@ -28,6 +28,8 @@ struct GroupJoinLink {
   int64_t expires_at = 0;
   /** The maker's account id (`account:…`): where a join request goes. */
   std::string maker;
+
+  bool operator==(const GroupJoinLink&) const = default;
 };
 
 namespace group_invite_link {

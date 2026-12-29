@@ -31,6 +31,8 @@ struct CopyAsk {
   std::string to_device;
   /** The asking device (checked against the asker's card before anything is sealed to it). */
   std::string from_device;
+
+  bool operator==(const CopyAsk&) const = default;
 };
 
 namespace copy_ask {

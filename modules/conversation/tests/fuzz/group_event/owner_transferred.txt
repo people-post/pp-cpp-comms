@@ -1,0 +1,2 @@
+owner_transferred
+{"group_id":"group:g","new_owner_identity":"account:bo","roster_epoch":5,"leave_previous":true}

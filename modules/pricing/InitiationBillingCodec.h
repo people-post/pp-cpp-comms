@@ -23,6 +23,8 @@ struct ChargeRequiredDetail {
   int64_t floor_minor = 0;
   std::string currency = kPaymentCurrencyId;
   std::string message;
+
+  bool operator==(const ChargeRequiredDetail&) const = default;
 };
 
 struct InitiationOfferDetail {
@@ -30,6 +32,8 @@ struct InitiationOfferDetail {
   int64_t offer_minor = 0;
   int64_t floor_minor = 0;
   std::string currency = kPaymentCurrencyId;
+
+  bool operator==(const InitiationOfferDetail&) const = default;
 };
 
 struct InitiationAcceptDetail {
@@ -37,6 +41,8 @@ struct InitiationAcceptDetail {
   int64_t offer_minor = 0;
   InitiationChargeDecision decision = InitiationChargeDecision::Waive;
   std::string currency = kPaymentCurrencyId;
+
+  bool operator==(const InitiationAcceptDetail&) const = default;
 };
 
 class InitiationBillingCodec {

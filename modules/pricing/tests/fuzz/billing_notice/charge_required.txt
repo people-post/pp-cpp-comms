@@ -1,0 +1,2 @@
+charge_required
+{"peer_identity":"account:alice","floor_minor":250,"currency":"PP","message":"hi"}

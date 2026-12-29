@@ -1,0 +1,2 @@
+initiation_accept
+{"peer_identity":"account:alice","offer_minor":300,"decision":"take_all","currency":"PP"}

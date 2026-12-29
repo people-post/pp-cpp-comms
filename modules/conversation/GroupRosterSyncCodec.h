@@ -27,6 +27,8 @@ struct RosterRequest {
   std::string changes_hash;
   /** A reply that said `more`: send the changes after this id (in id order). Empty: from the first. */
   std::string after;
+
+  bool operator==(const RosterRequest&) const = default;
 };
 
 struct RosterReply {

@@ -81,6 +81,8 @@ struct GroupOwnerTransfer {
   std::string signature_b64;
   /** The signed extension area (`ext_b64`): none is defined at release 1; a received transfer keeps its entries. */
   pp::ExtArea ext;
+
+  bool operator==(const GroupOwnerTransfer&) const = default;
 };
 
 /**

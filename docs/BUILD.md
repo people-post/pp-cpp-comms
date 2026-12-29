@@ -35,7 +35,7 @@ set(PP_CAPABILITIES conversation)   # the modules it needs, each with what is be
 include(FetchContent)
 FetchContent_Declare(pp_cpp_comms
   GIT_REPOSITORY https://github.com/people-post/pp-cpp-comms.git
-  GIT_TAG v0.96.0)
+  GIT_TAG v0.97.0)
 FetchContent_MakeAvailable(pp_cpp_comms)   # or add_subdirectory(<checkout>), or pp_pin + pp_pin_make_available
 target_link_libraries(your_target PRIVATE pp_conversation)
 ```
@@ -88,13 +88,14 @@ own; when another build adds this one, that build's own modules come first on it
 |--------|------|--------|------------|
 | Docs only (`*.md`, `docs/`, `projects/`, `LICENSE`) | none | nothing (lint runs) | `draft` on a draft PR, else `required` |
 | A draft PR | draft | Linux (Release), the full run's Linux job unchanged | `draft` |
-| A PR marked ready, a draft labelled `ci-full`, a push to main, a tag, a manual run | full | Linux (and headless), macOS, Windows, iOS, Android, the sanitizers, the consumer | `required` |
+| A PR marked ready, a draft labelled `ci-full`, a push to main, a tag, a manual run | full | Linux (and headless), macOS, Windows, iOS, Android, the sanitizers, the fuzz targets, the consumer | `required` |
 
 A draft's run is the quick check while the work goes on; marking it ready runs again, and that full run is the one
 branch protection reads (`required`, which a draft plan never reports). `ci-full` takes effect from the draft's next
 push (a manual run, `gh workflow run build.yml --ref <branch>`, is the one-off form). The last job checks the run
 against its plan: each planned job passed, each unplanned one was skipped; a planned job skipped fails it. The
-`sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan ([Sanitizer builds](#sanitizer-builds)).
+`sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan ([Sanitizer builds](#sanitizer-builds)), the
+`fuzz` job the fuzz targets ([Fuzz targets](#fuzz-targets)).
 Pushes to main save the compiler caches every later run restores.
 
 A pull request's test steps leave out the tests of the modules that nothing it changes can reach, by the table in
@@ -117,6 +118,44 @@ ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build-san -j --timeout 900
 
 `cmake/sanitizer-ignorelist.txt` (Clang) lists code outside this repo whose reports are its owner's, each with the pin
 that drops it. A report in this repo's own code is fixed, not listed.
+
+## Fuzz targets
+
+A decoder of bytes someone else wrote has a fuzz target beside its tests (pp-specs cpp-source-layout CS027), made by
+`pp_comms_add_fuzz_target()` (`cmake/PpCommsModule.cmake`): the target `pp_comms_fuzz_<kind>`, its source
+`tests/fuzz/<kind>_fuzz.cpp`, its seeds `tests/fuzz/<kind>/`. It calls the decoder as its caller does; what is read is
+written again and must read as the same. In CI's `fuzz` job each runs its seeds and then a fixed number of inputs from a
+fixed seed; in every other build it replays its seeds as a test. An input that found a fault stays as a seed, named for
+what it found.
+
+```sh
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link -DCMAKE_CXX_FLAGS=-fsanitize=fuzzer-no-link \
+  -DPP_FUZZ=ON -DPP_SANITIZE=address,undefined
+cmake --build build-fuzz --target pp_fuzz_targets
+ctest --test-dir build-fuzz -L fuzz --output-on-failure
+```
+
+`PP_FUZZ_SEARCH_SECONDS=<n>` for that `ctest` searches n seconds from a new seed instead.
+
+| Target | Decodes | Who can send it |
+|--------|---------|-----------------|
+| `relay_envelope` (delivery) | a message's envelope (`ParseRelayEnvelope`) | anyone |
+| `peer_request` (delivery) | an ask for a page of history or a file (`ChatHistoryRequestFromJson`, `ChatBlobRequestFromJson`) | anyone |
+| `chat_history_answer` (delivery) | a page of history and a relay's records in it (`ChatHistoryResponseFromJson`) | a peer, a relay |
+| `chat_payload` (delivery) | what a message says (`ChatPayloadValidator::DecodeValidated`, `TextSpans`) | anyone |
+| `system_notice` (delivery) | key rotation, device features, relay grants, a relay's invite | a contact, our other devices |
+| `group_join` (conversation) | an invite link, a request to join by it and its answers (`group_link_join`, `group_invite_link::Find`) | anyone |
+| `group_event` (conversation) | a group's events (`GroupMembershipCodec`) | a group's member |
+| `group_roster` (conversation) | signed changes, statements, transfers, asks and answers (`group_roster_sync_codec`) | a group's member |
+| `group_picture` (conversation) | a group's picture entry (`group_picture::Decode`) | a group's member |
+| `group_copy` (messaging) | a group message's copy (`GroupE2ePayloadCodec::DecodeCopyPlaintext`) | a group's member |
+| `device_ask` (messaging) | asks for a card, a copy and a file, an offer, a sent copy | a contact, our other devices |
+| `billing_notice` (pricing) | first-contact charges and payment promises | anyone |
+
+Decoders without a target yet: the answers of a relay's own calls (`net_binding`, `RelayMailboxClient`), the frames
+that are not JSON objects of the kinds above (`AmpChatBlobTransport`), files (`ParseOggOpus`), contact files and key
+bundles (`PskBundleCodec`), a public object's tip (`ParseCasPublicTip`), the account locker.
 
 ## Checks
 

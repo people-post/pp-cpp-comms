@@ -1,0 +1,2 @@
+copy_ask
+{"message_id":"m1","group_id":"group:g","to_device":"dev1","from_device":"dev2"}

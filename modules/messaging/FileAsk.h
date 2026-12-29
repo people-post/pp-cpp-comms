@@ -46,6 +46,8 @@ struct FileAsk {
   /** Where the asker can fetch from: an HTTPS relay's link, and the node relays it can reach now. */
   bool can_https = false;
   std::vector<std::string> can_nodes;
+
+  bool operator==(const FileAsk&) const = default;
 };
 
 /** The answer to a file ask, to the asker's account (all its devices learn the place). */

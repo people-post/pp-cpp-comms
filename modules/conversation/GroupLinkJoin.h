@@ -36,17 +36,23 @@ struct GroupJoinRequest {
   std::string request_id;
   std::string link_id;
   ByteVector secret;
+
+  bool operator==(const GroupJoinRequest&) const = default;
 };
 
 struct GroupJoinRefused {
   std::string request_id;
   GroupJoinRefusal reason = GroupJoinRefusal::Revoked;
+
+  bool operator==(const GroupJoinRefused&) const = default;
 };
 
 /** The joiner says yes to a preview: `device` (the preview's) signs the add. */
 struct GroupJoinConfirm {
   std::string request_id;
   std::string device;
+
+  bool operator==(const GroupJoinConfirm&) const = default;
 };
 
 using GroupJoinMessage = std::variant<GroupJoinRequest, GroupJoinPreview, GroupJoinRefused, GroupJoinConfirm>;

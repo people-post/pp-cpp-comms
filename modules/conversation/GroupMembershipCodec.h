@@ -31,6 +31,8 @@ public:
     GroupMembershipControlType control_type = GroupMembershipControlType::GroupInviteAccept;
     /** A refusal's reason (`group_full`); empty for an accept or decline. */
     std::string reason;
+
+    bool operator==(const InviteResponsePayload&) const = default;
   };
   static Roe<InviteResponsePayload> DecodeInviteResponseFromMessage(const ThreadMessage& message);
 
@@ -42,6 +44,8 @@ public:
      * lookup. Unchecked here: the receiver keeps it only for `member_identity`, once it proves itself.
      */
     std::optional<Object> card;
+
+    bool operator==(const MemberJoinedEntry&) const = default;
   };
   struct MemberJoinedPayload {
     std::string group_id;
@@ -64,6 +68,8 @@ public:
      * made during a call". Empty otherwise.
      */
     std::string context;
+
+    bool operator==(const MemberJoinedPayload&) const = default;
   };
 
   static Roe<std::string> EncodeMemberJoined(const std::string& group_id, const std::string& member_identity,
@@ -84,6 +90,8 @@ public:
     std::string group_id;
     std::string member_identity;
     uint64_t roster_epoch = 0;
+
+    bool operator==(const MemberLeftPayload&) const = default;
   };
   struct MemberRemovedPayload {
     std::string group_id;
@@ -91,12 +99,16 @@ public:
     uint64_t roster_epoch = 0;
     /** Who removed them (`by`); empty when the event does not say. */
     std::string removed_by;
+
+    bool operator==(const MemberRemovedPayload&) const = default;
   };
   struct OwnerTransferredPayload {
     std::string group_id;
     std::string new_owner_identity;
     uint64_t roster_epoch = 0;
     bool leave_previous = false;
+
+    bool operator==(const OwnerTransferredPayload&) const = default;
   };
 
   static Roe<MemberJoinedPayload> DecodeMemberJoined(const std::string& detail_json);
@@ -114,6 +126,8 @@ public:
     std::string member_identity;
     MemberRole role = MemberRole::Member;
     uint64_t roster_epoch = 0;
+
+    bool operator==(const MemberRoleChangedPayload&) const = default;
   };
   static Roe<std::string> EncodeMemberRoleChanged(const MemberRoleChangedPayload& payload);
   static Roe<MemberRoleChangedPayload> DecodeMemberRoleChanged(const std::string& detail_json);
@@ -123,6 +137,8 @@ public:
     std::string group_id;
     GroupPreset preset = GroupPreset::Open;
     uint64_t roster_epoch = 0;
+
+    bool operator==(const GroupPresetChangedPayload&) const = default;
   };
   static Roe<std::string> EncodeGroupPresetChanged(const GroupPresetChangedPayload& payload);
   static Roe<GroupPresetChangedPayload> DecodeGroupPresetChanged(const std::string& detail_json);
@@ -135,6 +151,8 @@ public:
     std::string title;
     uint64_t roster_epoch = 0;
     uint64_t title_version = 0;
+
+    bool operator==(const GroupRenamedPayload&) const = default;
   };
   static Roe<GroupRenamedPayload> DecodeGroupRenamed(const std::string& detail_json);
   static Roe<GroupRenamedPayload> DecodeGroupRenamedFromMessage(const ThreadMessage& message);
@@ -144,6 +162,8 @@ public:
     std::string group_id;
     /** The picture was taken away. */
     bool taken_away = false;
+
+    bool operator==(const GroupPictureChangedPayload&) const = default;
   };
   static std::string EncodeGroupPictureChanged(const GroupPictureChangedPayload& payload);
   static Roe<GroupPictureChangedPayload> DecodeGroupPictureChangedFromMessage(const ThreadMessage& message);
@@ -169,6 +189,8 @@ public:
   struct GroupChangesLostPayload {
     std::string group_id;
     std::vector<LostChange> lost;
+
+    bool operator==(const GroupChangesLostPayload&) const = default;
   };
   static std::string EncodeGroupChangesLost(const GroupChangesLostPayload& payload);
   static Roe<GroupChangesLostPayload> DecodeGroupChangesLostFromMessage(const ThreadMessage& message);
