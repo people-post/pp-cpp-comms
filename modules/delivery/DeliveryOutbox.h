@@ -39,7 +39,7 @@ struct DeliveryRequest {
   /**
    * The account to dial over Amp when the relay says it does not know the recipient (`recipient_not_registered`: a
    * peer reachable without our relay); empty: none. A record the relay should carry to every device names it here,
-   * not in `amp_peer_key`.
+   * not in `amp_peer_key`; it goes to the devices it has copies for.
    */
   std::string amp_fallback_key;
   /** Time-critical signaling (a call's): the critical worker lane, and the relay first when it may carry it. */
@@ -114,6 +114,7 @@ public:
    * Send what is queued again (when the inbox is synced: the relay is likely reachable) — only `only_thread`'s when
    * named. In the order the messages were first sent, one after another per 1:1 chat (or group member): an item not
    * due, or failing and queued again, holds back the later ones of its chat (they arrive in the order sent).
+   * A record for one device goes over that device's link first; one for several devices goes by the relay.
    */
   void Retry(const std::string& only_thread = {});
   /**
@@ -153,8 +154,9 @@ private:
     std::string message_id;
     std::string thread_id;
     int attempt_count = 0;
-    /** The request's Amp dial key (empty: the envelope's recipient) and group member. */
+    /** The request's Amp dial key (empty: the envelope's recipient), its fallback key and group member. */
     std::string amp_peer_key;
+    std::string amp_fallback_key;
     std::string group_member;
     std::string copy_device;
     /** The relay inbox it goes to (the request's relay_recipient). */
@@ -212,11 +214,14 @@ private:
   /** A queued item dropped without another try (its thread paused): its last failure, final. */
   static DeliveryOutcome DroppedOutcome(const Pending& item);
   /**
-   * The relay does not know `request`'s recipient (`relay_failure`): its `amp_fallback_key` over a link, when one can
-   * be had — then true, and the outcome is reported when that send ends.
+   * The relay does not know `envelope`'s recipient: over a link to each device it has a copy for (an account copy: to
+   * `account_key`, the request's `amp_fallback_key`), when one can be had — then true, and `on_done` is called once
+   * every one of them has answered, with whether any took it.
    */
-  bool TryAmpFallback(const DeliveryRequest& request, uint64_t serial, const Error& relay_failure,
-                      std::shared_ptr<BackgroundActivity> background);
+  bool TryAmpFallback(const RelayEnvelope& envelope, const std::string& account_key,
+                      std::function<void(bool any)> on_done);
+  /** Its end: delivered over a link when `any` took it, else the relay's failure, final. */
+  void FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure, bool any);
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done);

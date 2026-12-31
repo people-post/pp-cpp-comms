@@ -57,6 +57,23 @@ void SendPairAsync(const std::shared_ptr<IDirectMessageClient>& chat, const std:
                           });
 }
 
+/**
+ * The Amp keys `envelope` may go over a link by: each device one of its copies is for, so a device's answer ends no
+ * other device's copy. A record with no device's copy (an account copy) goes by `account_key`.
+ */
+std::vector<std::string> LinkKeysOf(const RelayEnvelope& envelope, const std::string& account_key) {
+  std::vector<std::string> keys;
+  for (const RelayCopy& copy : RelayCopiesOf(envelope)) {
+    if (!copy.recipient_device.empty() && std::find(keys.begin(), keys.end(), copy.recipient_device) == keys.end()) {
+      keys.push_back(copy.recipient_device);
+    }
+  }
+  if (keys.empty() && !account_key.empty()) {
+    keys.push_back(account_key);
+  }
+  return keys;
+}
+
 } // namespace
 
 DeliveryOutcome DeliveryOutbox::RelayFailureOutcome(DeliveryOutcome outcome, const std::string& recipient,
@@ -246,6 +263,7 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                             .thread_id = request.thread_id,
                             .attempt_count = 0,
                             .amp_peer_key = request.amp_peer_key,
+                            .amp_fallback_key = request.amp_fallback_key,
                             .group_member = request.group_member,
                             .copy_device = request.copy_device,
                             .relay_recipient = *request.relay_recipient,
@@ -294,14 +312,24 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
         return;
       }
       if (auto sent = relay->Send(request.envelope); !sent) {
-        if (RelayRecipientNotRegistered(sent.error()) && TryAmpFallback(request, serial, sent.error(), background)) {
-          return; // not on our relay: over a link to it, if one can be had
+        if (RelayRecipientNotRegistered(sent.error()) &&
+            TryAmpFallback(request.envelope, request.amp_fallback_key,
+                           [this, request, serial, background, outcome, failure = sent.error()](const bool any) {
+                             AppRuntime::PostWorkerNormal([this, request, serial, background, outcome, failure, any] {
+                               if (EndIfCancelled(request.thread_id, request.message_id, serial)) {
+                                 return;
+                               }
+                               FinishFallback(outcome, *request.relay_recipient, failure, any);
+                             });
+                           })) {
+          return; // not on our relay: over a link to its devices, if one can be had
         }
         Pending pending{.envelope = request.envelope,
                         .message_id = request.message_id,
                         .thread_id = request.thread_id,
                         .attempt_count = 1,
                         .amp_peer_key = request.amp_peer_key,
+                        .amp_fallback_key = request.amp_fallback_key,
                         .group_member = request.group_member,
                         .copy_device = request.copy_device,
                         .relay_recipient = *request.relay_recipient,
@@ -452,34 +480,49 @@ void DeliveryOutbox::EndBatch(const std::vector<std::string>& lanes, std::vector
   }
 }
 
-bool DeliveryOutbox::TryAmpFallback(const DeliveryRequest& request, const uint64_t serial, const Error& relay_failure,
-                                    std::shared_ptr<BackgroundActivity> background) {
+void DeliveryOutbox::FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure,
+                                    const bool any) {
+  if (any) {
+    outcome.ok = true;
+    outcome.transport = MessageTransport::Direct;
+    Finish(std::move(outcome));
+    return;
+  }
+  Finish(RelayFailureOutcome(std::move(outcome), recipient, relay_failure));
+}
+
+bool DeliveryOutbox::TryAmpFallback(const RelayEnvelope& envelope, const std::string& account_key,
+                                    std::function<void(bool any)> on_done) {
   const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
-  if (request.amp_fallback_key.empty() || !chat || !chat->IsPeerReachable(request.amp_fallback_key)) {
+  if (account_key.empty() || !chat) {
     return false;
   }
-  log().info << "relay does not know the recipient message_id=" << request.message_id << "; over a link to "
-             << pp::logging::LogId(request.amp_fallback_key);
-  SendDirect(
-      chat, request.amp_fallback_key, request.envelope,
-      [this, request, serial, relay_failure, background = std::move(background)](DirectSendRoe direct) {
-        AppRuntime::PostWorkerNormal([this, request, serial, relay_failure, background, direct = std::move(direct)]() {
-          if (EndIfCancelled(request.thread_id, request.message_id, serial)) {
-            return;
-          }
-          DeliveryOutcome outcome{.thread_id = request.thread_id,
-                                  .message_id = request.message_id,
-                                  .group_member = request.group_member,
-                                  .copy_device = request.copy_device};
-          if (direct) {
-            outcome.ok = true;
-            outcome.transport = MessageTransport::Direct;
-            Finish(std::move(outcome));
-            return;
-          }
-          Finish(RelayFailureOutcome(std::move(outcome), request.relay_recipient.value_or(""), relay_failure));
-        });
-      });
+  std::vector<std::string> keys = LinkKeysOf(envelope, account_key);
+  std::erase_if(keys, [&chat](const std::string& key) { return !chat->IsPeerReachable(key); });
+  if (keys.empty()) {
+    return false;
+  }
+  log().info << "relay does not know the recipient message_id=" << envelope.message_id << "; over a link to "
+             << keys.size() << " of " << pp::logging::LogId(account_key) << "'s devices";
+  // Each device gets it over its own link; done when all have answered.
+  struct Gather {
+    std::atomic<size_t> left;
+    std::atomic<bool> any{false};
+    std::function<void(bool)> on_done;
+  };
+  auto gather = std::make_shared<Gather>();
+  gather->left = keys.size();
+  gather->on_done = std::move(on_done);
+  for (const std::string& key : keys) {
+    SendDirect(chat, key, envelope, [gather](DirectSendRoe direct) {
+      if (direct) {
+        gather->any = true;
+      }
+      if (gather->left.fetch_sub(1) == 1) {
+        gather->on_done(gather->any);
+      }
+    });
+  }
   return true;
 }
 
@@ -741,6 +784,21 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
                                  .group_member = item.group_member,
                                  .copy_device = item.copy_device,
                                  .relay_recipient = item.envelope.recipient_account_id.value_or("")});
+        } else if (RelayRecipientNotRegistered(result.error()) && LinkKeysOf(item.envelope, {}).size() > 1 &&
+                   TryAmpFallback(item.envelope, item.amp_fallback_key,
+                                  [this, process, index, item, failure = result.error()](const bool any) {
+                                    AppRuntime::PostWorkerNormal([this, process, index, item, failure, any] {
+                                      if (!EndIfCancelled(item.thread_id, item.message_id, item.serial)) {
+                                        FinishFallback(DeliveryOutcome{.thread_id = item.thread_id,
+                                                                       .message_id = item.message_id,
+                                                                       .group_member = item.group_member,
+                                                                       .copy_device = item.copy_device},
+                                                       item.relay_recipient, failure, any);
+                                      }
+                                      (*process)(index + 1);
+                                    });
+                                  })) {
+          return; // as a first send's; the batch goes on when it ends (one device's record has tried its link already)
         } else if (OutboxRetryAgain(item.attempt_count, result.error())) {
           item.attempt_count += 1;
           item.last_failure = result.error();
@@ -759,8 +817,12 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
         (*process)(index + 1);
       };
       const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
-      const std::string peer_key =
-          !item.amp_peer_key.empty() ? item.amp_peer_key : item.envelope.recipient_account_id.value_or("");
+      // Over a link when the record is for one device (or is an account copy); one for several goes by the relay, which
+      // reaches each of them.
+      const std::vector<std::string> link_keys =
+          LinkKeysOf(item.envelope,
+                     !item.amp_peer_key.empty() ? item.amp_peer_key : item.envelope.recipient_account_id.value_or(""));
+      const std::string peer_key = link_keys.size() == 1 ? link_keys.front() : std::string();
       if (!peer_key.empty() && chat && chat->IsPeerReachable(peer_key)) {
         const RelayEnvelope envelope = item.envelope;
         SendDirect(
