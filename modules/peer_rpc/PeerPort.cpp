@@ -25,12 +25,16 @@ public:
 
   void Open(const std::string& peer_id, const PeerReach reach, const std::chrono::milliseconds within,
             pp::amp::PortHandlers handlers, mesh::MeshPortOpenCb done) override {
-    if (reach != PeerReach::ExistingLinkOnly) {
+    if (reach == PeerReach::Full) {
       port_->Open(peer_id, within, std::move(handlers), std::move(done));
       return;
     }
     mesh::PeerReachRequest request;
-    request.mode = mesh::PeerReachMode::ExistingLinkOnly;
+    if (reach == PeerReach::Service) {
+      request.role = mesh::PeerReachRole::ThirdParty;
+    } else {
+      request.mode = mesh::PeerReachMode::ExistingLinkOnly;
+    }
     port_->Open(peer_id, request, port_->Policy().cls, within, std::move(handlers), std::move(done));
   }
 
