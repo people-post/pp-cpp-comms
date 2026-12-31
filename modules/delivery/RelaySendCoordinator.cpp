@@ -2,6 +2,7 @@
 
 #include "delivery/CardAhead.h"
 
+#include "delivery/NodeRelayAnswer.h"
 #include "delivery/OurNodeRelays.h"
 #include "delivery/OutboundMessage.h"
 
@@ -494,6 +495,9 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
   if (!factory || relays.empty()) {
     return;
   }
+  if (envelope.node_relays) {
+    envelope.node_relays->Ask();
+  }
   RelayEnvelope copy = envelope; // a node relay serves no push: no push hints on its copy
   copy.relay_wake_urgent = false;
   copy.relay_wake_hint.clear();
@@ -511,6 +515,9 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
       accepted = true;
       if (on_accepted) {
         on_accepted(copy, key);
+      }
+      if (copy.node_relays) {
+        copy.node_relays->End(true);
       }
     };
     std::shared_ptr<IRelayClient> refused_grant; // the first that did, and its key
@@ -542,6 +549,9 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
     }
     if (!accepted && refused_grant && LeaveAsAStranger(*refused_grant, copy, refused_key)) {
       taken_at(refused_key);
+    }
+    if (copy.node_relays) {
+      copy.node_relays->End(accepted);
     }
   };
   if (post) {
