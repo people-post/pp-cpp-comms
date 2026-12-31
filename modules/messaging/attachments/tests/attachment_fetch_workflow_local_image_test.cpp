@@ -586,8 +586,8 @@ TEST_F(ChatPreviewTest, ALockWhileMakingLeavesNoPreviewAndNoPlaintextInMemory) {
   workflow_.ClearDek();
   EXPECT_EQ(AttachmentPlaintextMemoryCache::Instance().EntryCountForTest(), 0u);
   open_gate();
-  ASSERT_TRUE(WaitUntil([&] { return running_.load() == 0; }));
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  // Until the job has ended: the hook's end is before the file is written, and that before it is taken back.
+  ASSERT_TRUE(WaitUntil([&] { return workflow_.PreviewWorkersForTest() == 0; }));
   AppRuntime::RunUITasks();
   EXPECT_FALSE(PreviewExists(fields));
   EXPECT_FALSE(workflow_.ChatPreviewFailed("t1", fields.content_hash));
