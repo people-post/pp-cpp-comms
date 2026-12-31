@@ -492,9 +492,14 @@ public:
    * What this device keeps of `account_id`'s card changed: its keys, nickname, issue time or devices, the first card kept
    * for it too, whichever way the card came (a message, the directory, a contact card). Our own account's card too (a
    * device of ours added or taken off). Never for a card that changed nothing, nor when the kept cards are only read.
-   * Told on a worker, once per card, so several times for a group's. Set by the app on the hub's thread, before
-   * Initialize or after; nullptr clears it, and so does Shutdown. Each waits for a call under way, so the callback must
-   * not wait for the hub's thread.
+   *
+   * Set by the app on the hub's thread, before Initialize or after; nullptr clears it, and so does Shutdown. Each waits
+   * for a call under way, so the callback must not wait for the hub's thread. For the callback:
+   * - Each card that changed something is a call of its own, on a worker. Two may run at once and in any order: it is
+   *   safe for that, and it reads the cards as they are now, not as they were when the call was made.
+   * - A card kept before it was set is not told: an app that sets it after Initialize reads the kept cards once, after
+   *   setting it.
+   * - An account may change its card as often as it likes, and each change kept is a call: it is cheap, or gathers calls.
    */
   void SetOnKeptCardChanged(std::function<void(const std::string& account_id)> callback);
 
