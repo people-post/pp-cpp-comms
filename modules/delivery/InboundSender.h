@@ -53,6 +53,20 @@ struct SenderSignatureCheck {
 using AccountCardLookup = std::function<std::optional<AccountCard>(const std::string& account_id)>;
 
 /**
+ * Where it is kept which of an account's devices proved themselves (people's PeerCards). A device proves itself by an
+ * envelope from its account that its own key signed. Either may be unset: nothing is proven then.
+ */
+struct DeviceProofs {
+  /** `device` (a PeerId) is proven for `account` already. */
+  std::function<bool(const std::string& account, const std::string& device)> proven;
+  /**
+   * `device` signed, at `signed_at` (the envelope's own time, Unix ms), as `account`'s. Told for every such envelope:
+   * the keeper decides whether the proof counts against the card it keeps now (PeerCards::NoteDeviceProven).
+   */
+  std::function<void(const std::string& account, const std::string& device, int64_t signed_at)> prove;
+};
+
+/**
  * The sender check of received envelopes: the kept cards it checks with, and the caller's hooks for the cards it
  * finds (one to keep, one to fetch, one to ask for, one this app cannot read). Hooks may be set at any time; an unset
  * one is not called.
@@ -98,15 +112,25 @@ public:
   void SetAccountCardFloor(std::function<int64_t(const std::string& account_id)> floor) {
     account_card_floor_ = std::move(floor);
   }
+  /** Where the sending devices' proofs are kept: Check tells it, once a card the envelope carried is kept. */
+  void SetDeviceProofs(DeviceProofs proofs) { proofs_ = std::move(proofs); }
 
   /**
    * Checked with the sending device's key from the sender's account card: the card the envelope carries when it proves
-   * itself and is newer than the one kept, else the kept one. A device the card does not list is refused. With why it
+   * itself and is newer than the one kept, else the kept one. A device the card does not list is refused, and so is a
+   * `target` that is not the sender the envelope names (Invalid, before any card is looked up). With why it
    * failed (the card it checked with; a missing card or device apart from a mismatch).
    */
   SenderSignatureCheck Check(const RelayEnvelope& envelope, const DirectChatTarget& target) const;
   /** Check, as true (verified), false (a mismatch) or the error why it could not be checked. */
   Roe<bool> Verify(const RelayEnvelope& envelope, const DirectChatTarget& target) const;
+
+  /**
+   * The sending device's proof alone, for an envelope that is dropped whoever signed it: its signature against the kept
+   * card, told to the proofs' keeper when it verifies. Nothing else comes of it — a card the envelope carries is
+   * neither read nor kept, no hook runs, nothing is asked for — and a device already proven is not checked again.
+   */
+  void NoteProof(const RelayEnvelope& envelope) const;
 
   /** The kept cards checked with (other signed records of a sender check with them too: a group's changes). */
   const AccountCardLookup& AccountCards() const { return account_cards_; }
@@ -122,6 +146,7 @@ private:
   std::function<void(const std::string&, const std::string&, int64_t)> on_unknown_sender_device_;
   std::function<void(const std::string&)> on_unreadable_sender_card_;
   std::function<int64_t(const std::string&)> account_card_floor_;
+  DeviceProofs proofs_;
 };
 
 } // namespace pp::delivery

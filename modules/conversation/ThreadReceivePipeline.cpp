@@ -249,6 +249,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   }
   // Early, on the claimed sender: a spoofed Blocked id only drops the spoofer's own message.
   if (SenderBlocked(envelope.sender_contact_id)) {
+    sender_.NoteProof(envelope);
     log().info << "drop direct envelope from a Blocked sender message_id=" << envelope.message_id;
     outcome.decision = IngestDecision::SilentDiscard;
     return;
@@ -694,6 +695,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   // The copy names its group only inside its ciphertext. Unread, it is refused from a blocked sender, or one in no
   // group with us; once read, the group it names must be one of those (below).
   if (SenderBlocked(envelope.sender_contact_id)) {
+    sender_.NoteProof(envelope);
     refuse("sender blocked");
     return;
   }

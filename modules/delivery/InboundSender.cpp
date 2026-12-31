@@ -36,6 +36,11 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
     check.error = "Envelope names no sending device of an account";
     return check;
   }
+  // The sender checked is the one the envelope names: that is the account its device signed for.
+  if (target.peer_identity_value != envelope.sender_contact_id) {
+    check.error = "The account checked is not the envelope's sender";
+    return check;
+  }
   std::optional<AccountCard> kept = account_cards_ ? account_cards_(target.peer_identity_value) : std::nullopt;
   // The opening message of a session carries the sender's card: one that proves itself for this sender and
   // is newer than the kept one (a new device, a newer list) speaks for the sender, and is kept once the
@@ -83,12 +88,29 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
   if (carried && on_sender_card_) {
     on_sender_card_(*carried);
   }
+  if (proofs_.prove) { // after the card it was checked with is kept: a proof counts for a device the kept card lists
+    proofs_.prove(target.peer_identity_value, envelope.sender_device, envelope.timestamp);
+  }
   // The sender says its list is newer than the one we checked with — fetch it from the sending device.
   if (on_sender_card_version_ && envelope.body.e2e.sender_card_at &&
       *envelope.body.e2e.sender_card_at > card->issued_at) {
     on_sender_card_version_(target.peer_identity_value, envelope.sender_device, *envelope.body.e2e.sender_card_at);
   }
   return check;
+}
+
+void InboundSender::NoteProof(const RelayEnvelope& envelope) const {
+  const std::string& account = envelope.sender_contact_id;
+  const std::string& device = envelope.sender_device;
+  if (!proofs_.prove || !account_cards_ || account.empty() || device.empty() ||
+      (proofs_.proven && proofs_.proven(account, device))) {
+    return;
+  }
+  const std::optional<AccountCard> kept = account_cards_(account);
+  const AccountCardDevice* listed = kept ? FindCardDevice(*kept, device) : nullptr;
+  if (listed && EnvelopeSigner::Receive(envelope, listed->signing_public_key_b64).accepted()) {
+    proofs_.prove(account, device, envelope.timestamp);
+  }
 }
 
 void InboundSender::KeepCard(const AccountCard& card) const {
