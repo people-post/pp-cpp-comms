@@ -1362,5 +1362,234 @@ TEST_F(OutboxOrderTest, ACancelWhileTheFirstIsOnItsWaySendsTheWaitingOnesWhenItE
   EXPECT_EQ(relay.Sent().size(), 3u) << "m1 not sent again";
 }
 
+// --- A record goes over a link only to a device one of its copies is for --------------------------------------------
+
+/** A direct-chat transport with links to some of an account's devices; each send as "key message". */
+class DeviceLinks final : public IDirectMessageClient {
+public:
+  /** A link to `key`; `refusing`: what is sent there is not taken. */
+  void Link(const std::string& key, const bool refusing = false) {
+    std::lock_guard lock(mu_);
+    linked_[key] = refusing;
+  }
+  bool IsPeerReachable(const std::string& key) const override {
+    std::lock_guard lock(mu_);
+    return linked_.count(key) != 0;
+  }
+  bool IsPeerConnected(const std::string& key) const override { return IsPeerReachable(key); }
+  void SendEnvelopeAsync(const std::string& key, const RelayEnvelope& envelope,
+                         std::function<void(DirectSendRoe)> on_done) override {
+    bool refused = false;
+    {
+      std::lock_guard lock(mu_);
+      sent_.push_back(key + " " + envelope.message_id);
+      const auto link = linked_.find(key);
+      refused = link == linked_.end() || link->second;
+    }
+    on_done(refused ? DirectSendRoe(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "gone")) : DirectSendRoe());
+  }
+  std::vector<std::string> Sent() const {
+    std::lock_guard lock(mu_);
+    return sent_;
+  }
+
+private:
+  mutable std::mutex mu_;
+  std::map<std::string, bool> linked_; // key -> refusing
+  std::vector<std::string> sent_;
+};
+
+/** Bob has several devices; his account's key is reachable when any of them is, as the transport answers. */
+class OutboxDeviceTest : public DeliveryOutboxTest {
+protected:
+  test::TestOwner<DeliveryOutbox> MakeDeviceOutbox(IRelayClient& relay) {
+    test::TestOwner<DeliveryOutbox> outbox(
+        [links = links_]() -> std::shared_ptr<IDirectMessageClient> { return links; });
+    outbox->SetRelayClient(&relay);
+    outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
+      std::lock_guard lock(mu_);
+      outcomes_.push_back(outcome);
+    });
+    return outbox;
+  }
+  void Link(const std::string& device, const bool refusing = false) {
+    links_->Link(device, refusing);
+    links_->Link("account:bob");
+  }
+  /** The relay record of `message` with a copy for each of `devices`; `member`: a group's. */
+  static DeliveryRequest Record(const std::string& message, const std::vector<std::string>& devices,
+                                const std::string& member = {}) {
+    DeliveryRequest request = ToRelay("t1", message);
+    request.envelope.recipient_account_id = "account:bob";
+    for (const std::string& device : devices) {
+      RelayCopy copy;
+      copy.recipient_device = device;
+      copy.payload_b64 = "cA==";
+      request.envelope.body.e2e.copies.push_back(std::move(copy));
+    }
+    request.amp_fallback_key = "account:bob";
+    request.group_member = member;
+    request.copy_device = member.empty() ? "relay" : "";
+    return request;
+  }
+  /** `device`'s own copy, over its link first. */
+  static DeliveryRequest OverLink(const std::string& message, const std::string& device,
+                                  const std::string& member = {}) {
+    DeliveryRequest request = Record(message, {device}, member);
+    request.amp_peer_key = device;
+    request.amp_fallback_key.clear();
+    request.copy_device = member.empty() ? device : "";
+    return request;
+  }
+
+  std::shared_ptr<DeviceLinks> links_ = std::make_shared<DeviceLinks>();
+};
+
+// The phone took its copy over its link; the laptop's, which the relay did not take, stays owed until the relay does.
+TEST_F(OutboxDeviceTest, OneDevicesAnswerLeavesAnotherDevicesCopyOwed) {
+  for (const char* member : {"", "account:bob"}) { // a chat's message, a group's
+    SCOPED_TRACE(member);
+    FakeRelay relay(1);
+    links_ = std::make_shared<DeviceLinks>();
+    Link("phone");
+    auto outbox = MakeDeviceOutbox(relay);
+    outbox->Send(OverLink("m1", "phone", member));
+    Drain();
+    ASSERT_EQ(links_->Sent(), std::vector<std::string>{"phone m1"});
+    outbox->Send(Record("m1", {"laptop"}, member));
+    Drain();
+    EXPECT_TRUE(outbox->SendStartedMs("m1")) << "the laptop's copy is still owed after the phone's answer";
+    outbox->Retry();
+    Drain();
+    EXPECT_EQ(links_->Sent(), std::vector<std::string>{"phone m1"}) << "the phone has no copy in that record";
+    EXPECT_EQ(relay.SentCount(), 2u);
+    EXPECT_FALSE(outbox->SendStartedMs("m1"));
+    ASSERT_FALSE(Outcomes().empty());
+    EXPECT_TRUE(Outcomes().back().ok);
+    EXPECT_EQ(Outcomes().back().transport, MessageTransport::Relay);
+  }
+}
+
+// A message that waited behind an earlier one of its chat: each record goes to the devices it is for.
+TEST_F(OutboxDeviceTest, AWaitingMessagesRecordsGoToTheDevicesTheyAreFor) {
+  GatedRelay relay;
+  relay.Hold();
+  Link("phone");
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {"laptop"}));
+  ASSERT_TRUE(relay.WaitForSends(1));
+  outbox->Send(OverLink("m2", "phone"));
+  outbox->Send(Record("m2", {"laptop"}));
+  relay.Release(false);
+  ASSERT_TRUE(WaitFor([&] { return !outbox->SendStartedMs("m2"); }, std::chrono::seconds(5)));
+  EXPECT_EQ(relay.Sent(), (std::vector<std::string>{"m1", "m2"}));
+  EXPECT_EQ(links_->Sent(), std::vector<std::string>{"phone m2"});
+}
+
+// Tried again, a record for one device goes over that device's link; one for several devices goes by the relay.
+TEST_F(OutboxDeviceTest, ARecordTriedAgainGoesOverItsOneDevicesLink) {
+  FakeRelay relay(2);
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {"laptop"}));
+  Drain();
+  DeliveryRequest several = Record("m2", {"laptop", "tablet"});
+  several.thread_id = "t2";
+  outbox->Send(std::move(several));
+  Drain();
+  Link("laptop");
+  outbox->Retry();
+  Drain();
+  EXPECT_EQ(links_->Sent(), std::vector<std::string>{"laptop m1"});
+  EXPECT_EQ(relay.sent, (std::vector<std::string>{"m1", "m2", "m2"}));
+  EXPECT_FALSE(outbox->SendStartedMs("m1"));
+  EXPECT_FALSE(outbox->SendStartedMs("m2"));
+}
+
+// A record with a device's copy and an account copy holds two: it goes by the relay, whoever is linked.
+TEST_F(OutboxDeviceTest, ARecordWithADevicesCopyAndAnAccountCopyGoesByTheRelay) {
+  FakeRelay relay(1);
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {"phone", ""}));
+  Drain();
+  Link("phone");
+  outbox->Retry();
+  Drain();
+  EXPECT_TRUE(links_->Sent().empty());
+  EXPECT_EQ(relay.SentCount(), 2u);
+  EXPECT_FALSE(outbox->SendStartedMs("m1"));
+}
+
+// An account copy names no device: it goes by the account's key.
+TEST_F(OutboxDeviceTest, AnAccountCopyTriedAgainGoesByTheAccount) {
+  FakeRelay relay(1);
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {""}));
+  Drain();
+  Link("phone");
+  outbox->Retry();
+  Drain();
+  EXPECT_EQ(links_->Sent(), std::vector<std::string>{"account:bob m1"});
+  EXPECT_EQ(relay.SentCount(), 1u);
+  EXPECT_FALSE(outbox->SendStartedMs("m1"));
+}
+
+// The relay does not know the recipient: each linked device the record has a copy for gets it, and no other device. The
+// request ends when all of them have answered: delivered when one device took it, else failed with the relay's reason; a
+// device that did not take it is not tried again.
+TEST_F(OutboxDeviceTest, ARecipientNotOnTheRelayGetsTheRecordOnEachLinkedDeviceItIsFor) {
+  struct Case {
+    std::vector<std::string> linked;
+    std::vector<std::string> refusing;
+    std::vector<std::string> sent;
+    bool ok;
+  };
+  const std::vector<Case> cases = {
+      {{"phone", "laptop"}, {}, {"phone m1", "laptop m1"}, true},
+      {{"phone"}, {}, {"phone m1"}, true},
+      {{"laptop"}, {"phone"}, {"phone m1", "laptop m1"}, true},
+      {{"phone"}, {"laptop"}, {"phone m1", "laptop m1"}, true},
+      {{}, {"phone"}, {"phone m1"}, false},
+      {{"watch"}, {}, {}, false}, // his too, with no copy in the record
+      {{}, {}, {}, false},
+  };
+  for (const bool waited : {false, true}) { // sent at once, or after waiting behind an earlier message
+    for (size_t i = 0; i < cases.size(); ++i) {
+      SCOPED_TRACE((waited ? "waited, case " : "at once, case ") + std::to_string(i));
+      links_ = std::make_shared<DeviceLinks>();
+      for (const std::string& device : cases[i].linked) {
+        Link(device);
+      }
+      for (const std::string& device : cases[i].refusing) {
+        Link(device, /*refusing=*/true);
+      }
+      ScriptedRelay relay;
+      relay.Refuse("m1", 1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
+      auto outbox = MakeDeviceOutbox(relay);
+      relay.Hold(waited);
+      if (waited) {
+        outbox->Send(Record("m0", {"tablet"}));
+      }
+      outbox->Send(Record("m1", {"phone", "laptop"}));
+      relay.Hold(false);
+      ASSERT_TRUE(WaitFor([&] { return !outbox->SendStartedMs("m1"); }, std::chrono::seconds(5)));
+      Drain();
+      EXPECT_EQ(links_->Sent(), cases[i].sent);
+      const std::vector<DeliveryOutcome> outcomes = Outcomes();
+      ASSERT_FALSE(outcomes.empty());
+      EXPECT_EQ(outcomes.back().message_id, "m1");
+      EXPECT_EQ(outcomes.back().ok, cases[i].ok);
+      EXPECT_FALSE(outcomes.back().retrying);
+      if (cases[i].ok) {
+        EXPECT_EQ(outcomes.back().transport, MessageTransport::Direct);
+      } else {
+        EXPECT_EQ(outcomes.back().relay_recipient, "account:bob") << "the relay's reason";
+      }
+      outbox->Retry();
+      Drain();
+      EXPECT_EQ(links_->Sent(), cases[i].sent) << "ended: nothing is sent again";
+    }
+  }
+}
+
 } // namespace
 } // namespace pp::delivery
