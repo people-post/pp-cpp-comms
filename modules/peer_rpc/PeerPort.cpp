@@ -25,7 +25,7 @@ public:
 
   void Open(const std::string& peer_id, const PeerReach reach, const std::chrono::milliseconds within,
             pp::amp::PortHandlers handlers, mesh::MeshPortOpenCb done) override {
-    if (reach == PeerReach::Full) {
+    if (reach != PeerReach::ExistingLinkOnly) {
       port_->Open(peer_id, within, std::move(handlers), std::move(done));
       return;
     }
@@ -225,7 +225,7 @@ std::string PeerTargets::Pick(const std::optional<pp::amp::AmpGuest>& guest, con
     }
   }
   for (const std::string& peer_id : peer_ids) {
-    if (ReachOf(key, peer_id) == PeerReach::Full && guest->GetLinkSnapshot(peer_id).has_endpoint) {
+    if (ReachOf(key, peer_id) != PeerReach::ExistingLinkOnly && guest->GetLinkSnapshot(peer_id).has_endpoint) {
       return peer_id;
     }
   }

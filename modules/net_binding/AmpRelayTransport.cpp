@@ -76,7 +76,7 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
   // A worker thread waits; the mesh's driver runs the lane meanwhile.
   PeerRpcRoe answer =
       AskPeerAndWait(port_, PeerRpcRequest{.peer_id = relay_peer_id_,
-                                           .reach = PeerReach::Full, // a relay of ours
+                                           .reach = PeerReach::Service,
                                            .frames = {std::vector<uint8_t>(request_json.begin(), request_json.end())},
                                            .timeout = answer_timeout_});
   if (!answer) {

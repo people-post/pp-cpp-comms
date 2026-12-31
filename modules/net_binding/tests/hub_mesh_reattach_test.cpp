@@ -1,4 +1,5 @@
 #include "messaging/hub/ConversationsHub.h"
+#include "net_binding/AmpRelayTransport.h"
 #include "net_binding/HubMeshOwner.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
@@ -8,6 +9,7 @@
 #include "amp/L1/OsUdpDatagramIo.h"
 #include "amp/link/AdpMultiaddr.h"
 #include "amp/link/AmpStack.h"
+#include "amp/link/InboundReply.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/ProfileSecretsEngine.h"
@@ -19,6 +21,7 @@
 #include "mesh/testing/host_testing.h"
 #include "mesh/reach/MeshReachPorts.h"
 #include "mesh/testing/mesh_harness_support.h"
+#include "peer_rpc/PeerPort.h"
 
 #include <gtest/gtest.h>
 #include <atomic>
@@ -70,6 +73,7 @@ public:
       return Error(stack.error().message);
     }
     (*stack)->Start();
+    (*stack)->Runtime().SetAcceptInbound(true);
     auto ma = pp::amp::FormatAdpMultiaddr((*stack)->LocalEndpoint(), *peer_id);
     if (!ma) {
       return Error(ma.error().message);
@@ -300,6 +304,49 @@ TEST_F(HubMeshReachTest, ADeviceOutsideTheAudienceIsReachedWithoutAPunch) {
   EXPECT_EQ(punches_reaching(outside), std::vector<std::string>{});
   mesh_.Connectivity().SetSignalingPunch({});
   Close();
+}
+
+// A relay of ours is called at its address while the audience is our contacts (PeerReach::Service).
+TEST(HubMeshRelayTest, ARelayOfOursIsCalledWhateverTheAudience) {
+  const RunningRuntime workers;
+  LoopbackMeshOwner relay;
+  LoopbackMeshOwner us;
+  for (LoopbackMeshOwner* owner : {&relay, &us}) {
+    auto started = owner->Start();
+    ASSERT_TRUE(started) << started.error().message;
+    owner->Host()->SetAddressDisclosure(&owner->AddressDisclosure()); // as the app's
+    owner->PublishAudience(mesh::DirectAudience::Contacts);
+  }
+  const std::string address = relay.Host()->AmpListenMultiaddr();
+  const std::string relay_id = mesh::PeerIdFromAdpMultiaddr(address).value_or("");
+  ASSERT_FALSE(relay_id.empty());
+  std::unique_ptr<PeerPorts> served = MeshPeerPorts(relay.Connectivity());
+  std::unique_ptr<PeerPorts> ours = MeshPeerPorts(us.Connectivity());
+  const std::shared_ptr<PeerPort> server = served->Port(kRpcRelayProtocolId, RelayCallPolicy());
+  ASSERT_TRUE(server->Serve([&relay](pp::amp::PortChannel channel) {
+    (void)channel.session->SetPolicy(amp::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
+    channel.session->SetFrameHandler([&relay, own = channel.session](Roe<std::vector<uint8_t>> frame) {
+      if (!frame) {
+        return false;
+      }
+      const std::string answer = R"({"status":200,"body":{}})";
+      amp::MakeInboundReply(own, [&relay](std::function<void()> fn) {
+        (void)relay.Host()->IoLane()->Post(std::move(fn));
+      })->Send(std::vector<uint8_t>(answer.begin(), answer.end()));
+      return true;
+    });
+  }));
+
+  AmpRelayTransport transport(ours->Port(kRpcRelayProtocolId, RelayCallPolicy()), relay_id, {address});
+  const Roe<RelayAnswer> answer = transport.Call("ping", Object());
+
+  EXPECT_TRUE(answer) << answer.error().message;
+  if (answer) {
+    EXPECT_EQ(answer->status, 200);
+  }
+  server->StopServing();
+  us.Stop();
+  relay.Stop();
 }
 
 // What a registration publishes for us is the owner's to decide (records-off-network R4, the hub off the host): the

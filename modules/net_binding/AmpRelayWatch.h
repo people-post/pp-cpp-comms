@@ -33,7 +33,7 @@ pp::amp::ChannelPolicy RelayWatchPolicy();
  * - After a close, a failure or `silence_ms` (90 s) without a frame it opens again, signed again: first after
  *   `first_retry_ms` (2 s), doubling to `max_retry_ms` (5 min); any frame heard resets the back-off.
  *
- * The relay is reached as AmpRelayTransport reaches it (the mesh's full reach, RelayDialHints), on a port of its own
+ * The relay is reached as AmpRelayTransport reaches it (PeerReach::Service, RelayDialHints), on a port of its own
  * with RelayWatchPolicy. Threads: Start and Stop from any thread; signing and the callbacks run on `post_worker`'s
  * thread (none: inline); the opens are asynchronous and nothing parks. Callbacks that come after Stop or a later
  * opening are ignored; the watch may be destroyed at any time after Stop.
