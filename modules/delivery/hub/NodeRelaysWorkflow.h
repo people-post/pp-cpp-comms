@@ -86,6 +86,9 @@ public:
    * (relay_list_full, relay_already_listed, relay_not_main_device), the store's (kNodeRelaysNewerApp), or one below.
    * A file the store could not write is an error, not a code. `word`: what the person said of this relay, needed when
    * its certificate names our account (kOwnerWordNeeded without it) and not used for another account's.
+   *
+   * A relay listed already is left as it is, whatever `word` says (relay_already_listed). The person's word for one of
+   * ours goes through ConfirmOwner: an app that asked before a link or a claim code was read again calls it then.
    */
   Roe<void> Add(const std::string& text, OwnerWord word);
   /**
