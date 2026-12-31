@@ -386,8 +386,12 @@ void PeerAccess::WarmByKey(const std::string& peer_key, bool try_now) {
   }
   const int64_t now_ms = SteadyNowMs();
   for (const std::string& peer_id : PeerIdsOf(peer_key)) {
-    warm_marks_.Warm(peer_id, now_ms);
-    if (ReachOf(peer_key, peer_id) != PeerReach::Full) {
+    // Asked before the mark: a device that may not learn our address is only kept warm on a link it has.
+    const bool may_reach = ReachOf(peer_key, peer_id) == PeerReach::Full;
+    if (may_reach || Linked(peer_id)) {
+      warm_marks_.Warm(peer_id, now_ms);
+    }
+    if (!may_reach) {
       continue;
     }
     // On the lane: opening a chat (or its retry) runs on the UI thread, which must not wait for it.

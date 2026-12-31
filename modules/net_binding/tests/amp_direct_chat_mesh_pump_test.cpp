@@ -104,8 +104,10 @@ std::unique_ptr<AmpDirectChatTransport> MakeChat(PumpedHost& host) {
   if (!port) {
     return nullptr;
   }
-  return std::make_unique<AmpDirectChatTransport>(
+  auto chat = std::make_unique<AmpDirectChatTransport>(
       std::move(port), [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); });
+  chat->SetTargets(PeerTargets::Itself(PeerReach::Full));
+  return chat;
 }
 
 RelayEnvelope MakeEnvelope() {

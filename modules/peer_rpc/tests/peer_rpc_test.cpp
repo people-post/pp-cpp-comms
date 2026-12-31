@@ -57,7 +57,8 @@ struct Pair {
   }
 
   PeerRpcRequest To(const std::string& request, milliseconds timeout = milliseconds(4000)) const {
-    return PeerRpcRequest{.peer_id = h->peer_id_b, .frames = {Bytes(request)}, .timeout = timeout};
+    return PeerRpcRequest{
+        .peer_id = h->peer_id_b, .reach = PeerReach::Full, .frames = {Bytes(request)}, .timeout = timeout};
   }
 
   /** Pump both nodes until `done` (bounded). */
@@ -314,6 +315,13 @@ TEST(PeerPortsTest, TryNowDialsPastTheWaitAFailedDialLeft) {
   ports->TryNow(h.peer_id_b);
   h.PumpUntil([&] { return h.runtime_a->IsConnected(h.peer_id_b); }, 500);
   EXPECT_TRUE(h.runtime_a->IsConnected(h.peer_id_b)) << "TryNow dials past it";
+}
+
+// Targets that say nothing of the reach dial nobody; a caller that has judged its peers states theirs.
+TEST(PeerTargetsTest, WithoutAStatedReachOnlyALinkThatIsUpIsUsed) {
+  EXPECT_EQ(PeerTargets{}.ReachOf("key", "peer"), PeerReach::ExistingLinkOnly);
+  EXPECT_EQ(PeerTargets::Itself(PeerReach::Full).ReachOf("key", "peer"), PeerReach::Full);
+  EXPECT_EQ(PeerTargets::Itself(PeerReach::Full).PeerIdsOf("peer"), std::vector<std::string>{"peer"});
 }
 
 } // namespace

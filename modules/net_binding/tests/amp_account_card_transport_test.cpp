@@ -29,6 +29,7 @@ TEST(AmpAccountCardTransportTest, OneRequestOneAnswerNamingTheAskingDevice) {
   auto ports_b = AmpPeerPorts(*harness->runtime_b);
   AmpAccountCardTransport a(ports_a->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
   AmpAccountCardTransport b(ports_b->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
+  a.SetTargets(PeerTargets::Itself(PeerReach::Full));
   a.Start();
   b.Start();
 
@@ -85,6 +86,7 @@ TEST(AmpAccountCardTransportTest, TheCallersContinuationRunsOnTheWorkerNotTheLan
                               worker_queue.push_back(std::move(task));
                             });
   AmpAccountCardTransport b(ports_b->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
+  a.SetTargets(PeerTargets::Itself(PeerReach::Full));
   a.Start();
   b.Start();
   b.SetAnswer([](const AccountCardRequest& request, const std::string&) {

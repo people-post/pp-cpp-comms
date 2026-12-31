@@ -17,14 +17,20 @@
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/testing/host_testing.h"
+#include "mesh/reach/MeshReachPorts.h"
 #include "mesh/testing/mesh_harness_support.h"
 
 #include <gtest/gtest.h>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 #include "net_binding/types/Names.h"
 
 namespace pp::net_binding {
@@ -186,6 +192,113 @@ TEST_F(HubMeshReattachTest, ALockAfterTheMeshStoppedReachesNoTransportTheStopToo
   secrets_.Lock();
   ASSERT_TRUE(secrets_.Unlock(SecretText("1234")));
   ASSERT_TRUE(hub_->AttachToMesh()); // and the next attach hands the key to the new ones
+  Close();
+}
+
+/** The workers run from before the hub is made until after it is gone. */
+struct RunningRuntime {
+  RunningRuntime() { AppRuntime::Initialize(AppRuntimeConfig{}); }
+  ~RunningRuntime() { AppRuntime::Shutdown(); }
+};
+
+class HubMeshReachTest : private RunningRuntime, public HubMeshReattachTest {
+protected:
+  /** The workers finish first, as the app's profile session has them: a posted job reaches into the hub. */
+  void Close() {
+    ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(10)));
+    HubMeshReattachTest::Close();
+    AppRuntime::ReopenAfterTeardown();
+  }
+};
+
+/** A new device's PeerId; empty when the keys could not be made. */
+std::string SomePeerId() {
+  auto keys = MlDsa::GenerateKeyPair();
+  auto peer_id = keys ? pp::crypto::PeerIdFromMlDsaPublicKey(keys->public_key) : Roe<std::string>(std::string());
+  return peer_id ? *peer_id : std::string();
+}
+
+/** Reaches that may punch, and those by a circuit alone, as they were asked for; each finds the peer. */
+class CountingCircuitReach final : public mesh::ICircuitHopReach {
+public:
+  mesh::CircuitReachRoe TryEnsureHopReachable(const std::string& /*hop*/) override { return {}; }
+  mesh::CircuitReachRoe TryEnsurePeerReachable(const std::string& peer) override {
+    std::lock_guard lock(mu);
+    any_way.push_back(peer);
+    return {};
+  }
+  void TryEnsureCircuitOnlyAsync(const std::string& peer, mesh::CircuitReachDone done,
+                                 std::vector<std::string> /*advertised_relays*/) override {
+    {
+      std::lock_guard lock(mu);
+      over_a_relay.push_back(peer);
+    }
+    done({});
+  }
+
+  std::mutex mu;
+  std::vector<std::string> any_way;
+  std::vector<std::string> over_a_relay;
+};
+
+// A device outside the audience is reached by a circuit alone, and the answer is told.
+TEST_F(HubMeshReachTest, ADeviceOutsideTheAudienceIsReachedOverARelay) {
+  ASSERT_TRUE(hub_->AttachToMesh());
+  CountingCircuitReach circuit;
+  mesh_.Connectivity().BindTestPath(nullptr, &circuit);
+  const std::string device = SomePeerId();
+  mesh_.PublishAudience(mesh::DirectAudience::Contacts);
+  auto answer = std::make_shared<std::atomic<int>>(-1);
+  hub_->MeshMessaging().Network().ReachDevice(device, [answer](const bool reached) { answer->store(reached ? 1 : 0); });
+  for (int i = 0; i < 1000 && answer->load() < 0; ++i) {
+    AppRuntime::RunUIAndOwnerTasks();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(answer->load(), 1);
+  mesh_.Connectivity().BindTestPath(nullptr, nullptr);
+  std::lock_guard lock(circuit.mu);
+  EXPECT_EQ(circuit.over_a_relay, std::vector<std::string>{device});
+  EXPECT_TRUE(circuit.any_way.empty());
+  Close();
+}
+
+// Reaching a device for its account's card keeps to the audience: inside it a punch is asked for, outside it none is.
+TEST_F(HubMeshReachTest, ADeviceOutsideTheAudienceIsReachedWithoutAPunch) {
+  ASSERT_TRUE(hub_->AttachToMesh());
+  std::mutex mu;
+  std::vector<std::string> punched;
+  mesh_.Connectivity().SetSignalingPunch(
+      [&](const std::string& target, const std::vector<std::string>& /*ours*/, std::function<void(Roe<void>)> done) {
+        {
+          std::lock_guard lock(mu);
+          punched.push_back(target);
+        }
+        done(Error("no signalling here"));
+      });
+  // The punches asked for while `device` was reached; each reach answers.
+  const auto punches_reaching = [&](const std::string& device) {
+    {
+      std::lock_guard lock(mu);
+      punched.clear();
+    }
+    auto answered = std::make_shared<std::atomic<bool>>(false);
+    hub_->MeshMessaging().Network().ReachDevice(device, [answered](bool /*reached*/) { answered->store(true); });
+    for (int i = 0; i < 3000 && !answered->load(); ++i) {
+      AppRuntime::RunUIAndOwnerTasks();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(answered->load());
+    std::lock_guard lock(mu);
+    return punched;
+  };
+  const std::string inside = SomePeerId();
+  const std::string outside = SomePeerId();
+  ASSERT_FALSE(inside.empty() || outside.empty());
+  mesh_.PublishAudience(mesh::DirectAudience::Everyone);
+  EXPECT_EQ(punches_reaching(inside), std::vector<std::string>{inside});
+  mesh_.PublishAudience(mesh::DirectAudience::Contacts);
+  EXPECT_EQ(punches_reaching(outside), std::vector<std::string>{});
+  mesh_.Connectivity().SetSignalingPunch({});
   Close();
 }
 
