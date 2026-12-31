@@ -132,9 +132,11 @@ public:
   // --- Who a key names --------------------------------------------------------------------------
   /**
    * The PeerIds `key` names, best first. A PeerId: itself alone. An Account ID: its kept card's devices, and no other;
-   * while no card of it is kept, the PeerIds its contact and the addresses registered under it named. A device its
-   * account added is named once the card that lists it is kept: the one a message of that device carries, the one asked
-   * of it when a message comes over its link (AccountCardService::NoteDevice), or a contact refresh's.
+   * while no card of it is kept, the PeerIds its contact and the addresses registered under it named. An account card
+   * always lists a device (VerifyAccountCard); an account of which only the keys are kept, or whose kept row cannot be
+   * read, is one with no card here. A device its account added is named once the card that lists it is kept: the one a
+   * message of that device carries, the one asked of it when a message comes over its link
+   * (AccountCardService::NoteDevice), or a contact refresh's.
    */
   std::vector<std::string> PeerIdsOf(const std::string& key) const;
   /** How `peer_id` (one of `key`'s) may be reached: Full when the gate allows either, else ExistingLinkOnly. */
