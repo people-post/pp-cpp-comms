@@ -168,6 +168,8 @@ public:
   size_t AwaitingBudgetForTest(const std::string& sender) const;
   /** Tests only: whether the queue's indexes (queued keys, waiting counts) agree with the queue. */
   bool QueueIndexConsistentForTest() const;
+  /** The preview workers at work (chat and grid): one counts until what it made is kept or taken back. */
+  size_t PreviewWorkersForTest() const;
   /** Tests only: whether a tap asked for this download and it has not ended yet. */
   bool ForcedForTest(const std::string& key) const { return IsForced(key); }
 

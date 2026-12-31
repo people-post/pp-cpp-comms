@@ -2249,6 +2249,11 @@ void AttachmentFetchWorkflow::CancelAutomaticDownloads() {
   }
 }
 
+size_t AttachmentFetchWorkflow::PreviewWorkersForTest() const {
+  std::lock_guard lock(mutex_);
+  return grid_running_;
+}
+
 size_t AttachmentFetchWorkflow::AwaitingBudgetForTest(const std::string& sender) const {
   std::lock_guard lock(mutex_);
   return static_cast<size_t>(std::count_if(queue_.begin(), queue_.end(), [&](const Job& job) {
