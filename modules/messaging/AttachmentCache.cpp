@@ -11,6 +11,7 @@
 
 #include "core/crypto/AttachmentContentHash.h"
 #include "messaging/AttachmentPlatform.h"
+#include "messaging/ReadableFiles.h"
 #include "common/Logger.h"
 #include "core/crypto/CryptoUtil.h"
 
@@ -763,27 +764,9 @@ Roe<void> WipeThreadAttachmentBlobs(const std::string& profile_dir, const std::s
   if (const AttachmentPlatform platform = CurrentAttachmentPlatform(); platform.forget_opened_copies) {
     platform.forget_opened_copies(); // the handed-out copies are not kept per chat: all of them go
   }
-  const auto root = std::filesystem::path(AttachmentBlobRoot(profile_dir, thread_id));
-  std::error_code ec;
-  if (std::filesystem::exists(root, ec)) {
-    std::filesystem::remove_all(root, ec);
-    if (ec) {
-      return Error("Failed to wipe thread attachment blobs");
-    }
-  }
-  const auto view = std::filesystem::path(AttachmentViewRoot(profile_dir, thread_id));
-  if (std::filesystem::exists(view, ec)) {
-    std::filesystem::remove_all(view, ec);
-    if (ec) {
-      return Error("Failed to wipe thread attachment view cache");
-    }
-  }
-  const auto pending = std::filesystem::path(AttachmentPendingCiphertextRoot(profile_dir, thread_id));
-  if (std::filesystem::exists(pending, ec)) {
-    std::filesystem::remove_all(pending, ec);
-    if (ec) {
-      return Error("Failed to wipe pending attachment ciphertext");
-    }
+  if (RemoveReadableFiles({AttachmentBlobRoot(profile_dir, thread_id), AttachmentViewRoot(profile_dir, thread_id),
+                           AttachmentPendingCiphertextRoot(profile_dir, thread_id)}) > 0) {
+    return Error("Failed to wipe a thread's attachment files");
   }
   return Roe<void>{};
 }
@@ -801,21 +784,16 @@ Roe<void> WipeAllAttachmentViewCaches(const std::string& profile_dir) {
   if (!std::filesystem::exists(threads_root, ec)) {
     return Roe<void>{};
   }
-  for (const auto& entry : std::filesystem::directory_iterator(threads_root, ec)) {
-    if (ec) {
-      return Error("Failed to enumerate thread attachment view caches");
-    }
-    if (!entry.is_directory(ec) || ec) {
-      ec.clear();
-      continue;
-    }
-    const auto view = entry.path() / "blobs_view";
-    if (std::filesystem::exists(view, ec)) {
-      std::filesystem::remove_all(view, ec);
-      if (ec) {
-        return Error("Failed to wipe attachment view cache");
-      }
-    }
+  std::vector<std::filesystem::path> views; // every chat's, whatever happens to one of them
+  for (std::filesystem::directory_iterator it(threads_root, ec), end; !ec && it != end; it.increment(ec)) {
+    views.push_back(it->path() / "blobs_view");
+  }
+  const bool all_listed = !ec;
+  if (RemoveReadableFiles(views) > 0) {
+    return Error("Failed to wipe attachment view cache");
+  }
+  if (!all_listed) {
+    return Error("Failed to enumerate thread attachment view caches");
   }
   return Roe<void>{};
 }

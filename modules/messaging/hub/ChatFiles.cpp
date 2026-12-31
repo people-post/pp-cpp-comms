@@ -13,6 +13,7 @@
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "messaging/AttachmentCache.h"
+#include "messaging/ReadableFiles.h"
 #include "messaging/FileAsk.h"
 #include "messaging/TransferWait.h"
 #include "messaging/attachments/AttachmentContent.h"
@@ -661,9 +662,8 @@ void ChatFiles::CleanStaleAttachmentFiles() {
     return;
   }
   OutgoingAttachmentStore(data_dir_, profile_id_).CleanupStale(OutgoingAttachmentStore::kMaxAgeMs);
-  CleanIncomingCiphertext(data_dir_); // a download that never finished
-  std::error_code picks_ec;
-  std::filesystem::remove_all(std::filesystem::path(data_dir_) / "picked", picks_ec); // copies of content:// picks
+  CleanIncomingCiphertext(data_dir_);                                       // a download that never finished
+  (void)RemoveReadableFiles({std::filesystem::path(data_dir_) / "picked"}); // copies of content:// picks
   (void)WipeAllAttachmentViewCaches(data_dir_); // plaintext views live for a session only: none from the last one
 }
 

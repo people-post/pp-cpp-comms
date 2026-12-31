@@ -175,10 +175,18 @@ Roe<std::string> EnsureAttachmentImageThumbnail(const std::string& profile_dir, 
 Roe<std::string> EnsureAttachmentAudioCover(const std::string& profile_dir, const std::string& thread_id,
                                             const std::vector<uint8_t>& content_hash, const ByteVector& picture);
 
-/** Remove view / pending-cipher caches for a thread (and any leftover pre-cutover `blobs/` dir). */
+/**
+ * Remove view / pending-cipher caches for a thread (and any leftover pre-cutover `blobs/` dir). A file that cannot be
+ * removed stops nothing; an error when one stays. It may block for about 0.13 s (RemoveReadableFiles).
+ */
 Roe<void> WipeThreadAttachmentBlobs(const std::string& profile_dir, const std::string& thread_id);
 
-/** Wipe all `blobs_view/` trees (ClearDek / vault lock). */
+/**
+ * Wipe all `blobs_view/` trees (ClearDek / vault lock, and each start). Every file of every chat is tried; one that
+ * cannot be removed (another program has it open, on Windows) stops nothing, is tried again for about 0.13 s, and goes
+ * with the next wipe. An error when one stays: it is readable until then, and shown as made after an unlock (it is
+ * found by its content's hash).
+ */
 Roe<void> WipeAllAttachmentViewCaches(const std::string& profile_dir);
 
 /** Pending peer-push ciphertext before envelope key arrives (a6). */
