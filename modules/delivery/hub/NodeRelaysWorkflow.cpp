@@ -64,11 +64,7 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text, const OwnerWord word)
   }
   const std::string account = ports_.account_id ? ports_.account_id() : std::string();
   const std::string owner = RelayCertificateOwner(*certificate).value_or("");
-  // Ours, or another account's that invited us: its owner is the invite's provider.
-  const OurNodeRelaysList kept = store_.List(); // held: InviteTo points into it
-  const ReceivedInvite* invite = kept.InviteTo(certificate->relay_id);
-  const bool invited = invite != nullptr && !owner.empty() && invite->invite.provider == owner;
-  if (account.empty() || (owner != account && !invited)) {
+  if (account.empty() || owner.empty()) {
     return Error(kNotOurs);
   }
   const bool ours = owner == account;
@@ -83,7 +79,12 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text, const OwnerWord word)
                            .owner_confirmed = ours,
                            .certificate_b64 = certificate->ToBase64()};
   return Commit(
-      [&added](OurNodeRelaysList& list) -> Roe<bool> {
+      [&added, ours](OurNodeRelaysList& list) -> Roe<bool> {
+        // Ours, or another account's that invites us: its owner is the invite's provider.
+        const ReceivedInvite* const invite = ours ? nullptr : list.InviteTo(added.relay_id);
+        if (!ours && (invite == nullptr || invite->invite.provider != added.owner)) {
+          return Error(kNotOurs);
+        }
         auto next = WithNodeRelayAdded(list, added);
         if (!next) {
           return next.error();

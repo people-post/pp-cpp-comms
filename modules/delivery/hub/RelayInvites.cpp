@@ -79,22 +79,45 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
   if (!opening) {
     return opening.error();
   }
-  if (auto sent = ports_.open ? ports_.open(invitee, *opening) : Roe<void>(Error("relay invite: no chat")); !sent) {
-    return sent.error();
-  }
   const IssuedInvite issued{.relay_id = relay_id,
                             .invitee_account_id = invitee,
                             .issued_at = invite->issued_at,
                             .expires_at = invite->expires_at,
                             .link = LinkOf(*relay)};
+  // Kept first, then sent: a removal that comes while it is sent takes it with the relay's others.
+  std::optional<IssuedInvite> before;
   auto kept = store_.Update([&](OurNodeRelaysList& now) -> Roe<bool> {
-    std::erase_if(now.issued,
-                  [&](const IssuedInvite& i) { return i.relay_id == relay_id && i.invitee_account_id == invitee; });
+    const OurNodeRelay* const listed = now.Find(relay_id);
+    if (listed == nullptr || listed->owner != ours) {
+      return Error("relay_not_ours");
+    }
+    const auto held = std::find_if(now.issued.begin(), now.issued.end(), [&](const IssuedInvite& i) {
+      return i.relay_id == relay_id && i.invitee_account_id == invitee;
+    });
+    if (held != now.issued.end()) {
+      before = std::move(*held);
+      now.issued.erase(held);
+    }
     now.issued.push_back(issued);
     return true;
   });
   if (!kept) {
     return kept.error();
+  }
+  if (auto sent = ports_.open ? ports_.open(invitee, *opening) : Roe<void>(Error("relay invite: no chat")); !sent) {
+    (void)store_.Update([&](OurNodeRelaysList& now) -> Roe<bool> {
+      const auto unsent = std::find(now.issued.begin(), now.issued.end(), issued);
+      if (unsent == now.issued.end()) {
+        return false; // it went with its relay
+      }
+      if (before) {
+        *unsent = std::move(*before);
+      } else {
+        now.issued.erase(unsent);
+      }
+      return true;
+    });
+    return sent.error();
   }
   Changed();
   return {};

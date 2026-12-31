@@ -236,6 +236,9 @@ TEST_F(NodeRelaysWorkflowTest, WhatIsNotOursOrNotProvenIsRefusedWithItsCode) {
   relay_.owner = "";
   EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kNotOurs)
       << "no owner";
+  HoldInvite("");
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kNotOurs)
+      << "nor by an invite that names none";
 
   relay_.owner = kMe;
   identity_error_ = AppError::Network(Err::Network::Timeout, "no answer in time");
@@ -273,6 +276,28 @@ TEST_F(NodeRelaysWorkflowTest, AFriendsRelayIsAddedFromItsOwnersInvite) {
   ASSERT_EQ(store_.List().relays.size(), 1u);
   EXPECT_EQ(store_.List().relays[0].owner, "account:friend");
   EXPECT_FALSE(workflow.Status()[0].ours);
+}
+
+// The invite is looked for when the relay is added, not before it proved itself: one that ended or was another's by then
+// admits nothing.
+TEST_F(NodeRelaysWorkflowTest, AnInviteThatEndsWhileTheRelayIsAskedAdmitsNothing) {
+  relay_.owner = "account:friend";
+  for (const char* provider_then : {"", "account:someone-else"}) {
+    HoldInvite("account:friend");
+    NodeRelaysWorkflow::Ports ports = Ports();
+    ports.identity = [&, ask = ports.identity](const NodeRelayLink& link) {
+      if (*provider_then == '\0') {
+        EXPECT_TRUE(store_.Replace(OurNodeRelaysList{}));
+      } else {
+        HoldInvite(provider_then);
+      }
+      return ask(link);
+    };
+    NodeRelaysWorkflow workflow(store_, std::move(ports));
+    EXPECT_EQ(workflow.AcceptInvite(relay_.Set().Id()).error().message, NodeRelaysWorkflow::kNotOurs);
+    EXPECT_TRUE(store_.List().relays.empty());
+    EXPECT_EQ(applied_, 0);
+  }
 }
 
 // A relay whose certificate names our account is added with the person's word that it is theirs, and only so.

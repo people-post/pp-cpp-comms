@@ -15,6 +15,8 @@
 #include <sodium.h>
 
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <random>
@@ -610,16 +612,97 @@ TEST_F(RelayInvitesTest, AnInviteThatComesWhileARelayGoesStaysAndTheRelayIsGone)
   EXPECT_EQ(bob.Pending()[0].invite.relay_id, IdOf(0x21));
 }
 
-TEST_F(RelayInvitesTest, ARelayThatGoesWhileItsInviteIsSentIsGone) {
+// An invite is kept before its line goes out, so a relay removed meanwhile takes it along as it takes its others.
+TEST_F(RelayInvitesTest, ARelayThatGoesWhileItsInviteIsSentTakesTheInviteAlong) {
   RelayInvites::Ports ports = ann_.Ports(&known_);
   NodeRelaysWorkflow list(ann_.store, ListPorts(ann_));
   ports.open = [&](const std::string& /*account*/, const ThreadMessage& /*message*/) -> Roe<void> {
     return list.Remove(IdOf(0x21));
   };
   RelayInvites ann(ann_.store, std::move(ports));
-  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21))) << "its line went out";
   EXPECT_TRUE(ann_.store.List().relays.empty()) << "the invite's own write does not bring it back";
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "the invite went out: it is kept, to revoke";
+  EXPECT_TRUE(ann_.store.List().issued.empty());
+  ann.Check();
+  EXPECT_EQ(ann_.members_read, 0) << "a relay we removed is asked nothing";
+}
+
+// The same with a removal the services do not follow: the relay is back, and the invite sent meanwhile with it.
+TEST_F(RelayInvitesTest, AnInviteSentWhileARemovalIsUndoneIsKept) {
+  NodeRelaysWorkflow::Ports list_ports = ListPorts(ann_);
+  list_ports.apply = []() -> Roe<void> { return Error("the services did not follow"); };
+  NodeRelaysWorkflow list(ann_.store, std::move(list_ports));
+  RelayInvites::Ports ports = ann_.Ports(&known_);
+  ports.open = [&](const std::string& /*account*/, const ThreadMessage& /*message*/) -> Roe<void> {
+    EXPECT_FALSE(list.Remove(IdOf(0x21)));
+    return {};
+  };
+  RelayInvites ann(ann_.store, std::move(ports));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_NE(ann_.store.List().Find(IdOf(0x21)), nullptr);
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u);
+}
+
+// The relay goes, or is another account's, before the invite is kept: nothing is sent and nothing is kept.
+TEST_F(RelayInvitesTest, AnInviteToARelayNoLongerOursIsNotSent) {
+  NodeRelaysWorkflow list(ann_.store, ListPorts(ann_));
+  std::function<void()> meanwhile = [&] {
+    ASSERT_TRUE(ann_.store.Update([](OurNodeRelaysList& now) -> Roe<bool> {
+      now.relays[0].owner = "account:carol";
+      return true;
+    }));
+  };
+  RelayInvites::Ports ports = ann_.Ports(&known_);
+  ports.sign = [&, sign = ports.sign](const ByteVector& bytes) {
+    meanwhile();
+    return sign(bytes);
+  };
+  RelayInvites ann(ann_.store, std::move(ports));
+  EXPECT_EQ(ann.Invite(bob_.me.id, IdOf(0x21)).error().message, "relay_not_ours");
+  ASSERT_TRUE(ann_.store.Update([&](OurNodeRelaysList& now) -> Roe<bool> {
+    now.relays[0].owner = ann_.me.id;
+    return true;
+  }));
+  meanwhile = [&] { ASSERT_TRUE(list.Remove(IdOf(0x21))); };
+  EXPECT_EQ(ann.Invite(bob_.me.id, IdOf(0x21)).error().message, "relay_not_ours");
+  EXPECT_TRUE(ann_.opened.empty());
+  EXPECT_TRUE(ann_.store.List().issued.empty());
+}
+
+TEST_F(RelayInvitesTest, AnInviteThatCannotBeKeptIsNotSent) {
+  fs::remove_all(dir_ / "ann");
+  std::ofstream(dir_ / "ann") << "a file"; // where the folder was: nothing can be written there
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  EXPECT_FALSE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_TRUE(ann_.opened.empty());
+  EXPECT_TRUE(ann_.store.List().issued.empty());
+}
+
+// An invite that is not sent leaves what was kept as it was: none, or the earlier one to them. And one that went with its
+// relay does not come back.
+TEST_F(RelayInvitesTest, AnInviteThatIsNotSentIsNotKept) {
+  NodeRelaysWorkflow list(ann_.store, ListPorts(ann_));
+  RelayInvites::Ports ports = ann_.Ports(&known_);
+  std::function<Roe<void>()> sent = []() -> Roe<void> { return Error("no chat"); };
+  ports.open = [&](const std::string& /*account*/, const ThreadMessage& /*message*/) { return sent(); };
+  RelayInvites ann(ann_.store, std::move(ports));
+  EXPECT_FALSE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_TRUE(ann_.store.List().issued.empty());
+
+  sent = []() -> Roe<void> { return {}; };
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  const std::vector<IssuedInvite> earlier = ann_.store.List().issued;
+  ann_.now += kDayMs;
+  sent = []() -> Roe<void> { return Error("no chat"); };
+  EXPECT_FALSE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_EQ(ann_.store.List().issued, earlier);
+
+  sent = [&]() -> Roe<void> {
+    EXPECT_TRUE(list.Remove(IdOf(0x21)));
+    return Error("no chat");
+  };
+  EXPECT_FALSE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_TRUE(ann_.store.List().issued.empty()) << "it went with its relay";
 }
 
 // The services do not follow a removal: the relay and our invites to it come back as they were, in their place, and

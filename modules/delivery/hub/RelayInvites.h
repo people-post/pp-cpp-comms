@@ -78,7 +78,11 @@ public:
 
   RelayInvites(OurNodeRelaysStore& store, Ports ports);
 
-  /** Invites `invitee` to our relay `relay_id` (one we own): a new opening line, the invite kept until it ends. */
+  /**
+   * Invites `invitee` to our relay `relay_id` (one we own): a new opening line, the invite kept until it ends. It is kept
+   * before the line goes out: one that cannot be kept is not sent, one not sent is not kept (an earlier one to them
+   * is, as it was), and a relay removed meanwhile takes it along, though the line went out.
+   */
   Roe<void> Invite(const std::string& invitee, const RelayId& relay_id);
   /** Ends every invite of ours to `invitee`: our relays are told, our lines read ended. */
   Roe<void> Revoke(const std::string& invitee, bool delete_mail);
