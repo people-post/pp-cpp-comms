@@ -10,6 +10,7 @@
 #include "core/runtime/BackgroundActivity.h"
 #include "messaging/AttachmentCache.h"
 #include "messaging/AttachmentPlaintextMemoryCache.h"
+#include "messaging/ReadableFiles.h"
 #include "content/CasStore.h"
 #include "content/PrivateContent.h"
 #include "messaging/types/AiImageRef.h"
@@ -116,9 +117,9 @@ bool KeyIs(const std::string& key, const std::string& thread_id, const std::vect
 /** Content hashes a message refers to (attachment, AI image). */
 std::vector<std::vector<uint8_t>> MessageContentHashes(const ThreadMessage& message);
 /** This thread's files of one object: its view, poster or thumbnail, and named link (not the stored object). */
-void DeleteThreadViewFiles(const std::string& profile_dir, const std::string& thread_id,
-                           const std::vector<uint8_t>& content_hash, const std::string& mime,
-                           const std::string& filename);
+std::vector<std::filesystem::path> ThreadViewFiles(const std::string& profile_dir, const std::string& thread_id,
+                                                   const std::vector<uint8_t>& content_hash, const std::string& mime,
+                                                   const std::string& filename);
 
 } // namespace
 } // namespace pp::messaging
@@ -1506,7 +1507,8 @@ void AttachmentFetchWorkflow::EndFetchWrite(const Job& job, CasStore& content, c
     }
   }
   if (take_back) {
-    DeleteThreadViewFiles(profile_dir_, job.thread_id, job.fields.content_hash, job.fields.mime, job.fields.filename);
+    (void)RemoveReadableFiles(
+        ThreadViewFiles(profile_dir_, job.thread_id, job.fields.content_hash, job.fields.mime, job.fields.filename));
   }
 }
 
@@ -1709,26 +1711,29 @@ Roe<AttachmentFetchWorkflow::StoredLocalImage> AttachmentFetchWorkflow::StoreLoc
 
 namespace {
 
-/** CAS object, RAM copy and this thread's view file of one object; errors are not reported (best effort). */
+/**
+ * CAS object and RAM copy of one object; this thread's files of it are added to `views`, for the caller to remove
+ * together. Errors are not reported (best effort).
+ */
 void DeleteLocalBytes(const std::string& profile_dir, CasStore& content, const std::string& thread_id,
-                      const std::vector<uint8_t>& content_hash, const std::string& mime, const std::string& filename) {
+                      const std::vector<uint8_t>& content_hash, const std::string& mime, const std::string& filename,
+                      std::vector<std::filesystem::path>& views) {
   if (content_hash.size() != kAttachmentContentHashSize) {
     return;
   }
   (void)content.Delete(CasRealm::Private, content_hash); // the object id is the content hash
   AttachmentPlaintextMemoryCache::Instance().Erase(AttachmentHashHex(content_hash));
-  DeleteThreadViewFiles(profile_dir, thread_id, content_hash, mime, filename);
+  for (std::filesystem::path& file : ThreadViewFiles(profile_dir, thread_id, content_hash, mime, filename)) {
+    views.push_back(std::move(file));
+  }
 }
 
-void DeleteThreadViewFiles(const std::string& profile_dir, const std::string& thread_id,
-                           const std::vector<uint8_t>& content_hash, const std::string& mime,
-                           const std::string& filename) {
-  std::error_code ec;
-  if (const auto view = AttachmentLocalPath(profile_dir, thread_id, content_hash, mime, filename); !view.empty()) {
-    std::filesystem::remove(view, ec);
-  }
-  std::filesystem::remove(AttachmentPosterPath(profile_dir, thread_id, content_hash), ec);      // video first frame
-  std::filesystem::remove_all(AttachmentOpenLinkDir(profile_dir, thread_id, content_hash), ec); // its named link
+std::vector<std::filesystem::path> ThreadViewFiles(const std::string& profile_dir, const std::string& thread_id,
+                                                   const std::vector<uint8_t>& content_hash, const std::string& mime,
+                                                   const std::string& filename) {
+  return {AttachmentLocalPath(profile_dir, thread_id, content_hash, mime, filename),
+          AttachmentPosterPath(profile_dir, thread_id, content_hash),   // video first frame
+          AttachmentOpenLinkDir(profile_dir, thread_id, content_hash)}; // its named link
 }
 
 /** What a message refers to in the private store: its attachment and / or the image of an AI question. */
@@ -1794,34 +1799,35 @@ bool ForEachMessageNewestFirst(const IThreadStore& store, const std::string& thr
   }
 }
 
-/** This thread's view files of one object (the view, the poster or thumbnail): their names start with its hex. */
-void RemoveThreadViewsOf(const std::string& profile_dir, const std::string& thread_id, const std::string& hex) {
+/**
+ * Adds to `views` this thread's view files of one object (the view, the poster or thumbnail, the folder of its named
+ * link): their names start with its hex.
+ */
+void AddThreadViewsOf(const std::string& profile_dir, const std::string& thread_id, const std::string& hex,
+                      std::vector<std::filesystem::path>& views) {
   std::error_code ec;
   const std::filesystem::path root(AttachmentViewRoot(profile_dir, thread_id));
-  std::vector<std::filesystem::path> doomed;
   for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
     if (it->path().filename().string().rfind(hex, 0) == 0) {
-      doomed.push_back(it->path());
+      views.push_back(it->path());
     }
-  }
-  for (const auto& path : doomed) {
-    std::filesystem::remove(path, ec);
   }
 }
 
 /** The bytes a message refers to (a chat attachment, or the image of an AI question), unless still used. */
 void DeleteMessageBytes(const std::string& profile_dir, CasStore& content, const std::string& thread_id,
-                        const ThreadMessage& message, const std::unordered_set<std::string>& still_used) {
+                        const ThreadMessage& message, const std::unordered_set<std::string>& still_used,
+                        std::vector<std::filesystem::path>& views) {
   if (message.content_type == ChatContentType::Attachment) {
     if (auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
         fields && !still_used.contains(AttachmentHashHex(fields->content_hash))) {
-      DeleteLocalBytes(profile_dir, content, thread_id, fields->content_hash, fields->mime, fields->filename);
+      DeleteLocalBytes(profile_dir, content, thread_id, fields->content_hash, fields->mime, fields->filename, views);
     }
   }
   if (message.ai_image_json) {
     if (const auto ref = AiImageRefFromJson(*message.ai_image_json);
         ref && !still_used.contains(AttachmentHashHex(ref->content_hash))) {
-      DeleteLocalBytes(profile_dir, content, thread_id, ref->content_hash, ref->mime, std::string());
+      DeleteLocalBytes(profile_dir, content, thread_id, ref->content_hash, ref->mime, std::string(), views);
     }
   }
 }
@@ -1872,9 +1878,11 @@ void AttachmentFetchWorkflow::DeleteMessagesMedia(const std::string& thread_id,
     }
     AfterCancelJobs(dropped);
   }
+  std::vector<std::filesystem::path> views;
   for (const ThreadMessage& message : messages) {
-    DeleteMessageBytes(profile_dir_, *content, thread_id, message, still_used);
+    DeleteMessageBytes(profile_dir_, *content, thread_id, message, still_used, views);
   }
+  (void)RemoveReadableFiles(views); // together: what is refused is waited for once
 }
 
 void AttachmentFetchWorkflow::ForgetThread(const std::string& thread_id) {
@@ -1960,6 +1968,21 @@ void AttachmentFetchWorkflow::MaybeBuildPoster(const std::string& thread_id, con
                                           fields.filename, dek_copy, fields.byte_length, Limits().max_receive_bytes);
 }
 
+namespace {
+
+/**
+ * Removes a file made from plaintext across a lock or a delete: one try, for a caller holding the workflow's lock.
+ * What was refused comes back, for RemoveReadableFiles once the lock is let go (it waits); empty when it is gone. The
+ * same file made again in between (an unlock at once) can go with that: it is made again when it is next shown.
+ */
+std::filesystem::path TakeBack(const std::filesystem::path& made) {
+  std::error_code ec;
+  std::filesystem::remove(made, ec);
+  return ec ? made : std::filesystem::path();
+}
+
+} // namespace
+
 void AttachmentFetchWorkflow::MaybeBuildImageThumbnail(const std::string& thread_id, const ContentRef& fields,
                                                        const ByteVector& plaintext) {
   if (!IsAttachmentImageMime(fields.mime) || profile_dir_.empty() || thread_id.empty()) {
@@ -1984,18 +2007,19 @@ void AttachmentFetchWorkflow::MaybeBuildImageThumbnail(const std::string& thread
     dek_generation = dek_generation_;
   }
   auto made = EnsureAttachmentImageThumbnail(profile_dir_, thread_id, fields.content_hash, fields.mime, plaintext);
+  std::filesystem::path refused;
   {
     std::lock_guard lock(mutex_);
     // Locked (its view cache wiped) or unlocked again, or the message deleted, while it was written: taken back.
     if (made && (dek_.empty() || dek_generation_ != dek_generation || deleting_.contains(hex))) {
-      std::error_code ec;
-      std::filesystem::remove(*made, ec);
+      refused = TakeBack(*made);
     }
     if (--thumbnails_in_progress_[hex] <= 0) {
       thumbnails_in_progress_.erase(hex);
     }
   }
   delete_cv_.notify_all();
+  (void)RemoveReadableFiles({refused});
 }
 
 void AttachmentFetchWorkflow::RequestChatPreview(const std::string& thread_id, const ContentRef& fields) {
@@ -2081,13 +2105,13 @@ void AttachmentFetchWorkflow::RequestAudioTags(const std::string& thread_id, con
         cover = static_cast<bool>(EnsureAttachmentAudioCover(profile_dir_, thread_id, content_hash, picture));
       }
     }
+    std::filesystem::path refused;
     {
       std::lock_guard lock(mutex_);
       if (dek_.empty() || deleting_.contains(hex)) {
         // Locked (its view cache wiped) or deleted meanwhile: nothing read from it stays.
         if (cover) {
-          std::error_code ec;
-          std::filesystem::remove(AttachmentPosterPath(profile_dir_, thread_id, content_hash), ec);
+          refused = TakeBack(AttachmentPosterPath(profile_dir_, thread_id, content_hash));
         }
         audio_tags_requested_.erase(key);
       } else {
@@ -2099,6 +2123,7 @@ void AttachmentFetchWorkflow::RequestAudioTags(const std::string& thread_id, con
     }
     delete_cv_.notify_all();
     NotifyChanged(); // the card re-renders with its title and cover
+    (void)RemoveReadableFiles({refused});
   });
 }
 
@@ -2649,18 +2674,20 @@ void AttachmentFetchWorkflow::DeleteLocalAttachments(IThreadStore& store, std::v
     }
   }
   //    Off each chat for good (on disk: no automatic download brings it back), its views gone.
+  std::vector<std::filesystem::path> views;
   for (const auto& [thread_id, hashes] : by_thread) {
     if (suppression_) {
       (void)suppression_->SuppressAll(thread_id, hashes);
     }
     for (const std::vector<uint8_t>& hash : hashes) {
-      RemoveThreadViewsOf(profile_dir_, thread_id, AttachmentHashHex(hash));
+      AddThreadViewsOf(profile_dir_, thread_id, AttachmentHashHex(hash), views);
       ++result.deleted;
       if (kept.contains(AttachmentHashHex(hash))) {
         ++result.kept_shared;
       }
     }
   }
+  (void)RemoveReadableFiles(views);
 
   // 4. Unmark; what waited goes on (judged now, by the usual rules).
   std::vector<std::pair<Job, bool>> jobs;
@@ -2842,6 +2869,7 @@ void AttachmentFetchWorkflow::RunGridThumbnails() {
     sodium_memzero(dek.data(), dek.size());
     bool notify = false;
     bool failed = false;
+    std::filesystem::path refused;
     {
       std::lock_guard lock(mutex_);
       const bool deleting = deleting_.contains(hex);
@@ -2850,8 +2878,7 @@ void AttachmentFetchWorkflow::RunGridThumbnails() {
       const bool key_changed = dek_generation_ != dek_generation;
       if (made) {
         if (key_changed || deleting || !AttachmentBlobExists(*content, job.content_hash)) {
-          std::error_code ec;
-          std::filesystem::remove(*made, ec);
+          refused = TakeBack(*made);
         } else {
           notify = true;
         }
@@ -2879,6 +2906,7 @@ void AttachmentFetchWorkflow::RunGridThumbnails() {
       }
     }
     delete_cv_.notify_all();
+    (void)RemoveReadableFiles({refused});
     if (chat && (notify || failed)) {
       NotifyChatPreviewDone(job.thread_id, job.content_hash, notify);
     } else if (notify) {

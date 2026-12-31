@@ -9,6 +9,7 @@ if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_messaging
     SOURCES
       AttachmentCache.cpp
+      ReadableFiles.cpp
       AttachmentDownloadPolicy.cpp
       AttachmentPlatform.cpp
       AttachmentLimits.cpp
