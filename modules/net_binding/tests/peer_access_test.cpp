@@ -1,7 +1,8 @@
 // Reaching peers directly (PeerAccess): the transports serve their ports on the node and stop serving them, a key is
-// resolved to the PeerIds a port opens by (an account's devices: the addresses that named them, its kept card), where
-// peers listen reaches the dial book under the PeerId each address names (ranked, undialable hosts dropped, ADP lists
-// at once), the disclosure gate says how each PeerId may be reached, and warming marks and dials the resolved PeerIds.
+// resolved to the PeerIds a port opens by (an account's devices: its kept card's, or with no card the ones named for
+// it), where peers listen reaches the dial book under the PeerId each address names (ranked, undialable hosts dropped,
+// ADP lists at once), the disclosure gate says how each PeerId may be reached, and warming marks and dials the
+// resolved PeerIds.
 #include "net_binding/PeerAccess.h"
 
 #include "net_binding/AmpAccountCardTransport.h"
@@ -259,7 +260,7 @@ TEST_F(PeerAccessTest, DetachWaitsForAHookInProgressAndQuietsTheRest) {
   const PeerTargets targets = reach_.Targets();
 
   std::vector<std::string> during;
-  std::thread send([&] { during = targets.PeerIdsOf(bob_); });
+  std::thread send([&] { during = targets.PeerIdsOf("account:bob"); });
   {
     std::unique_lock lock(mu);
     cv.wait(lock, [&] { return entered; });
@@ -279,9 +280,9 @@ TEST_F(PeerAccessTest, DetachWaitsForAHookInProgressAndQuietsTheRest) {
   send.join();
   detach.join();
   EXPECT_TRUE(detached.load());
-  EXPECT_EQ(during, (std::vector<std::string>{bob_, "device-1"})) << "the call in progress finished as it began";
+  EXPECT_EQ(during, (std::vector<std::string>{"device-1"})) << "the call in progress finished as it began";
 
-  EXPECT_TRUE(targets.PeerIdsOf(bob_).empty()) << "after Detach: no PeerIds";
+  EXPECT_TRUE(targets.PeerIdsOf("account:bob").empty()) << "after Detach: no PeerIds";
   EXPECT_EQ(targets.ReachOf(bob_, bob_), PeerReach::ExistingLinkOnly);
   EXPECT_EQ(asked.load(), 1) << "the ports are not asked after Detach";
 }
@@ -315,22 +316,29 @@ TEST_F(PeerAccessTest, NothingIsBookedWhileDetached) {
   EXPECT_FALSE(Booked(bob_));
 }
 
-// A port opens by PeerId: an address registered under an alias (an account) is booked under the PeerId it names, and
-// the alias resolves to it; one naming none goes under the account's one known device, or nowhere.
-TEST_F(PeerAccessTest, AnAliasesAddressesAreBookedUnderThePeerIdTheyName) {
+// A port opens by PeerId: an address registered under an account is booked under the PeerId it names, never under the
+// account, and the account names that PeerId while no card of it is kept.
+TEST_F(PeerAccessTest, AnAccountsAddressesAreBookedUnderThePeerIdTheyName) {
   ASSERT_TRUE(reach_.Attach(node_.get()));
-  const std::string unnamed = "/ip4/203.0.113.9/udp/443/adp/2";
-  reach_.RegisterEndpoints("account:carol", {unnamed});
-  EXPECT_FALSE(Booked("account:carol")) << "no device known: nowhere to book it";
-  EXPECT_TRUE(reach_.PeerIdsOf("account:carol").empty());
-
   reach_.RegisterEndpoints("account:bob", {public_});
-  EXPECT_FALSE(Booked("account:bob")) << "never under the alias";
+  EXPECT_FALSE(Booked("account:bob"));
   EXPECT_EQ(Preferred(bob_), public_);
   EXPECT_EQ(reach_.PeerIdsOf("account:bob"), (std::vector<std::string>{bob_}));
-  reach_.RegisterEndpoints("account:bob", {unnamed});
-  EXPECT_FALSE(Booked("account:bob")) << "an address naming none goes to the account's one device, never the alias";
   EXPECT_EQ(reach_.PeerIdsOf(bob_), (std::vector<std::string>{bob_})) << "a PeerId names itself";
+}
+
+TEST_F(PeerAccessTest, AnAddressNamingNoPeerIdIsBookedNowhere) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  const std::string unnamed = "/ip4/203.0.113.9/udp/443/adp/2";
+  EXPECT_FALSE(mesh_->runtime_a->RegisterEndpoint(bob_, unnamed)) << "Amp's dial book takes none: nothing is lost here";
+  EXPECT_FALSE(mesh_->runtime_a->RegisterEndpoints(bob_, {unnamed}));
+  reach_.RegisterEndpoints("account:bob", {unnamed});
+  EXPECT_TRUE(reach_.PeerIdsOf("account:bob").empty());
+  reach_.RegisterEndpoints("account:bob", {unnamed, public_});
+  EXPECT_EQ(Preferred(bob_), public_) << "the rest of the list is booked";
+  reach_.RegisterEndpoints(mesh_->peer_id_a, {unnamed});
+  EXPECT_FALSE(Booked("account:bob"));
+  EXPECT_FALSE(Booked(mesh_->peer_id_a));
 }
 
 TEST_F(PeerAccessTest, DirectoryNodesAreBookedRankedForThisDevice) {
@@ -488,6 +496,88 @@ TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {
   EXPECT_TRUE(reach_.Reaches("account:bob"));
   EXPECT_FALSE(devices_asked.empty());
   EXPECT_EQ(devices_asked.front(), "account:bob");
+}
+
+/** An account's kept card, as the owner answers for it: none until `devices` is set. */
+class AccountDevicesTest : public PeerAccessTest {
+protected:
+  void SetUp() override {
+    PeerAccessTest::SetUp();
+    reach_.SetPorts(PeerAccess::Ports{.inbound = {}, .devices_of = [this](const std::string& account) {
+                                        asked_.push_back(account);
+                                        return account == kBob ? devices_ : Addrs{};
+                                      }});
+    ASSERT_TRUE(reach_.Attach(node_.get()));
+    other_ = mesh_->peer_id_a; // another PeerId, with no link to it
+    other_addr_ = "/ip4/203.0.113.20/udp/443/adp/2/p2p/" + other_;
+  }
+
+  static constexpr const char* kBob = "account:bob";
+  Addrs devices_;
+  std::vector<std::string> asked_;
+  std::string other_;
+  std::string other_addr_;
+};
+
+// With no card the PeerIds its contact and its addresses named stand for the account; the card kept later takes over.
+TEST_F(AccountDevicesTest, ACardKeptLaterSaysWhichDevicesAreTheAccounts) {
+  reach_.RegisterEndpoints(kBob, {public_, other_addr_});
+  EXPECT_EQ(reach_.PeerIdsOf(kBob), (Addrs{bob_, other_})) << "no card kept: the ones named, in the order learned";
+  devices_ = {other_};
+  EXPECT_EQ(reach_.PeerIdsOf(kBob), (Addrs{other_}));
+  devices_ = {other_, "", bob_, other_};
+  EXPECT_EQ(reach_.PeerIdsOf(kBob), (Addrs{other_, bob_})) << "in the card's order, each once";
+}
+
+// A PeerId the kept card does not list is not the account's, whatever its contact names and though a link to it is up.
+TEST_F(AccountDevicesTest, ALinkToADeviceTheCardDoesNotListIsNotTheAccounts) {
+  devices_ = {other_};
+  Contact bob;
+  bob.ids = {core::ContactId{.kind = core::ContactIdKind::Account, .value = kBob, .primary = true}};
+  bob.remote.endpoints = {core::DirectoryDevice{.peer_id = bob_, .multiaddrs = {public_}}};
+  reach_.NoteContact(bob);
+  Link();
+  EXPECT_TRUE(reach_.Linked(bob_)) << "the link itself is up";
+  EXPECT_FALSE(reach_.Linked(kBob));
+  EXPECT_FALSE(reach_.Reaches(kBob));
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), kBob), "");
+  const PeerLink shown = reach_.LinkOf(kBob);
+  EXPECT_EQ(shown.device, other_) << "the link shown is a listed device's";
+  EXPECT_NE(shown.phase, PeerLinkPhase::Linked);
+  reach_.NoteDirectChat(kBob, DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.prefetched, (Addrs{other_})) << "and an opened chat warms the listed ones alone";
+}
+
+TEST_F(AccountDevicesTest, AListedDeviceWithAnAddressIsPickedOverAnUnlistedLink) {
+  devices_ = {other_};
+  reach_.RegisterEndpoints(kBob, {public_, other_addr_});
+  Link();
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), kBob), other_);
+}
+
+// A device its account added: not the account's until the card that lists it is kept, then picked.
+TEST_F(AccountDevicesTest, ANewDeviceIsPickedOnceTheCardThatListsItIsKept) {
+  devices_ = {other_};
+  reach_.RegisterEndpoints(kBob, {public_});
+  Link();
+  EXPECT_NE(reach_.Targets().Pick(node_->Guest(), kBob), bob_);
+  devices_ = {other_, bob_};
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), kBob), bob_);
+  EXPECT_TRUE(reach_.Linked(kBob));
+  EXPECT_EQ(reach_.LinkOf(kBob).device, bob_);
+}
+
+// A PeerId is itself alone: an address registered under it that names another PeerId is booked under that one, and a
+// link to it is not a link to the first.
+TEST_F(AccountDevicesTest, APeerIdNamesItselfAlone) {
+  devices_ = {bob_};
+  reach_.RegisterEndpoints(other_, {public_});
+  EXPECT_EQ(Preferred(bob_), public_);
+  Link();
+  EXPECT_EQ(reach_.PeerIdsOf(other_), (Addrs{other_}));
+  EXPECT_FALSE(reach_.Linked(other_));
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), other_), "");
+  EXPECT_TRUE(asked_.empty()) << "no card is asked for a PeerId";
 }
 
 } // namespace

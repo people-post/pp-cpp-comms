@@ -7,7 +7,6 @@
 #include "core/people/ContactTypes.h"
 #include "core/types/MultiaddrPeerId.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/LogText.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "mesh/reachability/Reachability.h"
 
@@ -138,27 +137,24 @@ PeerTargets PeerAccess::Targets() const {
 }
 
 std::vector<std::string> PeerAccess::PeerIdsOf(const std::string& key) const {
-  std::vector<std::string> peer_ids;
   if (key.empty()) {
-    return peer_ids;
+    return {};
   }
   if (!IsAccountIdentityValue(key)) {
-    peer_ids.push_back(key); // a PeerId (or a device's own key): the port opens by it
+    return {key}; // a PeerId: the port opens by it
   }
-  {
-    std::lock_guard lock(aliases_mu_);
-    if (auto it = aliases_.find(key); it != aliases_.end()) {
-      for (const std::string& peer_id : it->second) {
-        AppendOnce(peer_ids, peer_id);
-      }
-    }
-  }
+  std::vector<std::string> peer_ids;
   if (ports_.devices_of) {
     for (const std::string& device : ports_.devices_of(key)) {
       AppendOnce(peer_ids, device);
     }
   }
-  return peer_ids;
+  if (!peer_ids.empty()) {
+    return peer_ids; // its kept card says which devices are the account's
+  }
+  std::lock_guard lock(aliases_mu_);
+  const auto it = aliases_.find(key);
+  return it != aliases_.end() ? it->second : peer_ids;
 }
 
 PeerReach PeerAccess::ReachOf(const std::string& key, const std::string& peer_id) const {
@@ -240,8 +236,8 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
 }
 
 void PeerAccess::NoteAlias(const std::string& peer_key, const std::string& peer_id) {
-  if (peer_key.empty() || peer_id.empty() || peer_key == peer_id) {
-    return;
+  if (peer_id.empty() || !IsAccountIdentityValue(peer_key)) {
+    return; // a PeerId names itself alone
   }
   std::lock_guard lock(aliases_mu_);
   AppendOnce(aliases_[peer_key], peer_id);
@@ -252,16 +248,7 @@ void PeerAccess::Book(const std::string& peer_id, const std::vector<std::string>
   if (!guest || peer_id.empty() || multiaddrs.empty()) {
     return;
   }
-  const bool all_adp =
-      std::all_of(multiaddrs.begin(), multiaddrs.end(), [](const std::string& ma) { return mesh::IsAdpMultiaddr(ma); });
-  if (all_adp) {
-    (void)guest->RegisterEndpoints(peer_id, multiaddrs); // B28: atomic best-first candidate list
-    return;
-  }
-  // Another kind of address: last RegisterEndpoint wins Preferred — register worst→best.
-  for (auto it = multiaddrs.rbegin(); it != multiaddrs.rend(); ++it) {
-    (void)guest->RegisterEndpoint(peer_id, *it);
-  }
+  (void)guest->RegisterEndpoints(peer_id, multiaddrs); // B28: atomic best-first candidate list
 }
 
 void PeerAccess::RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr) {
@@ -272,21 +259,12 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
   if (peer_key.empty() || multiaddrs.empty()) {
     return;
   }
-  // Best first, grouped by the PeerId each names (a port opens by PeerId: an alias's addresses go under it).
+  // Best first, grouped by the PeerId each names: a port opens by PeerId, and the dial book takes no address without one.
   std::vector<std::pair<std::string, std::vector<std::string>>> named;
-  std::vector<std::string> unnamed;
   for (const std::string& ma : multiaddrs) {
-    if (ma.empty()) {
-      continue;
-    }
-    // Never register undialable ADP hosts (0.0.0.0 / :: / link-local) into the dial book.
-    if (mesh::IsAdpMultiaddr(ma) && !mesh::IsUsableAdpListen(ma)) {
-      continue;
-    }
     const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
-    if (!peer_id || peer_id->empty()) {
-      unnamed.push_back(ma);
-      continue;
+    if (!peer_id || !mesh::IsUsableAdpListen(ma)) {
+      continue; // names none, or a host nobody can dial (0.0.0.0 / :: / link-local)
     }
     auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
     if (group == named.end()) {
@@ -299,24 +277,6 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
     NoteAlias(peer_key, peer_id);
     Book(peer_id, addrs);
   }
-  if (unnamed.empty()) {
-    return;
-  }
-  std::string target;
-  if (!IsAccountIdentityValue(peer_key)) {
-    target = peer_key;
-  } else {
-    std::lock_guard lock(aliases_mu_);
-    if (auto it = aliases_.find(peer_key); it != aliases_.end() && it->second.size() == 1) {
-      target = it->second.front(); // the account's one device we know of
-    }
-  }
-  if (target.empty()) {
-    log().debug << "addresses naming no PeerId for " << pp::logging::LogId(peer_key)
-                << ": not booked (no one device to book them under)";
-    return;
-  }
-  Book(target, unnamed);
 }
 
 void PeerAccess::RegisterRankedEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) {
@@ -328,7 +288,6 @@ void PeerAccess::NoteContact(const Contact& contact) {
   if (target.peer_identity_value.empty()) {
     return;
   }
-  // The PeerIds the contact names first: an address naming none may then go under the account's one device.
   for (const std::string& peer_id : PeerIdsFromContact(contact)) {
     NoteAlias(target.peer_identity_value, peer_id);
   }

@@ -40,8 +40,8 @@ void ForEachRankedNode(
 /**
  * Reaching peers directly, on the records plane below the products (its third cut out of messaging's
  * MeshDeliveryOrchestrator): the node's protocol ports (the single entry; PeerPorts — the mesh's MeshPort in an app),
- * the direct-chat transport and the account-card exchange on them; who a key names (an account's devices — the PeerIds
- * its contact's addresses name and its kept card lists — since a port opens by PeerId only) and how each may be reached
+ * the direct-chat transport and the account-card exchange on them; who a key names (an account's devices — the ones
+ * its kept card lists, or with no card the PeerIds its contact names — since a port opens by PeerId only) and how each may be reached
  * (the address-disclosure gate for people-facing traffic: a peer outside the audience only over a link already up,
  * everyone else with the mesh's full reach); where peers listen (the dial book: a contact's addresses, the directory's
  * nodes, the bootstrap seeds, a DHT answer, each ranked for this device and booked under the PeerId it names); and the
@@ -58,7 +58,7 @@ void ForEachRankedNode(
  * it): where an inbound direct-chat envelope goes (the receive pipeline) and an account's devices from its kept card.
  *
  * Threads: Attach / Detach and the setters on the owner's thread (the hub's, UI); the transports are safe to use from
- * any thread, also held across a Detach (an empty shell then); the warm marks and the alias book hold their own locks.
+ * any thread, also held across a Detach (an empty shell then); the warm marks and the accounts' PeerIds hold their own locks.
  * What an attach hands out that calls back into this (the targets' hooks, the inbound handler) is bound to that attach:
  * Detach makes it a no-op and waits for a call of it in progress on another thread, so once Detach returns nothing of
  * the attach reaches this or its Ports, and the owner may let both go (the destructor detaches). Ports must not wait for
@@ -131,8 +131,10 @@ public:
 
   // --- Who a key names --------------------------------------------------------------------------
   /**
-   * The PeerIds `key` names, best first: itself unless it is an Account ID, then the PeerIds its addresses named when
-   * they were registered under it (a contact's endpoints, an alias's multiaddrs), then its kept card's devices.
+   * The PeerIds `key` names, best first. A PeerId: itself alone. An Account ID: its kept card's devices, and no other;
+   * while no card of it is kept, the PeerIds its contact and the addresses registered under it named. A device its
+   * account added is named once the card that lists it is kept: the one a message of that device carries, the one asked
+   * of it when a message comes over its link (AccountCardService::NoteDevice), or a contact refresh's.
    */
   std::vector<std::string> PeerIdsOf(const std::string& key) const;
   /** How `peer_id` (one of `key`'s) may be reached: Full when the gate allows either, else ExistingLinkOnly. */
@@ -143,9 +145,8 @@ public:
   void RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr);
   /**
    * A best-first candidate list (RankAmpDialMultiaddrs order); undialable ADP hosts are dropped. Each address is booked
-   * under the PeerId it names (`/p2p/…`), and `peer_key` becomes an alias of that PeerId when it is another; one naming
-   * none is booked under `peer_key` when that is no Account ID, else under the account's one known PeerId (none or
-   * several: dropped).
+   * under the PeerId it names (`/p2p/…`), which an Account ID then names while no card of it is kept (PeerIdsOf); one
+   * naming none is dropped.
    */
   void RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs);
   /** `multiaddrs` in any order, ranked for this device first (a DHT answer). */
@@ -172,7 +173,7 @@ private:
   void NotePeerActivity(const std::string& peer_key);
   /** The PeerId `key`'s link is shown by (LinkSnapshot), and its snapshot; none while detached. */
   std::pair<std::string, mesh::MeshPeerLinkSnapshot> ShownLink(const std::string& key) const;
-  /** `peer_key` names `peer_id` too (alias book). */
+  /** `peer_key`, an Account ID, names `peer_id` while no card of it is kept (PeerIdsOf); a PeerId names no other. */
   void NoteAlias(const std::string& peer_key, const std::string& peer_id);
   /** Book `multiaddrs` (best first) under `peer_id` with the node. */
   void Book(const std::string& peer_id, const std::vector<std::string>& multiaddrs);
@@ -187,7 +188,7 @@ private:
   /** The chat port: what the warm marks mark and clear on (Amp's warm mark is the link's, whichever port sets it). */
   std::shared_ptr<PeerPort> warm_port_;
   PeerWarmMarks warm_marks_;
-  /** Alias → the PeerIds it names, in the order learned (an account's devices; a contact's other keys). */
+  /** Account ID → the PeerIds named for it, in the order learned: read while no card of it is kept (PeerIdsOf). */
   mutable std::mutex aliases_mu_;
   std::unordered_map<std::string, std::vector<std::string>> aliases_; // guarded by aliases_mu_
   /** What calls back into this from other threads (the targets' hooks, the inbound handler), until the next Detach. */
