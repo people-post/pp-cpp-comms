@@ -32,7 +32,7 @@ const char* IdentityErrorCode(const Error& error) {
 NodeRelaysWorkflow::NodeRelaysWorkflow(OurNodeRelaysStore& store, Ports ports)
     : store_(store), ports_(std::move(ports)) {}
 
-Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
+Roe<void> NodeRelaysWorkflow::Add(const std::string& text, const OwnerWord word) {
   std::lock_guard change(change_mutex_);
   if (closed_.load()) {
     return Error(kClosed);
@@ -68,16 +68,49 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
   if (account.empty() || (owner != account && !invited)) {
     return Error(kNotOurs);
   }
+  const bool ours = owner == account;
+  if (ours && word != OwnerWord::Mine) {
+    return Error(kOwnerWordNeeded);
+  }
   auto next = WithNodeRelayAdded(store_.List(), OurNodeRelay{.relay_id = certificate->relay_id,
                                                              .peer_id = link->peer_id,
                                                              .addrs = link->addrs,
                                                              .relays = mesh::NamedRelays(link->relays, link->peer_id),
                                                              .owner = owner,
+                                                             .owner_confirmed = ours,
                                                              .certificate_b64 = certificate->ToBase64()});
   if (!next) {
     return next.error();
   }
   return Commit(*next);
+}
+
+Roe<void> NodeRelaysWorkflow::ConfirmOwner(const RelayId& relay_id) {
+  std::lock_guard change(change_mutex_);
+  if (closed_.load()) {
+    return Error(kClosed);
+  }
+  if (ports_.main_device && !ports_.main_device()) {
+    return Error(RelayListProblemCode(RelayListProblem::NotMainDevice));
+  }
+  const std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  OurNodeRelaysList next = store_.List();
+  const auto relay = std::find_if(next.relays.begin(), next.relays.end(),
+                                  [&relay_id](const OurNodeRelay& r) { return r.relay_id == relay_id; });
+  if (relay == next.relays.end() || account.empty() || relay->owner != account) {
+    return Error(kNotListed);
+  }
+  if (relay->owner_confirmed) {
+    return {};
+  }
+  relay->owner_confirmed = true;
+  if (auto kept = store_.Replace(next); !kept) {
+    return kept.error();
+  }
+  if (ports_.changed) {
+    ports_.changed(); // the card and the services stay as they are
+  }
+  return {};
 }
 
 Roe<void> NodeRelaysWorkflow::AcceptInvite(const RelayId& relay_id) {
@@ -90,7 +123,7 @@ Roe<void> NodeRelaysWorkflow::AcceptInvite(const RelayId& relay_id) {
   if (!link) {
     return Error(kLinkUnreadable);
   }
-  return Add(*link); // checked over Amp as any relay; its owner's invite admits it
+  return Add(*link, OwnerWord::NotGiven); // checked over Amp as any relay; its owner's invite admits it
 }
 
 Roe<std::string> NodeRelaysWorkflow::LinkText(const RelayId& relay_id) const {
@@ -196,6 +229,7 @@ std::vector<NodeRelayStatus> NodeRelaysWorkflow::Status() const {
                            .relay_id = relay.relay_id,
                            .peer_id = relay.peer_id,
                            .ours = !account.empty() && relay.owner == account,
+                           .owner_confirmed = !account.empty() && relay.owner == account && relay.owner_confirmed,
                            .owner = relay.owner,
                            .registration = relay.registration};
     const auto it =

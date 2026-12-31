@@ -194,6 +194,9 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     if (!relay.owner.empty()) {
       entry.set("owner", relay.owner);
     }
+    if (relay.owner_confirmed) {
+      entry.set("owner_confirmed", true); // absent: not said yet
+    }
     entry.set("certificate_b64", relay.certificate_b64);
     entry.set("registration", RecordToObject(relay.registration));
     relays.push_back(ObjectValue(std::move(entry)));
@@ -275,6 +278,7 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       }
       relay.relays = mesh::NamedRelays(named, relay.peer_id);
       relay.owner = entry->getString("owner").value_or("");
+      relay.owner_confirmed = !relay.owner.empty() && entry->getIf<bool>("owner_confirmed").value_or(false);
       relay.certificate_b64 = entry->getString("certificate_b64").value_or("");
       if (const Object* record = entry->getObject("registration")) {
         relay.registration = RecordFromObject(*record);

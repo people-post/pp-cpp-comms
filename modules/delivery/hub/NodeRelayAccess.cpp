@@ -185,8 +185,12 @@ std::vector<NodeRelayStatus> NodeRelayAccess::Status() const {
   return workflow_ ? workflow_->Status() : std::vector<NodeRelayStatus>{};
 }
 
-Roe<void> NodeRelayAccess::Add(const std::string& link_text) {
-  return workflow_ ? workflow_->Add(link_text) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+Roe<void> NodeRelayAccess::Add(const std::string& link_text, const OwnerWord word) {
+  return workflow_ ? workflow_->Add(link_text, word) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::ConfirmOwner(const RelayId& relay_id) {
+  return workflow_ ? workflow_->ConfirmOwner(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<void> NodeRelayAccess::Remove(const RelayId& relay_id) {

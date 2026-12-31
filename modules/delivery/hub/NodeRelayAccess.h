@@ -65,8 +65,14 @@ public:
   // --- What a page calls. With no profile open a change says NodeRelaysWorkflow::kClosed and a list is empty ---------
   /** Our node relays, each with its state. */
   std::vector<NodeRelayStatus> Status() const;
-  /** NodeRelaysWorkflow::Add, Remove, LinkText and SetDelivery. Add and Remove block: a worker. */
-  Roe<void> Add(const std::string& link_text);
+  /**
+   * NodeRelaysWorkflow::Add, ConfirmOwner, Remove, LinkText and SetDelivery. Add and Remove block: a worker. A relay
+   * whose certificate names our account is added only with the person's word that it is theirs (`word`); without it Add
+   * says NodeRelaysWorkflow::kOwnerWordNeeded and nothing is written: ask, then add again. For a claim code, ask before
+   * the claim.
+   */
+  Roe<void> Add(const std::string& link_text, OwnerWord word = OwnerWord::NotGiven);
+  Roe<void> ConfirmOwner(const RelayId& relay_id);
   Roe<void> Remove(const RelayId& relay_id);
   Roe<std::string> LinkText(const RelayId& relay_id) const;
   Roe<void> SetDelivery(DeliveryMode mode);

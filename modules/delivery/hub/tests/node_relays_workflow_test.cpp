@@ -14,6 +14,8 @@
 #include <sodium.h>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
@@ -102,6 +104,37 @@ protected:
     return ports;
   }
 
+  /** `relay_` as a row of the list, `owner` its owner; nothing said of it by the person. */
+  OurNodeRelay Kept(const std::string& owner) const {
+    return OurNodeRelay{.relay_id = relay_.Set().Id(),
+                        .peer_id = relay_.PeerId(),
+                        .owner = owner,
+                        .certificate_b64 = relay_.Certificate().ToBase64()};
+  }
+  /** An invite of `provider` to `relay_`, held. */
+  void HoldInvite(const std::string& provider) {
+    OurNodeRelaysList list = store_.List();
+    list.received = {ReceivedInvite{
+        .invite = RelayInvite{.relay_id = relay_.Set().Id(), .provider = provider, .invitee_account_id = kMe},
+        .link = FindRelayLink(relay_.Link()).value()}};
+    ASSERT_TRUE(store_.Replace(list));
+  }
+  /** The list's file, byte for byte; "" when there is none. */
+  std::string File() const {
+    std::ifstream in(dir_ / "our_node_relays.json", std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  }
+  /** `store_` and its file are as before: no row, nothing for the card, no service told, no page either. */
+  void ExpectNothingWritten(const std::string& file_before) {
+    EXPECT_EQ(File(), file_before);
+    EXPECT_TRUE(store_.List().relays.empty());
+    EXPECT_TRUE(store_.List().CardEntries().empty());
+    EXPECT_TRUE(store_.List().OwnedBy(kMe).empty());
+    EXPECT_EQ(applied_, 0) << "the registrations and the card follow this alone";
+    EXPECT_EQ(changed_, 0);
+    EXPECT_TRUE(left_.empty());
+  }
+
   fs::path dir_ = fs::temp_directory_path() / ("node_relays_wf_" + std::to_string(std::random_device{}()));
   OurNodeRelaysStore store_{dir_.string()};
   HomeRelay relay_;
@@ -121,7 +154,7 @@ TEST_F(NodeRelaysWorkflowTest, TheRelaysItsLinkNamesAreKeptWithIt) {
   const std::string relay_b = "Qm" + std::string(44, 'b');
   relay_.relays = {relay_a, relay_.PeerId(), relay_a, relay_b};
   NodeRelaysWorkflow workflow(store_, Ports());
-  ASSERT_TRUE(workflow.Add(relay_.Link()));
+  ASSERT_TRUE(workflow.Add(relay_.Link(), OwnerWord::Mine));
   ASSERT_EQ(asked_.size(), 1u);
   EXPECT_FALSE(asked_[0].relays.empty()) << "the identity check dials through them too";
   const OurNodeRelaysList list = store_.List();
@@ -135,7 +168,7 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkTextRoundTripsThroughTheDecoder) {
   const std::string relay_a = "Qm" + std::string(44, 'a');
   relay_.relays = {relay_a};
   NodeRelaysWorkflow workflow(store_, Ports());
-  ASSERT_TRUE(workflow.Add(relay_.Link()));
+  ASSERT_TRUE(workflow.Add(relay_.Link(), OwnerWord::Mine));
   const RelayId relay_id = relay_.Set().Id();
   auto text = workflow.LinkText(relay_id);
   ASSERT_TRUE(text) << text.error().message;
@@ -161,7 +194,7 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkTextRoundTripsThroughTheDecoder) {
 
 TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   NodeRelaysWorkflow workflow(store_, Ports());
-  ASSERT_TRUE(workflow.Add("My relay at home: " + relay_.Link())) << "found inside a line";
+  ASSERT_TRUE(workflow.Add("My relay at home: " + relay_.Link(), OwnerWord::Mine)) << "found inside a line";
   ASSERT_EQ(asked_.size(), 1u);
   EXPECT_EQ(asked_[0].peer_id, relay_.PeerId());
   const OurNodeRelaysList list = store_.List();
@@ -176,6 +209,7 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   const auto status = workflow.Status();
   ASSERT_EQ(status.size(), 1u);
   EXPECT_TRUE(status[0].ours);
+  EXPECT_TRUE(status[0].owner_confirmed);
   EXPECT_EQ(status[0].owner, kMe);
   EXPECT_FALSE(status[0].polled);
   EXPECT_FALSE(status[0].reachable) << "not polled yet";
@@ -185,7 +219,8 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   workflow.NotePolled(status[0].key, true);
   EXPECT_TRUE(workflow.Status()[0].reachable);
 
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, RelayListProblemCode(RelayListProblem::AlreadyListed));
+  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, RelayListProblemCode(RelayListProblem::AlreadyListed))
+      << "listed: nothing is asked of the person";
   EXPECT_TRUE(list.relays[0].relays.empty()) << "its link names no relays";
   EXPECT_EQ(asked_.size(), 1u) << "the list's refusal before asking the relay";
 }
@@ -235,11 +270,142 @@ TEST_F(NodeRelaysWorkflowTest, AFriendsRelayIsAddedFromItsOwnersInvite) {
   EXPECT_FALSE(workflow.Status()[0].ours);
 }
 
+// A relay whose certificate names our account is added with the person's word that it is theirs, and only so.
+TEST_F(NodeRelaysWorkflowTest, OurRelayIsAddedOnlyWithThePersonsWord) {
+  NodeRelaysWorkflow workflow(store_, Ports());
+  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kOwnerWordNeeded) << "not asked";
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kOwnerWordNeeded);
+  ExpectNothingWritten("");
+  EXPECT_FALSE(fs::exists(dir_ / "our_node_relays.json"));
+
+  main_ = false;
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::Mine).error().message,
+            RelayListProblemCode(RelayListProblem::NotMainDevice))
+      << "the main device alone takes the word";
+  main_ = true;
+
+  ASSERT_TRUE(workflow.Add(relay_.Link(), OwnerWord::Mine));
+  EXPECT_EQ(store_.List().OwnedBy(kMe), std::vector<RelayId>{relay_.Set().Id()}) << "on the card as ours";
+  EXPECT_EQ(applied_, 1);
+  OurNodeRelaysStore again(dir_.string());
+  ASSERT_EQ(again.Load().relays.size(), 1u);
+  EXPECT_TRUE(again.List().relays[0].owner_confirmed) << "kept";
+}
+
+// An invite is its sender's word, not the person's: it does not make a relay that names our account ours.
+TEST_F(NodeRelaysWorkflowTest, AnInviteIsNoWordForARelayThatNamesOurAccount) {
+  NodeRelaysWorkflow workflow(store_, Ports());
+  for (const char* provider : {"account:friend", kMe}) {
+    HoldInvite(provider);
+    const std::string before = File();
+    ASSERT_FALSE(before.empty());
+    EXPECT_EQ(workflow.AcceptInvite(relay_.Set().Id()).error().message, NodeRelaysWorkflow::kOwnerWordNeeded)
+        << provider;
+    ExpectNothingWritten(before);
+    EXPECT_NE(store_.List().InviteTo(relay_.Set().Id()), nullptr) << "the invite is left as it was";
+  }
+}
+
+// A friend's relay asks nothing, and a word given for it anyway makes it neither ours nor confirmed.
+TEST_F(NodeRelaysWorkflowTest, AFriendsRelayNeedsNoWordAndTakesNone) {
+  relay_.owner = "account:friend";
+  HoldInvite("account:friend");
+  for (const OwnerWord word : {OwnerWord::NotGiven, OwnerWord::Mine}) {
+    NodeRelaysWorkflow workflow(store_, Ports());
+    ASSERT_TRUE(workflow.Add(relay_.Link(), word));
+    ASSERT_EQ(workflow.Status().size(), 1u);
+    EXPECT_FALSE(workflow.Status()[0].ours);
+    EXPECT_FALSE(workflow.Status()[0].owner_confirmed);
+    EXPECT_FALSE(store_.List().relays[0].owner_confirmed);
+    ASSERT_TRUE(workflow.Remove(relay_.Set().Id()));
+  }
+}
+
+// A relay of ours kept before the person was asked: ours and on the card as it was, not confirmed until they say so.
+TEST_F(NodeRelaysWorkflowTest, ARelayKeptEarlierIsConfirmedOnceThePersonSaysSo) {
+  const RelayId relay_id = relay_.Set().Id();
+  ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {Kept(kMe)}}));
+  NodeRelaysWorkflow workflow(store_, Ports());
+  ASSERT_EQ(workflow.Status().size(), 1u);
+  EXPECT_TRUE(workflow.Status()[0].ours);
+  EXPECT_FALSE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(store_.List().OwnedBy(kMe), std::vector<RelayId>{relay_id}) << "on the card as it was";
+
+  main_ = false;
+  EXPECT_EQ(workflow.ConfirmOwner(relay_id).error().message, RelayListProblemCode(RelayListProblem::NotMainDevice));
+  main_ = true;
+  EXPECT_EQ(workflow.ConfirmOwner(RelayId::FromRaw(ByteVector(kRelayIdBytes, 0x77)).value()).error().message,
+            NodeRelaysWorkflow::kNotListed);
+  EXPECT_FALSE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(changed_, 0);
+
+  ASSERT_TRUE(workflow.ConfirmOwner(relay_id));
+  EXPECT_TRUE(workflow.Status()[0].ours);
+  EXPECT_TRUE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(changed_, 1) << "the page reads the list again";
+  EXPECT_EQ(applied_, 0) << "the card and the services are the same";
+  ASSERT_TRUE(workflow.ConfirmOwner(relay_id)) << "said already";
+  EXPECT_EQ(changed_, 1);
+  EXPECT_TRUE(asked_.empty()) << "the relay is not asked";
+
+  store_.Record(NodeRelayKey(relay_id),
+                RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered, .at_ms = 5});
+  OurNodeRelaysStore again(dir_.string());
+  ASSERT_EQ(again.Load().relays.size(), 1u);
+  EXPECT_TRUE(again.List().relays[0].owner_confirmed) << "a restart and a registration's answer keep it";
+}
+
+TEST_F(NodeRelaysWorkflowTest, AnotherAccountsRelayCannotBeConfirmedAsOurs) {
+  const RelayId relay_id = relay_.Set().Id();
+  // A row that says confirmed for another account (this device's account is another one now) is not ours either.
+  OurNodeRelay theirs = Kept("account:friend");
+  theirs.owner_confirmed = true;
+  ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {theirs}}));
+  NodeRelaysWorkflow workflow(store_, Ports());
+  EXPECT_FALSE(workflow.Status()[0].ours);
+  EXPECT_FALSE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(workflow.ConfirmOwner(relay_id).error().message, NodeRelaysWorkflow::kNotListed);
+
+  NodeRelaysWorkflow::Ports no_account = Ports();
+  no_account.account_id = [] { return std::string(); };
+  NodeRelaysWorkflow early(store_, std::move(no_account));
+  EXPECT_EQ(early.ConfirmOwner(relay_id).error().message, NodeRelaysWorkflow::kNotListed) << "no account yet";
+  EXPECT_FALSE(early.Status()[0].owner_confirmed);
+  ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {Kept("")}}));
+  EXPECT_EQ(early.ConfirmOwner(relay_id).error().message, NodeRelaysWorkflow::kNotListed)
+      << "no account and no owner are not the same one";
+  EXPECT_FALSE(store_.List().relays[0].owner_confirmed);
+}
+
+// "It is not mine" for a relay kept earlier is its removal: our registration there ends and the card lists it no more.
+TEST_F(NodeRelaysWorkflowTest, ARelayKeptEarlierGoesWhenThePersonSaysItIsNotTheirs) {
+  ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {Kept(kMe)}}));
+  NodeRelaysWorkflow workflow(store_, Ports());
+  ASSERT_TRUE(workflow.Remove(relay_.Set().Id()));
+  EXPECT_EQ(left_, std::vector<RelayId>{relay_.Set().Id()}) << "our registration there is revoked";
+  EXPECT_TRUE(store_.List().OwnedBy(kMe).empty());
+  EXPECT_TRUE(store_.List().CardEntries().empty());
+  EXPECT_EQ(applied_, 1);
+}
+
 TEST_F(NodeRelaysWorkflowTest, AChangeTheServicesDoNotFollowIsUndone) {
   apply_ok_ = false;
   NodeRelaysWorkflow workflow(store_, Ports());
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kNotApplied);
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::Mine).error().message, NodeRelaysWorkflow::kNotApplied);
   EXPECT_TRUE(store_.List().relays.empty());
+  EXPECT_EQ(workflow.ConfirmOwner(relay_.Set().Id()).error().message, NodeRelaysWorkflow::kNotListed)
+      << "no relay is left to confirm";
+
+  // One the person confirmed is confirmed still when its removal is undone; one not confirmed is not.
+  for (const bool confirmed : {true, false}) {
+    OurNodeRelay kept = Kept(kMe);
+    kept.owner_confirmed = confirmed;
+    ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {kept}}));
+    EXPECT_EQ(workflow.Remove(kept.relay_id).error().message, NodeRelaysWorkflow::kNotApplied);
+    ASSERT_EQ(workflow.Status().size(), 1u);
+    EXPECT_TRUE(workflow.Status()[0].ours);
+    EXPECT_EQ(workflow.Status()[0].owner_confirmed, confirmed);
+  }
 }
 
 TEST_F(NodeRelaysWorkflowTest, TheDeliveryIsThePersonsChoiceOnTheMainDevice) {
@@ -259,14 +425,15 @@ TEST_F(NodeRelaysWorkflowTest, TheDeliveryIsThePersonsChoiceOnTheMainDevice) {
 
 TEST_F(NodeRelaysWorkflowTest, RemovingLeavesTheRelayFirstAndClosingRefusesChanges) {
   NodeRelaysWorkflow workflow(store_, Ports());
-  ASSERT_TRUE(workflow.Add(relay_.Link()));
+  ASSERT_TRUE(workflow.Add(relay_.Link(), OwnerWord::Mine));
   ASSERT_TRUE(workflow.Remove(relay_.Set().Id()));
   EXPECT_EQ(left_, std::vector<RelayId>{relay_.Set().Id()}) << "our registration there is revoked";
   EXPECT_TRUE(store_.List().relays.empty());
   EXPECT_EQ(workflow.Remove(relay_.Set().Id()).error().message, RelayListProblemCode(RelayListProblem::NotListed));
 
   workflow.Close();
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kClosed);
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::Mine).error().message, NodeRelaysWorkflow::kClosed);
+  EXPECT_EQ(workflow.ConfirmOwner(relay_.Set().Id()).error().message, NodeRelaysWorkflow::kClosed);
   EXPECT_TRUE(workflow.Status().empty());
 }
 

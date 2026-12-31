@@ -68,7 +68,12 @@ struct OurNodeRelay {
   std::vector<std::string> relays;
   /** The account its certificate names as owner (`owner` entry); "" when none. */
   std::string owner;
-  /** Its certificate as last accepted (standard base64): checked again on each connection, the sequence never lower. */
+  /**
+   * The person said this relay is theirs (OwnerWord), for one whose `owner` is our account. False: not said yet, a relay
+   * kept before this was asked. Kept on this device alone.
+   */
+  bool owner_confirmed = false;
+  /** Its certificate (standard base64) as accepted when the relay was added; it is not read again later. */
   std::string certificate_b64;
   RelayRegistrationRecord registration;
 
