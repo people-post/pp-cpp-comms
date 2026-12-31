@@ -14,6 +14,7 @@
 #include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/RelayStoreTransfer.h"
+#include "core/people/AccountCard.h"
 
 #include <functional>
 #include <memory>
@@ -122,6 +123,14 @@ public:
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
   /** The owner of our relay of `key` (NodeRelayKey), as its Add checked it; "" for one not ours. */
   std::string OwnerAt(const std::string& key) const;
+  /**
+   * The account of `card` owns the listed relay `relay_id`, both ways (pp-specs contracts/relay/NODE_RELAY_RECORDS.md
+   * § Ownership): its card's `owned_relays` lists the relay, and the relay's certificate names it. The certificate is
+   * the one accepted when the relay was added; the relay is not asked again. `card` is one the caller has checked (a
+   * kept card). False when either half is missing, the relay is not listed, or the certificate does not read or has
+   * expired. For our own account it is no word of the person's: NodeRelayStatus::owner_confirmed is. Any thread.
+   */
+  bool OwnedBothWays(const RelayId& relay_id, const AccountCard& card) const;
   /** How contacts deliver to us (our card's `delivery`). */
   DeliveryMode Delivery() const;
   /**

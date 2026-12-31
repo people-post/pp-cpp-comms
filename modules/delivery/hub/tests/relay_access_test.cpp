@@ -162,6 +162,61 @@ TEST(OurRelaysTest, TheAppsRelayGivesItsStoreOnceItProvesItsId) {
   std::filesystem::remove_all(dir);
 }
 
+// A listed node relay is an account's when its card lists the relay and the certificate kept with the relay names the
+// account: each half alone, and what cannot be read, is no.
+TEST(OurRelaysTest, ANodeRelayIsAnAccountsWhenItsCardAndTheKeptCertificateNameEachOther) {
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_relay_access_owned_" + pp::util::GenerateUuid());
+  std::filesystem::create_directories(dir);
+  {
+    const test::ReceiptWorld world;
+    const AccountCard card = world.ProviderCard();
+    const AccountCard others_card = world.other.Card({world.other.Device()}, card.ext);
+    /** The answer for `asked` about the relay listed as `relay_id` with `certificate_b64`. */
+    const auto owned_as = [&](const RelayId& relay_id, const std::string& certificate_b64, const AccountCard& asked) {
+      {
+        OurNodeRelaysStore nodes(dir.string());
+        nodes.Load();
+        OurNodeRelaysList list;
+        list.relays.push_back(OurNodeRelay{.relay_id = relay_id,
+                                           .peer_id = "QmNode",
+                                           .owner = world.provider.account_id,
+                                           .certificate_b64 = certificate_b64});
+        EXPECT_TRUE(nodes.Replace(list));
+      }
+      NodeRelayAccess access;
+      access.Open(kOwner, dir.string(), {});
+      const bool answer = access.OwnedBothWays(relay_id, asked);
+      EXPECT_FALSE(access.OwnedBothWays(test::TestRelay(0x29).Id(), asked)) << "a relay that is not listed";
+      access.Close(kOwner);
+      return answer;
+    };
+    const auto owned = [&](const std::string& certificate_b64, const AccountCard& asked) {
+      return owned_as(world.relay_id, certificate_b64, asked);
+    };
+    const auto certificate = [&world](const std::string& owner, const int64_t expires_at = 0) {
+      return Base64Encode(world.CertificateBlob(1, owner, expires_at));
+    };
+    const std::string kept = certificate(world.provider.account_id);
+    EXPECT_TRUE(owned(kept, card));
+    EXPECT_FALSE(owned(kept, world.ProviderCard(/*lists_relay=*/false))) << "the card does not list it";
+    EXPECT_FALSE(owned(kept, others_card)) << "another account's card lists it: the certificate names someone else";
+    EXPECT_FALSE(owned(certificate(world.other.account_id), card))
+        << "the certificate names another account, whatever the row says";
+    EXPECT_TRUE(owned(certificate(world.other.account_id), others_card)) << "the certificate counts, not the row";
+    EXPECT_FALSE(owned("", card)) << "no certificate kept";
+    EXPECT_FALSE(owned("Y2VydA==", card)) << "one that does not read";
+    EXPECT_FALSE(owned(certificate(world.provider.account_id, pp::util::NowUnixMs() - 1), card)) << "one that expired";
+    const RelayId second = test::TestRelay(0x24).Id();
+    const AccountCard lists_both =
+        world.provider.Card({world.provider.Device()}, WithOwnedRelays({}, {world.relay_id, second}).value());
+    EXPECT_TRUE(owned(kept, lists_both));
+    EXPECT_FALSE(owned_as(second, kept, lists_both)) << "the certificate of the account's other relay";
+    EXPECT_FALSE(owned(kept, AccountCard{})) << "a card of no account";
+    EXPECT_FALSE(NodeRelayAccess().OwnedBothWays(world.relay_id, card)) << "no profile open";
+  }
+  std::filesystem::remove_all(dir);
+}
+
 // Which provider's registrar a relay of ours is: an https relay's when its certificate and its owner's card name each
 // other, a node relay's the owner it was added under. Neither half alone, and no relay's own word.
 TEST(OurRelaysTest, ARelaysProviderIsKnownWhenBothSidesNameEachOther) {

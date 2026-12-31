@@ -7,6 +7,8 @@
 #include "core/error/AppError.h"
 #include "core/net/RelayAudience.h"
 #include "core/net/RegistrationSignPayload.h"
+#include "core/net/certificate/RelayOwnership.h"
+#include "core/people/OwnedRelays.h"
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
@@ -767,6 +769,18 @@ std::string NodeRelayAccess::OwnerAt(const std::string& key) const {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   const OurNodeRelay* relay = list.FindKey(key);
   return relay ? relay->owner : std::string();
+}
+
+bool NodeRelayAccess::OwnedBothWays(const RelayId& relay_id, const AccountCard& card) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (relay == nullptr) {
+    return false;
+  }
+  const RelayCertificateCheck kept =
+      ReceiveRelayCertificateB64(relay->certificate_b64, relay_id, util::NowUnixMs(), kRelayCertificateVersion2);
+  const auto owned = ReadOwnedRelays(card.ext);
+  return kept.accepted() && owned && OwnsRelayBothWays(card.keys.account_id, *owned, *kept.certificate);
 }
 
 std::vector<RelayId> NodeRelayAccess::OwnedBy(const std::string& account_id) const {
