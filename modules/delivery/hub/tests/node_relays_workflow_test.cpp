@@ -359,6 +359,20 @@ TEST_F(NodeRelaysWorkflowTest, ARelayKeptEarlierIsConfirmedOnceThePersonSaysSo) 
   EXPECT_TRUE(again.List().relays[0].owner_confirmed) << "a restart and a registration's answer keep it";
 }
 
+// The link of a relay kept earlier is read again, and the person says it is theirs: Add leaves the listed relay as it is
+// and says so, and the word given is kept by ConfirmOwner.
+TEST_F(NodeRelaysWorkflowTest, TheWordForAListedRelayIsKeptByConfirmOwner) {
+  ASSERT_TRUE(store_.Replace(OurNodeRelaysList{.relays = {Kept(kMe)}}));
+  NodeRelaysWorkflow workflow(store_, Ports());
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::Mine).error().message,
+            RelayListProblemCode(RelayListProblem::AlreadyListed));
+  EXPECT_FALSE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(changed_, 0);
+  ASSERT_TRUE(workflow.ConfirmOwner(FindRelayLink(relay_.Link()).value().relay_id)) << "by the relay id the link names";
+  EXPECT_TRUE(workflow.Status()[0].owner_confirmed);
+  EXPECT_EQ(store_.List().relays.size(), 1u);
+}
+
 TEST_F(NodeRelaysWorkflowTest, AnotherAccountsRelayCannotBeConfirmedAsOurs) {
   const RelayId relay_id = relay_.Set().Id();
   // A row that says confirmed for another account (this device's account is another one now) is not ours either.

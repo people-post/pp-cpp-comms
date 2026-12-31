@@ -84,7 +84,8 @@ struct RelayRoutes {
  * relay that takes it): `first`, the list as above, and a copy into the first healthy relay of its `amp_relays`; `all`,
  * every relay of the list (only the first copy accepted carries the push hints — `urgent`, `wake_hint` — the others are
  * stored without a push) and every Amp relay. The Amp copies go on a background task (SetBackground), without push
- * hints, and never fail the send; duplicates are dropped by message id where they land.
+ * hints, and never fail the send; duplicates are dropped by message id where they land. What they answered goes to the
+ * envelope's `node_relays`, when it has one: a send whose recipient no https relay knows ends with it (DeliveryOutbox).
  *
  * The inbox calls (poll, ack, clear, stream history) are the preferred relay's. Thread-safe; a send blocks (HTTP).
  */

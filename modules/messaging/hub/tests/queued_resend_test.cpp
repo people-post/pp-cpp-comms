@@ -2,9 +2,14 @@
 // The same message id, its copy sealed again in the device pair as a first send seals it: the recipient keeps it once
 // (its receive pipeline drops an id it holds), and gets it when the first copy never arrived.
 #include "pricing/testing/FirstContactRows.h"
+#include "messaging/hub/HubGroupMembershipMessaging.h"
 #include "messaging/hub/QueuedResend.h"
+#include "conversation/GroupInviteGate.h"
+#include "conversation/hub/GroupMembershipWorkflow.h"
 #include "conversation/hub/StrangerHold.h"
 #include "delivery/DeliveryNotice.h"
+#include "delivery/OurNodeRelays.h"
+#include "delivery/RelaySendCoordinator.h"
 
 #include "common/runtime/AppRuntime.h"
 #include "core/error/AppError.h"
@@ -1209,6 +1214,124 @@ TEST_F(MirrorTest, AGroupMessageIsMirroredOnceAMemberGotIt) {
   ASSERT_EQ(MirroredCount(sent->id), 1u);
   std::lock_guard lock(mirror_mu_);
   EXPECT_EQ(mirrored_.front().second.group_id, "g1");
+}
+
+// --- A recipient on none of the https relays, whose node relay takes the message -----------------------------------
+
+class NodeRelayRowTest : public MirrorTest {
+protected:
+  void SetUp() override {
+    MirrorTest::SetUp();
+    relay_->SetRefusal(AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
+    sender_ = std::make_unique<RelaySendCoordinator>();
+    sender_->SetOurRelays({{"https://ours.example/api/relay", relay_}});
+    sender_->SetAmpClients([this](const AmpRelay&) -> std::shared_ptr<IRelayClient> { return node_; });
+    sender_->SetBackground([this](std::function<void()> copy) {
+      std::lock_guard lock(copies_mu_);
+      copies_.push_back(std::move(copy));
+    });
+    RelayRoutes routes = mesh_->RecipientRelayRoutes();
+    routes.amp_relays_of = [this](const std::string& account) {
+      return account == bob_.account_id
+                 ? std::vector<AmpRelay>{{.relay_id = RelayId::FromRaw(ByteVector(kRelayIdBytes, 0x51)).value()}}
+                 : std::vector<AmpRelay>{};
+    };
+    routes.grant_held = [this](const std::string& account) { return account == bob_.account_id; };
+    sender_->SetRoutes(std::move(routes));
+    sender_->SetOnCopyAccepted(mesh_->CopyAcceptedHook());
+    mesh_->SetRelayClients({.preferred = relay_, .history = relay_, .sender = sender_.get(), .inboxes = {}});
+    mesh_->SetOnDeliveryNotice([this](const DeliveryNotice& notice) { notices_.push_back(notice.kind); });
+    groups_ = std::make_unique<GroupMembershipWorkflow>(store_, contacts_, identity_, roster_, gate_,
+                                                        messaging_.emplace(*mesh_), keys_);
+    mesh_->SetGroupMembership(groups_.get());
+  }
+  void TearDown() override {
+    (void)AppRuntime::DrainWorkersThenUI();
+    mesh_->SetGroupMembership(nullptr);
+    groups_.reset();
+    StoredResendTest::TearDown();
+  }
+  /** What went to the node relay's lane runs now, and what follows from its answer. */
+  void RunNodeCopies() {
+    std::vector<std::function<void()>> now;
+    {
+      std::lock_guard lock(copies_mu_);
+      now.swap(copies_);
+    }
+    for (auto& copy : now) {
+      copy();
+    }
+    Drain();
+  }
+
+  std::shared_ptr<RecordingRelay> node_ = std::make_shared<RecordingRelay>();
+  std::unique_ptr<RelaySendCoordinator> sender_;
+  std::mutex copies_mu_;
+  std::vector<std::function<void()>> copies_;
+  std::vector<DeliveryNotice::Kind> notices_; // on the UI thread, read after a drain
+  GroupInviteGate gate_{[](const std::string&) { return GroupInviteGate::InviterStanding::Contact; }, roster_};
+  std::optional<HubGroupMembershipMessaging> messaging_;
+  std::unique_ptr<GroupMembershipWorkflow> groups_;
+};
+
+TEST_F(NodeRelayRowTest, ItsRowIsDeliveredOurDevicesGetItOnceAndATapSendsNothing) {
+  auto sent = mesh_->SendUserMessage(chat_.id, "hello", SendRelayOptions{});
+  ASSERT_TRUE(sent) << sent.error().message;
+  Drain();
+  EXPECT_EQ(Delivery(chat_.id, sent->id), MessageDelivery::Pending) << "their node relay has not answered";
+  EXPECT_EQ(MirroredCount(sent->id), 0u);
+  RunNodeCopies();
+  EXPECT_EQ(Delivery(chat_.id, sent->id), MessageDelivery::Relayed);
+  EXPECT_EQ((*store_.GetMessage(chat_.id, sent->id))->relays.size(), 1u) << "the relay that took it";
+  EXPECT_EQ(MirroredCount(sent->id), 1u);
+  EXPECT_TRUE(notices_.empty()) << "nothing failed";
+
+  EXPECT_FALSE(mesh_->ResendStoredMessage(chat_.id, sent->id)) << "delivered: never sent again";
+  Drain();
+  RunNodeCopies();
+  EXPECT_EQ(node_->SentWithId(sent->id), 1u);
+  EXPECT_EQ(relay_->SentWithId(sent->id), 1u);
+  EXPECT_EQ(MirroredCount(sent->id), 1u);
+}
+
+TEST_F(NodeRelayRowTest, AMessageSentAgainEndsWithItToo) {
+  Add(chat_.id, "m1", MessageDelivery::Failed);
+  ASSERT_TRUE(mesh_->ResendStoredMessage(chat_.id, "m1"));
+  Drain();
+  RunNodeCopies();
+  EXPECT_EQ(Delivery(chat_.id, "m1"), MessageDelivery::Relayed);
+  EXPECT_EQ(MirroredCount("m1"), 1u);
+}
+
+TEST_F(NodeRelayRowTest, RefusedThereTooItsRowFailsWithOneNotice) {
+  node_->SetFail(true);
+  auto sent = mesh_->SendUserMessage(chat_.id, "hello", SendRelayOptions{});
+  ASSERT_TRUE(sent);
+  Drain();
+  RunNodeCopies();
+  EXPECT_EQ(Delivery(chat_.id, sent->id), MessageDelivery::Failed);
+  EXPECT_EQ(MirroredCount(sent->id), 0u);
+  EXPECT_EQ(notices_, std::vector<DeliveryNotice::Kind>{DeliveryNotice::Kind::SendFailed});
+}
+
+TEST_F(NodeRelayRowTest, AGroupMemberItReachesIsNotMissed) {
+  const Thread group = MakeGroup(GroupSyncState::Active);
+  auto sent = mesh_->SendGroupMessage(group.id, "hi all", SendRelayOptions{});
+  ASSERT_TRUE(sent) << sent.error().message;
+  Drain();
+  RunNodeCopies();
+  EXPECT_EQ(Delivery(group.id, sent->id), MessageDelivery::Relayed);
+  EXPECT_FALSE(groups_->IsMemberUnreachable("g1", bob_.account_id));
+  EXPECT_TRUE(notices_.empty());
+  EXPECT_EQ(MirroredCount(sent->id), 1u);
+
+  node_->SetFail(true);
+  auto missed = mesh_->SendGroupMessage(group.id, "and this", SendRelayOptions{});
+  ASSERT_TRUE(missed);
+  Drain();
+  RunNodeCopies();
+  EXPECT_TRUE(groups_->IsMemberUnreachable("g1", bob_.account_id)) << "the check above is not empty";
+  EXPECT_FALSE(notices_.empty());
 }
 
 // --- The control lane obeys the signed-out rule as chat sends do -------------------------------------------------
