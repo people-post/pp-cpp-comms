@@ -117,7 +117,8 @@ public:
 
   /**
    * Checked with the sending device's key from the sender's account card: the card the envelope carries when it proves
-   * itself and is newer than the one kept, else the kept one. A device the card does not list is refused. With why it
+   * itself and is newer than the one kept, else the kept one. A device the card does not list is refused, and so is a
+   * `target` that is not the sender the envelope names (Invalid, before any card is looked up). With why it
    * failed (the card it checked with; a missing card or device apart from a mismatch).
    */
   SenderSignatureCheck Check(const RelayEnvelope& envelope, const DirectChatTarget& target) const;

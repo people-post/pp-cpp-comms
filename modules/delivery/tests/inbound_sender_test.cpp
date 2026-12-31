@@ -158,6 +158,36 @@ TEST(InboundSenderTest, AVerifiedEnvelopeProvesItsDeviceOnceTheCardItCarriedIsKe
   EXPECT_TRUE(calls.empty());
 }
 
+TEST(InboundSenderTest, TheSenderCheckedIsTheOneTheEnvelopeNames) {
+  // Another account whose card lists the device too.
+  const test::TestAccount other = test::TestAccount::Make();
+  AccountCard card = other.DeviceCard(3);
+  card.devices.push_back(Sender().device.Entry());
+  card = SignAccountCard(card, [&](const ByteVector& bytes) { return other.Sign(bytes); }).value();
+  int lookups = 0;
+  InboundSender sender([&](const std::string&) {
+    ++lookups;
+    return std::optional<AccountCard>(card);
+  });
+  std::vector<std::string> calls;
+  const bool proven = false;
+  sender.SetOnSenderCard([&](const AccountCard&) { calls.emplace_back("kept"); });
+  sender.SetDeviceProofs(Recording(calls, proven));
+  RelayEnvelope envelope = SignedBy(Sender().device);
+  DirectChatTarget target = InboundTargetFromEnvelope(envelope);
+  target.peer_identity_value = other.account_id;
+
+  EXPECT_EQ(sender.Check(envelope, target).result, SenderSignatureCheck::Result::Invalid);
+  EXPECT_FALSE(sender.Verify(envelope, target));
+  AccountCard newer = other.DeviceCard(5);
+  newer.devices = card.devices;
+  newer = SignAccountCard(newer, [&](const ByteVector& bytes) { return other.Sign(bytes); }).value();
+  envelope.body.e2e.sender_card = AccountCardToJson(newer);
+  EXPECT_EQ(sender.Check(envelope, target).result, SenderSignatureCheck::Result::Invalid);
+  EXPECT_TRUE(calls.empty());
+  EXPECT_EQ(lookups, 0);
+}
+
 TEST(InboundSenderTest, AProofAloneChecksWithTheKeptCardAndRunsNoHook) {
   std::optional<AccountCard> kept;
   int lookups = 0;

@@ -36,6 +36,11 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
     check.error = "Envelope names no sending device of an account";
     return check;
   }
+  // The sender checked is the one the envelope names: that is the account its device signed for.
+  if (target.peer_identity_value != envelope.sender_contact_id) {
+    check.error = "The account checked is not the envelope's sender";
+    return check;
+  }
   std::optional<AccountCard> kept = account_cards_ ? account_cards_(target.peer_identity_value) : std::nullopt;
   // The opening message of a session carries the sender's card: one that proves itself for this sender and
   // is newer than the kept one (a new device, a newer list) speaks for the sender, and is kept once the

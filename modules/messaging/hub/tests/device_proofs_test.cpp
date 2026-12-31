@@ -139,11 +139,10 @@ protected:
     envelope.route.kind = GetParam().kind;
     envelope.route.channel = ThreadChannel::E2ePublic;
     envelope.timestamp = at;
-    envelope.body.e2e.copies = {
-        RelayCopy{.session_epoch = 1,
-                  .sender_seq = GetParam().kind == kRelayRouteControl ? 0u : 1u,
-                  .payload_b64 = Base64Encode(
-                      WriteTypedBlob(pp::crypto::BlobKind::kAeadSealed, ByteVector(48, 0x5a)).value())}};
+    envelope.body.e2e.copies = {RelayCopy{
+        .session_epoch = 1,
+        .sender_seq = GetParam().kind == kRelayRouteControl ? 0u : 1u,
+        .payload_b64 = Base64Encode(WriteTypedBlob(pp::crypto::BlobKind::kAeadSealed, ByteVector(48, 0x5a)).value())}};
     EXPECT_TRUE(EnvelopeSigner::Sign(envelope, [&](const std::vector<uint8_t>& bytes) { return device.Sign(bytes); }));
     return envelope;
   }
@@ -164,8 +163,7 @@ protected:
 
   using Names = std::vector<std::string>;
   const test::TestAccount bo_ = test::TestAccount::Make();
-  std::filesystem::path dir_ =
-      std::filesystem::temp_directory_path() / ("pp_device_proofs_" + util::GenerateUuid());
+  std::filesystem::path dir_ = std::filesystem::temp_directory_path() / ("pp_device_proofs_" + util::GenerateUuid());
   std::atomic<int> told_{0};
   HandingOwner network_;
   std::unique_ptr<ProfileData> profile_;
