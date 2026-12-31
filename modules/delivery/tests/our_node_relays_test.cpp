@@ -11,6 +11,8 @@
 #include <random>
 #include <fstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "delivery/types/Names.h"
 
@@ -117,6 +119,71 @@ TEST(OurNodeRelaysTest, TheOwnersWordIsKeptAndItsAbsenceReadsAsNotSaid) {
       << "no owner named: nothing to confirm";
 }
 
+// A change is made on the list as it is, and kept whole or not at all.
+TEST(OurNodeRelaysTest, AChangeIsKeptWholeOrNotAtAll) {
+  const fs::path dir = fs::temp_directory_path() / ("node_relays_update_" + std::to_string(std::random_device{}()));
+  fs::remove_all(dir);
+  const auto add = [](const uint8_t fill) {
+    return [fill](OurNodeRelaysList& list) -> Roe<bool> {
+      list = WithNodeRelayAdded(list, RelayOf(fill)).value();
+      return true;
+    };
+  };
+  {
+    OurNodeRelaysStore store(dir.string());
+    store.Load();
+    const auto nothing = store.Update([](OurNodeRelaysList& list) -> Roe<bool> {
+      list.delivery = DeliveryMode::All;
+      return false;
+    });
+    ASSERT_TRUE(nothing);
+    EXPECT_FALSE(*nothing);
+    EXPECT_EQ(store.List(), OurNodeRelaysList{}) << "nothing to change: what it tried is not kept";
+    EXPECT_FALSE(fs::exists(dir / "our_node_relays.json")) << "nor written";
+
+    ASSERT_TRUE(store.Update(add(1)).value());
+    const auto refused = store.Update([](OurNodeRelaysList& list) -> Roe<bool> {
+      list.relays.clear();
+      return Error("no");
+    });
+    ASSERT_FALSE(refused);
+    EXPECT_EQ(refused.error().message, "no");
+    EXPECT_EQ(store.List().relays.size(), 1u);
+    ASSERT_TRUE(store.Update(add(2)).value());
+  }
+  OurNodeRelaysStore again(dir.string());
+  EXPECT_EQ(again.Load().relays.size(), 2u);
+  fs::remove_all(dir);
+
+  // Its folder is a file: nothing can be written there.
+  std::ofstream(dir) << "a file";
+  OurNodeRelaysStore unwritable(dir.string());
+  EXPECT_FALSE(unwritable.Update(add(1)));
+  EXPECT_TRUE(unwritable.List().relays.empty()) << "not written: not listed either";
+  fs::remove_all(dir);
+}
+
+TEST(OurNodeRelaysTest, ChangesMadeAtTheSameMomentAllStay) {
+  OurNodeRelaysStore store(""); // in memory
+  constexpr int kEach = 500;
+  std::vector<std::thread> writers;
+  for (int writer = 0; writer < 4; ++writer) {
+    writers.emplace_back([&store, writer] {
+      for (int i = 0; i < kEach; ++i) {
+        (void)store.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+          list.issued.push_back(
+              IssuedInvite{.relay_id = IdOf(1), .invitee_account_id = std::to_string(writer * kEach + i)});
+          return true;
+        });
+      }
+    });
+  }
+  for (std::thread& writer : writers) {
+    writer.join();
+  }
+  EXPECT_EQ(store.List().issued.size(), 4u * kEach);
+}
+
 TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
   OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
   list.relays[0].registration = RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered,
@@ -151,14 +218,10 @@ TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
         NodeRelayKey(IdOf(1)),
         RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Failed, .reason = "unreachable", .at_ms = 9});
     store.Record("https://relay.example.org/api/relay", {}); // not ours: nothing
-    ASSERT_TRUE(store.Replace(list)) << "a list taken before the record";
-    EXPECT_EQ(store.List().relays[0].registration.reason, "unreachable") << "the newer record stays";
-    store.KeepCertificate(IdOf(1), "bmV3ZXI=");
   }
   OurNodeRelaysStore again(dir.string());
   const OurNodeRelaysList read = again.Load();
   ASSERT_EQ(read.relays.size(), 1u);
-  EXPECT_EQ(read.relays[0].certificate_b64, "bmV3ZXI=");
   EXPECT_EQ(read.relays[0].registration.state, RelayRegistrationRecord::State::Failed);
 
   {
@@ -167,9 +230,13 @@ TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
   }
   OurNodeRelaysStore newer(dir.string());
   EXPECT_TRUE(newer.Load().relays.empty());
-  const auto refused = newer.Replace(list);
+  const auto refused = newer.Update([](OurNodeRelaysList& now) -> Roe<bool> {
+    now.delivery = DeliveryMode::All;
+    return true;
+  });
   ASSERT_FALSE(refused) << "a newer app's file is never written";
   EXPECT_EQ(refused.error().message, kNodeRelaysNewerApp);
+  EXPECT_EQ(newer.List().delivery, DeliveryMode::First) << "nor changed here";
   fs::remove_all(dir);
 }
 

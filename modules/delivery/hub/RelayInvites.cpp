@@ -63,11 +63,9 @@ Roe<RelayInvite> RelayInvites::Issue(const RelayId& relay_id, const std::string&
 Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_id) {
   std::lock_guard lock(mu_);
   const std::string ours = Ours();
-  OurNodeRelaysList list = store_.List();
-  const auto relay = std::find_if(list.relays.begin(), list.relays.end(), [&](const OurNodeRelay& r) {
-    return r.relay_id == relay_id && !ours.empty() && r.owner == ours;
-  });
-  if (relay == list.relays.end()) {
+  const OurNodeRelaysList list = store_.List();
+  const OurNodeRelay* const relay = list.Find(relay_id);
+  if (relay == nullptr || ours.empty() || relay->owner != ours) {
     return Error("relay_not_ours"); // only the owner invites
   }
   if (invitee.empty() || invitee == ours || (ports_.invitable && !ports_.invitable(invitee))) {
@@ -84,14 +82,18 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
   if (auto sent = ports_.open ? ports_.open(invitee, *opening) : Roe<void>(Error("relay invite: no chat")); !sent) {
     return sent.error();
   }
-  std::erase_if(list.issued,
-                [&](const IssuedInvite& i) { return i.relay_id == relay_id && i.invitee_account_id == invitee; });
-  list.issued.push_back(IssuedInvite{.relay_id = relay_id,
-                                     .invitee_account_id = invitee,
-                                     .issued_at = invite->issued_at,
-                                     .expires_at = invite->expires_at,
-                                     .link = LinkOf(*relay)});
-  if (auto kept = store_.Replace(list); !kept) {
+  const IssuedInvite issued{.relay_id = relay_id,
+                            .invitee_account_id = invitee,
+                            .issued_at = invite->issued_at,
+                            .expires_at = invite->expires_at,
+                            .link = LinkOf(*relay)};
+  auto kept = store_.Update([&](OurNodeRelaysList& now) -> Roe<bool> {
+    std::erase_if(now.issued,
+                  [&](const IssuedInvite& i) { return i.relay_id == relay_id && i.invitee_account_id == invitee; });
+    now.issued.push_back(issued);
+    return true;
+  });
+  if (!kept) {
     return kept.error();
   }
   Changed();
@@ -127,12 +129,14 @@ Roe<void> RelayInvites::Revoke(const std::string& invitee, const bool delete_mai
   }
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
-    std::erase_if(list.issued, [&](const IssuedInvite& i) {
-      return i.invitee_account_id == invitee && std::find(ended.begin(), ended.end(), i.relay_id) != ended.end();
+    auto dropped = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      return std::erase_if(list.issued, [&](const IssuedInvite& i) {
+               return i.invitee_account_id == invitee &&
+                      std::find(ended.begin(), ended.end(), i.relay_id) != ended.end();
+             }) > 0;
     });
-    if (auto kept = store_.Replace(list); !kept) {
-      return kept.error();
+    if (!dropped) {
+      return dropped.error();
     }
   }
   for (const RelayId& relay_id : ended) {
@@ -232,25 +236,24 @@ void RelayInvites::Apply(const RelayId& relay_id, const NodeRelayMembers& member
     std::lock_guard lock(mu_);
     const int64_t now = Now();
     read_at_[relay_id.ToString()] = now;
-    OurNodeRelaysList list = store_.List();
-    std::vector<IssuedInvite> kept;
-    for (IssuedInvite& issued : list.issued) {
-      const auto line =
-          issued.relay_id == relay_id ? LineOf(issued, members.Find(issued.invitee_account_id), now) : std::nullopt;
-      if (line) {
-        marks.emplace_back(issued.invitee_account_id, *line);
+    auto applied = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      std::vector<IssuedInvite> kept;
+      for (IssuedInvite& issued : list.issued) {
+        const auto line =
+            issued.relay_id == relay_id ? LineOf(issued, members.Find(issued.invitee_account_id), now) : std::nullopt;
+        if (line) {
+          marks.emplace_back(issued.invitee_account_id, *line);
+        }
+        if (line == relay_invite::LineState::Ended) {
+          continue; // the relay holds the membership: an ended invite is not kept
+        }
+        issued.joined = issued.joined || line == relay_invite::LineState::Joined;
+        kept.push_back(std::move(issued));
       }
-      if (line == relay_invite::LineState::Ended) {
-        continue; // the relay holds the membership: an ended invite is not kept
-      }
-      issued.joined = issued.joined || line == relay_invite::LineState::Joined;
-      kept.push_back(std::move(issued));
-    }
-    if (marks.empty()) {
-      return;
-    }
-    list.issued = std::move(kept);
-    if (!store_.Replace(list)) {
+      list.issued = std::move(kept);
+      return !marks.empty();
+    });
+    if (!applied || !*applied) {
       return;
     }
   }
@@ -295,16 +298,21 @@ Roe<void> RelayInvites::OnOpening(const relay_invite::Opening& opening, const st
   relay_invite::TakeIn(message); // the invitee's line: Join / Not now
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
-    const ReceivedInvite* held = list.InviteTo(checked->relay_id);
-    if (held != nullptr && held->invite.provider == sender && held->invite.issued_at >= checked->issued_at) {
-      return {}; // the one kept, or an older one: applied again to the same effect
+    auto kept = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      const ReceivedInvite* held = list.InviteTo(checked->relay_id);
+      if (held != nullptr && held->invite.provider == sender && held->invite.issued_at >= checked->issued_at) {
+        return false; // the one kept, or an older one: applied again to the same effect
+      }
+      std::erase_if(list.received,
+                    [&checked](const ReceivedInvite& r) { return r.invite.relay_id == checked->relay_id; });
+      list.received.push_back(ReceivedInvite{.invite = *checked, .link = opening.link});
+      return true;
+    });
+    if (!kept) {
+      return kept.error();
     }
-    std::erase_if(list.received,
-                  [&checked](const ReceivedInvite& r) { return r.invite.relay_id == checked->relay_id; });
-    list.received.push_back(ReceivedInvite{.invite = *checked, .link = opening.link});
-    if (auto replaced = store_.Replace(list); !replaced) {
-      return replaced.error();
+    if (!*kept) {
+      return {};
     }
   }
   Changed();
@@ -315,14 +323,18 @@ void RelayInvites::Ended(const RelayId& relay_id) {
   std::optional<RelayInvite> ended;
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
-    const ReceivedInvite* held = list.InviteTo(relay_id);
-    if (held == nullptr) {
-      return;
-    }
-    ended = held->invite;
-    std::erase_if(list.received, [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
-    (void)store_.Replace(list);
+    (void)store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      const ReceivedInvite* held = list.InviteTo(relay_id);
+      if (held == nullptr) {
+        return false;
+      }
+      ended = held->invite;
+      std::erase_if(list.received, [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
+      return true;
+    });
+  }
+  if (!ended) {
+    return;
   }
   Mark(ended->provider, relay_id, ended->invitee_account_id, relay_invite::LineState::Ended);
   Changed();
@@ -361,15 +373,17 @@ Roe<void> RelayInvites::NotNow(const RelayId& relay_id) {
   std::optional<RelayInvite> put_off;
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
-    const auto held = std::find_if(list.received.begin(), list.received.end(),
-                                   [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
-    if (held == list.received.end() || list.Find(relay_id) != nullptr) {
-      return Error(kNoInvite);
-    }
-    held->not_now = true;
-    put_off = held->invite;
-    if (auto kept = store_.Replace(list); !kept) {
+    auto kept = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      const auto held = std::find_if(list.received.begin(), list.received.end(),
+                                     [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
+      if (held == list.received.end() || list.Find(relay_id) != nullptr) {
+        return Error(kNoInvite);
+      }
+      held->not_now = true;
+      put_off = held->invite;
+      return true;
+    });
+    if (!kept) {
       return kept.error();
     }
   }
@@ -427,21 +441,23 @@ void RelayInvites::OnOwnOpening(const relay_invite::Opening& opening) {
   }
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
-    const auto same = [&](const IssuedInvite& i) {
-      return i.relay_id == invite.relay_id && i.invitee_account_id == invite.invitee_account_id;
-    };
-    const auto kept = std::find_if(list.issued.begin(), list.issued.end(), same);
-    if (kept != list.issued.end() && kept->issued_at >= invite.issued_at) {
-      return; // the one kept, or a newer one
-    }
-    std::erase_if(list.issued, same);
-    list.issued.push_back(IssuedInvite{.relay_id = invite.relay_id,
-                                       .invitee_account_id = invite.invitee_account_id,
-                                       .issued_at = invite.issued_at,
-                                       .expires_at = invite.expires_at,
-                                       .link = opening.link});
-    if (!store_.Replace(list)) {
+    auto filed = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      const auto same = [&](const IssuedInvite& i) {
+        return i.relay_id == invite.relay_id && i.invitee_account_id == invite.invitee_account_id;
+      };
+      const auto kept = std::find_if(list.issued.begin(), list.issued.end(), same);
+      if (kept != list.issued.end() && kept->issued_at >= invite.issued_at) {
+        return false; // the one kept, or a newer one
+      }
+      std::erase_if(list.issued, same);
+      list.issued.push_back(IssuedInvite{.relay_id = invite.relay_id,
+                                         .invitee_account_id = invite.invitee_account_id,
+                                         .issued_at = invite.issued_at,
+                                         .expires_at = invite.expires_at,
+                                         .link = opening.link});
+      return true;
+    });
+    if (!filed || !*filed) {
       return;
     }
   }

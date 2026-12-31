@@ -408,6 +408,27 @@ TEST_F(NodeRelaysWorkflowTest, AChangeTheServicesDoNotFollowIsUndone) {
   }
 }
 
+// The services do not follow an add or a delivery: that change is taken back, and what landed meanwhile stays.
+TEST_F(NodeRelaysWorkflowTest, AnUndoneChangeLeavesWhatLandedMeanwhile) {
+  NodeRelaysWorkflow::Ports ports = Ports();
+  int landed = 0;
+  ports.apply = [&]() -> Roe<void> {
+    (void)store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+      list.issued.push_back(
+          IssuedInvite{.relay_id = relay_.Set().Id(), .invitee_account_id = std::to_string(landed++)});
+      return true;
+    });
+    return Error("the services did not follow");
+  };
+  NodeRelaysWorkflow workflow(store_, std::move(ports));
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::Mine).error().message, NodeRelaysWorkflow::kNotApplied);
+  EXPECT_TRUE(store_.List().relays.empty());
+  EXPECT_EQ(store_.List().issued.size(), 1u) << "an invite another device of ours sent, filed meanwhile";
+  EXPECT_EQ(workflow.SetDelivery(DeliveryMode::All).error().message, NodeRelaysWorkflow::kNotApplied);
+  EXPECT_EQ(workflow.Delivery(), DeliveryMode::First);
+  EXPECT_EQ(store_.List().issued.size(), 2u);
+}
+
 TEST_F(NodeRelaysWorkflowTest, TheDeliveryIsThePersonsChoiceOnTheMainDevice) {
   NodeRelaysWorkflow workflow(store_, Ports());
   EXPECT_EQ(workflow.Delivery(), DeliveryMode::First);
