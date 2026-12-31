@@ -130,5 +130,70 @@ TEST(InboundSenderTest, OtherRecordsCardsGoToTheSameHooksAndNoHookIsNoCall) {
   EXPECT_EQ(calls, (std::vector<std::string>{"keep " + Sender().account_id, "ask " + Sender().account_id}));
 }
 
+/** What the proofs' keeper was told, in the order of `calls`; `proven` is its answer for every device. */
+DeviceProofs Recording(std::vector<std::string>& calls, const bool& proven) {
+  return {.proven = [&proven](const std::string&, const std::string&) { return proven; },
+          .prove =
+              [&calls](const std::string& account, const std::string& device, const int64_t signed_at) {
+                calls.push_back("proven " + account + " " + device + " " + std::to_string(signed_at));
+              }};
+}
+
+TEST(InboundSenderTest, AVerifiedEnvelopeProvesItsDeviceOnceTheCardItCarriedIsKept) {
+  InboundSender sender(Kept(std::nullopt));
+  std::vector<std::string> calls;
+  const bool proven = false;
+  sender.SetOnSenderCard([&](const AccountCard&) { calls.emplace_back("kept"); });
+  sender.SetDeviceProofs(Recording(calls, proven));
+  RelayEnvelope envelope = SignedBy(Sender().device);
+  envelope.body.e2e.sender_card = AccountCardToJson(Sender().DeviceCard(5));
+  const std::string proof =
+      "proven " + Sender().account_id + " " + Sender().device.peer_id + " " + std::to_string(envelope.timestamp);
+  ASSERT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::Verified);
+  EXPECT_EQ(calls, (std::vector<std::string>{"kept", proof}));
+
+  calls.clear();
+  envelope.message_id = "inbound-sender-test-3"; // the signature no longer verifies
+  EXPECT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::Mismatch);
+  EXPECT_TRUE(calls.empty());
+}
+
+TEST(InboundSenderTest, AProofAloneChecksWithTheKeptCardAndRunsNoHook) {
+  std::optional<AccountCard> kept;
+  int lookups = 0;
+  InboundSender sender([&](const std::string&) {
+    ++lookups;
+    return kept;
+  });
+  std::vector<std::string> calls;
+  bool proven = false;
+  sender.SetOnSenderCard([&](const AccountCard&) { calls.emplace_back("kept"); });
+  sender.SetOnSenderCardVersion([&](const std::string&, const std::string&, int64_t) { calls.emplace_back("newer"); });
+  sender.SetOnUnknownSenderDevice([&](const std::string&, const std::string&, int64_t) { calls.emplace_back("ask"); });
+  sender.SetOnUnreadableSenderCard([&](const std::string&) { calls.emplace_back("unreadable"); });
+  RelayEnvelope envelope = SignedBy(Sender().device);
+  envelope.body.e2e.sender_card = AccountCardToJson(Sender().DeviceCard(5));
+  envelope.body.e2e.sender_card_at = 9;
+  sender.NoteProof(envelope); // no keeper: nothing happens
+  sender.SetDeviceProofs(Recording(calls, proven));
+
+  sender.NoteProof(envelope);
+  EXPECT_TRUE(calls.empty()) << "no card kept, and the one it carries does not count";
+  kept = Sender().DeviceCard(3);
+  sender.NoteProof(envelope);
+  EXPECT_EQ(calls, (std::vector<std::string>{"proven " + Sender().account_id + " " + Sender().device.peer_id + " " +
+                                             std::to_string(envelope.timestamp)}));
+
+  calls.clear();
+  RelayEnvelope changed = envelope;
+  changed.message_id = "inbound-sender-test-4";
+  sender.NoteProof(changed);
+  EXPECT_TRUE(calls.empty()) << "a signature that does not verify";
+  proven = true;
+  lookups = 0;
+  sender.NoteProof(envelope);
+  EXPECT_TRUE(calls.empty() && lookups == 0) << "a device proven already is not checked again";
+}
+
 } // namespace
 } // namespace pp::delivery

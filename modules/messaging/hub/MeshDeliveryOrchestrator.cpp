@@ -906,6 +906,28 @@ void MeshDeliveryOrchestrator::SetContent(std::shared_ptr<CasStore> content) {
   network_->SetContent(std::move(content));
 }
 
+void MeshDeliveryOrchestrator::SetDeviceProofs(PeerCards* cards) {
+  if (!cards) {
+    receive_pipeline_->SetDeviceProofs({});
+    return;
+  }
+  receive_pipeline_->SetDeviceProofs(DeviceProofs{
+      .proven =
+          [cards](const std::string& account, const std::string& device) {
+            auto kept = cards->Get(account);
+            return kept && kept->has_value() &&
+                   std::binary_search((*kept)->proven_devices.begin(), (*kept)->proven_devices.end(), device);
+          },
+      .prove =
+          [this, cards](const std::string& account, const std::string& device, const int64_t signed_at) {
+            // Refused is ordinary: an envelope signed before the card kept now proves nothing under it.
+            if (auto kept = cards->NoteDeviceProven(account, device, signed_at); !kept) {
+              log().debug << "device not proven: " << kept.error().message;
+            }
+          },
+  });
+}
+
 void MeshDeliveryOrchestrator::SetControlLaneSeen(IControlLaneSeenStore* seen) {
   control_lane_seen_ = seen;
   if (receive_pipeline_) {

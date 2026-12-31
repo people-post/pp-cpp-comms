@@ -187,6 +187,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
     return outcome;
   }
   if (SenderBlocked(envelope.sender_contact_id)) {
+    sender_.NoteProof(envelope);
     outcome.decision = IngestDecision::SilentDiscard;
     return outcome;
   }

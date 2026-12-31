@@ -128,6 +128,8 @@ public:
   void SetAccountCardFloor(std::function<int64_t(const std::string& account_id)> floor) {
     sender_.SetAccountCardFloor(std::move(floor));
   }
+  /** Where the sending devices' proofs are kept (InboundSender): a Blocked sender's too, whose messages are dropped. */
+  void SetDeviceProofs(DeviceProofs proofs) { sender_.SetDeviceProofs(std::move(proofs)); }
   /**
    * Another member as the group owner's roster (member_joined) gives them: their card — keep it if it proves itself.
    */

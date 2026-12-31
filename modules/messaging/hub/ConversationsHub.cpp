@@ -881,6 +881,7 @@ void ConversationsHub::BuildMessagingObjects() {
   mesh_messaging_ = std::make_unique<MeshDeliveryOrchestrator>(*store_, *contacts_, *identity_, relays_.Relay(kOwner),
                                                                *inbox_, *account_keys_, *psk_store_, *group_roster_,
                                                                group_invite_gate_.get(), build_network);
+  mesh_messaging_->SetDeviceProofs(peer_cards_);
   BindLinkStatus();
   own_account_.SetCardRelays(kOwner);                           // before the first card is asked for
   own_account_.DeviceFeatures(kOwner).Set(kThisDeviceFeatures); // so is what this device can do
