@@ -1505,6 +1505,20 @@ TEST_F(OutboxDeviceTest, ARecordTriedAgainGoesOverItsOneDevicesLink) {
   EXPECT_FALSE(outbox->SendStartedMs("m2"));
 }
 
+// A record with a device's copy and an account copy holds two: it goes by the relay, whoever is linked.
+TEST_F(OutboxDeviceTest, ARecordWithADevicesCopyAndAnAccountCopyGoesByTheRelay) {
+  FakeRelay relay(1);
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {"phone", ""}));
+  Drain();
+  Link("phone");
+  outbox->Retry();
+  Drain();
+  EXPECT_TRUE(links_->Sent().empty());
+  EXPECT_EQ(relay.SentCount(), 2u);
+  EXPECT_FALSE(outbox->SendStartedMs("m1"));
+}
+
 // An account copy names no device: it goes by the account's key.
 TEST_F(OutboxDeviceTest, AnAccountCopyTriedAgainGoesByTheAccount) {
   FakeRelay relay(1);
@@ -1520,8 +1534,8 @@ TEST_F(OutboxDeviceTest, AnAccountCopyTriedAgainGoesByTheAccount) {
 }
 
 // The relay does not know the recipient: each linked device the record has a copy for gets it, and no other device. The
-// request ends when all of them have answered: delivered when one took it, else failed with the relay's reason. A
-// device with no link is not tried later.
+// request ends when all of them have answered: delivered when one device took it, else failed with the relay's reason; a
+// device that did not take it is not tried again.
 TEST_F(OutboxDeviceTest, ARecipientNotOnTheRelayGetsTheRecordOnEachLinkedDeviceItIsFor) {
   struct Case {
     std::vector<std::string> linked;

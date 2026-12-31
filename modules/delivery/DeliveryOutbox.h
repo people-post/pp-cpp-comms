@@ -114,7 +114,7 @@ public:
    * Send what is queued again (when the inbox is synced: the relay is likely reachable) — only `only_thread`'s when
    * named. In the order the messages were first sent, one after another per 1:1 chat (or group member): an item not
    * due, or failing and queued again, holds back the later ones of its chat (they arrive in the order sent).
-   * A record for one device goes over that device's link first; one for several devices goes by the relay.
+   * A record of one copy goes over a link to whom it is for first; one of several copies goes by the relay.
    */
   void Retry(const std::string& only_thread = {});
   /**
@@ -216,11 +216,12 @@ private:
   /**
    * The relay does not know `envelope`'s recipient: over a link to each device it has a copy for (an account copy: to
    * `account_key`, the request's `amp_fallback_key`), when one can be had — then true, and `on_done` is called once
-   * every one of them has answered, with whether any took it.
+   * every one of them has answered, with whether any took it. Delivered when one device took it; a device that did not
+   * is not tried again (FinishFallback).
    */
   bool TryAmpFallback(const RelayEnvelope& envelope, const std::string& account_key,
                       std::function<void(bool any)> on_done);
-  /** Its end: delivered over a link when `any` took it, else the relay's failure, final. */
+  /** Its end, final: delivered over a link when `any` device took it, else the relay's failure. */
   void FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure, bool any);
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
