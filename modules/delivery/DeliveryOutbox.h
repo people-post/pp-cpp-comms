@@ -93,6 +93,11 @@ struct DeliveryOutcome {
  * sent again on a short backoff while it is fresh (ControlRetryAfter). Sends run on the worker pool, never
  * on the caller's thread.
  *
+ * A message whose recipient no https relay knows ends with the recipient's node relays' answer, when it left a copy with
+ * them: delivered when one took it (pp-specs contracts/relay/CARD_ENTRIES.md § delivery), else as with no node relay,
+ * over links (EndUnknownRecipient). The control lane waits for no such answer: its records have no row, and nothing
+ * reads how they end.
+ *
  * Thread-safe. The outcome handler runs on a worker: the owner updates its rows there, before it
  * tells the UI, so a retract or cancel cannot race the mark.
  */
@@ -142,6 +147,12 @@ public:
   std::optional<int64_t> SendStartedMs(const std::string& message_id) const;
   /** How long a direct (Amp) send may go unanswered before it counts as a retryable failure (tests: shorter). */
   void SetDirectSendTimeoutForTest(const std::chrono::milliseconds timeout) { direct_send_timeout_ = timeout; }
+  /**
+   * How long a message whose recipient no https relay knows waits for the recipient's node relays' answer: room for one
+   * relay's identity check and its answer, each at its own deadline (AmpRelayTransport), and a little more.
+   */
+  static constexpr std::chrono::milliseconds kNodeRelayAnswerWait{20000};
+  void SetNodeRelayAnswerWaitForTest(const std::chrono::milliseconds wait) { node_relay_answer_wait_ = wait; }
   /** How many messages are remembered as cancelled (tests: the record stays bounded). */
   size_t CancelledCountForTest() const {
     std::lock_guard lock(mutex_);
@@ -213,6 +224,32 @@ private:
                                              const Error& failure);
   /** A queued item dropped without another try (its thread paused): its last failure, final. */
   static DeliveryOutcome DroppedOutcome(const Pending& item);
+  /** A send whose recipient no https relay knows, as its attempt left it. */
+  struct UnknownRecipient {
+    RelayEnvelope envelope;
+    /** The account to dial for its links (TryAmpFallback); empty: links are not tried. */
+    std::string links_account;
+    uint64_t serial = 0;
+    /** The request's part of the outcome (no result yet), the recipient, and the relay's answer. */
+    DeliveryOutcome outcome;
+    std::string recipient;
+    Error failure;
+    /** Once it ended, whichever way (cancelled too). */
+    std::function<void()> after;
+  };
+  /**
+   * The end of such a send. The recipient's node relays were left a copy: their answer first, for
+   * node_relay_answer_wait_ at most; delivered by relay when one took it. Else over links (EndOverLinks).
+   */
+  void EndUnknownRecipient(UnknownRecipient send);
+  void EndOverLinks(UnknownRecipient send);
+  /**
+   * `on_done` with the first of the answer given to the function returned and, `limit` from now, `late()`; whatever
+   * comes second is dropped.
+   */
+  template <typename Answer>
+  std::function<void(Answer)> AnswerWithin(std::chrono::milliseconds limit, std::function<Answer()> late,
+                                           std::function<void(Answer)> on_done);
   /**
    * The relay does not know `envelope`'s recipient: over a link to each device it has a copy for (an account copy: to
    * `account_key`, the request's `amp_fallback_key`), when one can be had — then true, and `on_done` is called once
@@ -235,6 +272,7 @@ private:
   std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat_;
   /** A direct send's answer is waited for this long (the transport's own deadline is a few seconds). */
   std::chrono::milliseconds direct_send_timeout_{30000};
+  std::chrono::milliseconds node_relay_answer_wait_ = kNodeRelayAnswerWait;
   std::atomic<IRelayClient*> relay_{nullptr};
   std::function<void(const DeliveryOutcome&)> on_outcome_;
   std::function<bool(const std::string&)> paused_;

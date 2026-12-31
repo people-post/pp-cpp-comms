@@ -1,6 +1,7 @@
 #include "delivery/DeliveryOutbox.h"
 
 #include "delivery/CardAhead.h"
+#include "delivery/NodeRelayAnswer.h"
 
 #include "delivery/types/RelayStreamKey.h"
 #include "common/runtime/AppRuntime.h"
@@ -15,6 +16,7 @@
 #include <iterator>
 #include <memory>
 #include <unordered_set>
+#include <utility>
 
 namespace pp::delivery {
 
@@ -73,6 +75,11 @@ std::vector<std::string> LinkKeysOf(const RelayEnvelope& envelope, const std::st
     keys.push_back(account_key);
   }
   return keys;
+}
+
+/** Where an attempt's node relays' answer goes: a message's (it has a row in `thread_id`); none on the control lane. */
+std::shared_ptr<NodeRelayAnswer> NodeRelaysOf(const std::string& thread_id) {
+  return thread_id.empty() ? nullptr : std::make_shared<NodeRelayAnswer>();
 }
 
 } // namespace
@@ -250,6 +257,7 @@ bool DeliveryOutbox::EnqueueLocked(Pending pending) {
 
 void DeliveryOutbox::Send(DeliveryRequest request) {
   request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
+  request.envelope.node_relays = NodeRelaysOf(request.thread_id);
   const bool critical = request.critical_lane;
   const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
   if (!critical && request.relay_recipient) {
@@ -313,17 +321,15 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
         return;
       }
       if (auto sent = relay->Send(request.envelope); !sent) {
-        if (RelayRecipientNotRegistered(sent.error()) &&
-            TryAmpFallback(request.envelope, request.amp_fallback_key,
-                           [this, request, serial, background, outcome, failure = sent.error()](const bool any) {
-                             AppRuntime::PostWorkerNormal([this, request, serial, background, outcome, failure, any] {
-                               if (EndIfCancelled(request.thread_id, request.message_id, serial)) {
-                                 return;
-                               }
-                               FinishFallback(outcome, *request.relay_recipient, failure, any);
-                             });
-                           })) {
-          return; // not on our relay: over a link to its devices, if one can be had
+        if (RelayRecipientNotRegistered(sent.error())) {
+          EndUnknownRecipient(UnknownRecipient{.envelope = request.envelope,
+                                               .links_account = request.amp_fallback_key,
+                                               .serial = serial,
+                                               .outcome = std::move(outcome),
+                                               .recipient = *request.relay_recipient,
+                                               .failure = sent.error(),
+                                               .after = [background] {}});
+          return;
         }
         Pending pending{.envelope = request.envelope,
                         .message_id = request.message_id,
@@ -422,32 +428,46 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
 void DeliveryOutbox::SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
                                 const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) {
   // Whatever the transport does, the attempt ends — its answer, or after direct_send_timeout_ a retryable "not
-  // confirmed" (the relay next, or the queue). Whichever comes first is the one; the other is dropped. A transport that
-  // drops the callback unanswered leaves the timer's copy to end it.
+  // confirmed" (the relay next, or the queue).
+  SendPairAsync(chat, peer_key, envelope,
+                AnswerWithin<DirectSendRoe>(
+                    direct_send_timeout_,
+                    [this, peer_key]() -> DirectSendRoe {
+                      log().info << "direct send unanswered peer=" << pp::logging::LogId(peer_key) << " after "
+                                 << std::chrono::duration_cast<std::chrono::seconds>(direct_send_timeout_).count()
+                                 << " s";
+                      return DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered");
+                    },
+                    std::move(on_done)));
+}
+
+template <typename Answer>
+std::function<void(Answer)> DeliveryOutbox::AnswerWithin(const std::chrono::milliseconds limit,
+                                                         std::function<Answer()> late,
+                                                         std::function<void(Answer)> on_done) {
+  // Whichever comes first is the one; the other is dropped. An answer that never comes leaves the timer's copy to end
+  // it.
   struct Once {
     std::atomic<bool> done{false};
-    std::function<void(DirectSendRoe)> on_done;
+    std::function<void(Answer)> on_done;
   };
   auto once = std::make_shared<Once>();
   once->on_done = std::move(on_done);
-  const uint64_t timer =
-      AppRuntime::ScheduleCoordinatorOneShot(direct_send_timeout_, lifetime_.Bind([this, once, peer_key]() {
-        if (once->done.exchange(true)) {
-          return;
-        }
-        log().info << "direct send unanswered peer=" << pp::logging::LogId(peer_key) << " after "
-                   << std::chrono::duration_cast<std::chrono::seconds>(direct_send_timeout_).count() << " s";
-        auto finish = std::move(once->on_done);
-        finish(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered"));
-      }));
-  SendPairAsync(chat, peer_key, envelope, [once, timer](DirectSendRoe direct) {
+  const uint64_t timer = AppRuntime::ScheduleCoordinatorOneShot(limit, lifetime_.Bind([once, late = std::move(late)]() {
+    if (once->done.exchange(true)) {
+      return;
+    }
+    auto finish = std::move(once->on_done);
+    finish(late());
+  }));
+  return [once, timer](Answer answer) {
     if (once->done.exchange(true)) {
       return;
     }
     AppRuntime::CancelCoordinatorTimer(timer);
     auto finish = std::move(once->on_done);
-    finish(std::move(direct));
-  });
+    finish(std::move(answer));
+  };
 }
 
 void DeliveryOutbox::EndBatch(const std::vector<std::string>& lanes, std::vector<Pending> still_pending) {
@@ -481,6 +501,45 @@ void DeliveryOutbox::EndBatch(const std::vector<std::string>& lanes, std::vector
   }
 }
 
+void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
+  const std::shared_ptr<NodeRelayAnswer> node_relays = std::exchange(send.envelope.node_relays, nullptr);
+  if (!node_relays || !node_relays->Asked()) {
+    EndOverLinks(std::move(send));
+    return;
+  }
+  node_relays->WhenEnded(AnswerWithin<bool>(
+      node_relay_answer_wait_, [] { return false; },
+      lifetime_.Bind([this, send = std::move(send)](const bool taken) { // it may be answered after this is gone
+        AppRuntime::PostWorkerNormal(lifetime_.Bind([this, send, taken] {
+          if (!taken) {
+            EndOverLinks(send);
+            return;
+          }
+          if (!EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
+            DeliveryOutcome outcome = send.outcome;
+            outcome.ok = true;
+            outcome.transport = MessageTransport::Relay;
+            outcome.relay_recipient = send.recipient;
+            Finish(std::move(outcome));
+          }
+          send.after();
+        }));
+      })));
+}
+
+void DeliveryOutbox::EndOverLinks(UnknownRecipient send) {
+  const auto finish = [this, send](const bool any) {
+    if (!EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
+      FinishFallback(send.outcome, send.recipient, send.failure, any);
+    }
+    send.after();
+  };
+  if (!TryAmpFallback(send.envelope, send.links_account,
+                      [finish](const bool any) { AppRuntime::PostWorkerNormal([finish, any] { finish(any); }); })) {
+    finish(false);
+  }
+}
+
 void DeliveryOutbox::FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure,
                                     const bool any) {
   if (any) {
@@ -489,6 +548,8 @@ void DeliveryOutbox::FinishFallback(DeliveryOutcome outcome, const std::string& 
     Finish(std::move(outcome));
     return;
   }
+  log().warning << "relay send failed message_id=" << outcome.message_id << " peer=" << pp::logging::LogId(recipient)
+                << " err=" << relay_failure.message << " (not retried)";
   Finish(RelayFailureOutcome(std::move(outcome), recipient, relay_failure));
 }
 
@@ -782,6 +843,7 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
           (*process)(index + 1);
           return;
         }
+        item.envelope.node_relays = NodeRelaysOf(item.thread_id);
         IRelayClient* relay = relay_.load(std::memory_order_acquire);
         auto result = relay ? relay->Send(item.envelope) : Roe<void>(Error("Relay client not configured"));
         if (result) {
@@ -792,21 +854,19 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
                                  .group_member = item.group_member,
                                  .copy_device = item.copy_device,
                                  .relay_recipient = item.envelope.recipient_account_id.value_or("")});
-        } else if (RelayRecipientNotRegistered(result.error()) && several &&
-                   TryAmpFallback(item.envelope, item.amp_fallback_key,
-                                  [this, process, index, item, failure = result.error()](const bool any) {
-                                    AppRuntime::PostWorkerNormal([this, process, index, item, failure, any] {
-                                      if (!EndIfCancelled(item.thread_id, item.message_id, item.serial)) {
-                                        FinishFallback(DeliveryOutcome{.thread_id = item.thread_id,
-                                                                       .message_id = item.message_id,
-                                                                       .group_member = item.group_member,
-                                                                       .copy_device = item.copy_device},
-                                                       item.relay_recipient, failure, any);
-                                      }
-                                      (*process)(index + 1);
-                                    });
-                                  })) {
-          return; // as a first send's; the batch goes on when it ends (a record of one copy has tried its link already)
+        } else if (RelayRecipientNotRegistered(result.error())) {
+          // As a first send's; the batch goes on when it ends. A record of one copy has tried its link already.
+          EndUnknownRecipient(UnknownRecipient{.envelope = item.envelope,
+                                               .links_account = several ? item.amp_fallback_key : std::string(),
+                                               .serial = item.serial,
+                                               .outcome = {.thread_id = item.thread_id,
+                                                           .message_id = item.message_id,
+                                                           .group_member = item.group_member,
+                                                           .copy_device = item.copy_device},
+                                               .recipient = item.relay_recipient,
+                                               .failure = result.error(),
+                                               .after = [process, index] { (*process)(index + 1); }});
+          return;
         } else if (OutboxRetryAgain(item.attempt_count, result.error())) {
           item.attempt_count += 1;
           item.last_failure = result.error();
