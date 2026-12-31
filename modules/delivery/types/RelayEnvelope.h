@@ -88,6 +88,7 @@ struct RelayMessageBody {
 };
 
 class CardAhead;
+class NodeRelayAnswer;
 
 struct RelayEnvelope {
   int envelope_version = kRelayEnvelopeVersion;
@@ -157,6 +158,11 @@ struct RelayEnvelope {
    * SendWithAhead); none: the card rides with it, or the recipient has it.
    */
   std::shared_ptr<CardAhead> ahead;
+  /**
+   * Not on the wire: where the recipient's node relays' answer to this attempt goes, for a send with a row (the outbox
+   * makes it); none: nobody waits for that answer.
+   */
+  std::shared_ptr<NodeRelayAnswer> node_relays;
   /**
    * Not on the wire: the relay inbox this envelope was read from (set by the inbox poll, as its RelayOriginKey; a node
    * relay's is its NodeRelayKey), noted on the message's row. Empty: not read from a relay inbox.

@@ -15,7 +15,7 @@ request that adds the capture.
 | Owner | Ticket | What it posts or binds | Cancelled by |
 |-------|--------|------------------------|--------------|
 | `delivery::ControlLane` | `lifetime_` | each copy of `SendToMany` on its own worker (`Send` on `this`) | the destructor, `InvalidateAndWait` |
-| `delivery::DeliveryOutbox` | `lifetime_` | a send's retries on a worker; the direct-send timeout and the backoff timers on the coordinator | the destructor, `InvalidateAndWait` |
+| `delivery::DeliveryOutbox` | `lifetime_` | a send's retries on a worker; the waits for a direct send's and for the node relays' answer, and the backoff timers, on the coordinator; the node relays' answer itself on the relay sender's background | the destructor, `InvalidateAndWait` |
 | `delivery::RelayInboxCoordinator` | `lifetime_` | a poll's cursor steps; the batch's ingest and the ack on their ports' queues | the destructor, `InvalidateAndWait` (before the members those steps read go) |
 | `delivery::LinkStatus` (`hub/`) | `grace_lifetime_` | the Unknown grace timer (`OnGraceElapsed`) | `Stop`, `InvalidateAndWait` |
 | `messaging::MentionCandidatePreload` (`GroupMentions.h`) | `lifetime_` | a thread's mention lines, loaded off the UI thread (`Loaded`) | `Drop`, `Invalidate`: a load after it is ignored |
