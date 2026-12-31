@@ -32,8 +32,10 @@ enum class PeerReach {
   /** A person's device: dial, then punch, then a relay circuit (MeshPort's open). */
   Full,
   /**
-   * A service this account uses, a relay of ours: reached as Full reaches, whoever the audience holds (its operator
-   * sees our address). Never a person's device: how one may be reached is PeerTargets' to say.
+   * A service this account uses: a relay it is registered on, one a claim code or an invite names, or the relay an
+   * account's card names for its mail. Reached as Full reaches, whoever the audience holds: its operator sees our
+   * address. That the peer is a relay is the word of whoever named it. A person's device, reached as one, is never
+   * this: PeerTargets says how.
    */
   Service,
   /** A link that is up now, else NoAddress at once (mesh::PeerReachMode::ExistingLinkOnly). */
