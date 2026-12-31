@@ -7,6 +7,9 @@
 #include "mesh/types/RelayNames.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <optional>
 #include <utility>
 #include "delivery/types/Names.h"
 #include "common/LogText.h"
@@ -32,7 +35,7 @@ const char* IdentityErrorCode(const Error& error) {
 NodeRelaysWorkflow::NodeRelaysWorkflow(OurNodeRelaysStore& store, Ports ports)
     : store_(store), ports_(std::move(ports)) {}
 
-Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
+Roe<void> NodeRelaysWorkflow::Add(const std::string& text, const OwnerWord word) {
   std::lock_guard change(change_mutex_);
   if (closed_.load()) {
     return Error(kClosed);
@@ -61,23 +64,63 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
   }
   const std::string account = ports_.account_id ? ports_.account_id() : std::string();
   const std::string owner = RelayCertificateOwner(*certificate).value_or("");
-  // Ours, or another account's that invited us: its owner is the invite's provider.
-  const OurNodeRelaysList kept = store_.List(); // held: InviteTo points into it
-  const ReceivedInvite* invite = kept.InviteTo(certificate->relay_id);
-  const bool invited = invite != nullptr && !owner.empty() && invite->invite.provider == owner;
-  if (account.empty() || (owner != account && !invited)) {
+  if (account.empty() || owner.empty()) {
     return Error(kNotOurs);
   }
-  auto next = WithNodeRelayAdded(store_.List(), OurNodeRelay{.relay_id = certificate->relay_id,
-                                                             .peer_id = link->peer_id,
-                                                             .addrs = link->addrs,
-                                                             .relays = mesh::NamedRelays(link->relays, link->peer_id),
-                                                             .owner = owner,
-                                                             .certificate_b64 = certificate->ToBase64()});
-  if (!next) {
-    return next.error();
+  const bool ours = owner == account;
+  if (ours && word != OwnerWord::Mine) {
+    return Error(kOwnerWordNeeded);
   }
-  return Commit(*next);
+  const OurNodeRelay added{.relay_id = certificate->relay_id,
+                           .peer_id = link->peer_id,
+                           .addrs = link->addrs,
+                           .relays = mesh::NamedRelays(link->relays, link->peer_id),
+                           .owner = owner,
+                           .owner_confirmed = ours,
+                           .certificate_b64 = certificate->ToBase64()};
+  return Commit(
+      [&added, ours](OurNodeRelaysList& list) -> Roe<bool> {
+        // Ours, or another account's that invites us: its owner is the invite's provider.
+        const ReceivedInvite* const invite = ours ? nullptr : list.InviteTo(added.relay_id);
+        if (!ours && (invite == nullptr || invite->invite.provider != added.owner)) {
+          return Error(kNotOurs);
+        }
+        auto next = WithNodeRelayAdded(list, added);
+        if (!next) {
+          return next.error();
+        }
+        list = std::move(*next);
+        return true;
+      },
+      [&added](OurNodeRelaysList& list) -> Roe<bool> {
+        return std::erase_if(list.relays, [&added](const OurNodeRelay& r) { return r.relay_id == added.relay_id; }) > 0;
+      });
+}
+
+Roe<void> NodeRelaysWorkflow::ConfirmOwner(const RelayId& relay_id) {
+  std::lock_guard change(change_mutex_);
+  if (closed_.load()) {
+    return Error(kClosed);
+  }
+  if (ports_.main_device && !ports_.main_device()) {
+    return Error(RelayListProblemCode(RelayListProblem::NotMainDevice));
+  }
+  const std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  auto confirmed = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+    const auto relay = std::find_if(list.relays.begin(), list.relays.end(),
+                                    [&relay_id](const OurNodeRelay& r) { return r.relay_id == relay_id; });
+    if (relay == list.relays.end() || account.empty() || relay->owner != account) {
+      return Error(kNotListed);
+    }
+    return !std::exchange(relay->owner_confirmed, true); // said already: nothing to write
+  });
+  if (!confirmed) {
+    return confirmed.error();
+  }
+  if (*confirmed && ports_.changed) {
+    ports_.changed(); // the card and the services stay as they are
+  }
+  return {};
 }
 
 Roe<void> NodeRelaysWorkflow::AcceptInvite(const RelayId& relay_id) {
@@ -90,7 +133,7 @@ Roe<void> NodeRelaysWorkflow::AcceptInvite(const RelayId& relay_id) {
   if (!link) {
     return Error(kLinkUnreadable);
   }
-  return Add(*link); // checked over Amp as any relay; its owner's invite admits it
+  return Add(*link, OwnerWord::NotGiven); // checked over Amp as any relay; its owner's invite admits it
 }
 
 Roe<std::string> NodeRelaysWorkflow::LinkText(const RelayId& relay_id) const {
@@ -116,15 +159,44 @@ Roe<void> NodeRelaysWorkflow::Remove(const RelayId& relay_id) {
   if (ports_.main_device && !ports_.main_device()) {
     return Error(RelayListProblemCode(RelayListProblem::NotMainDevice));
   }
-  const OurNodeRelaysList list = store_.List();
-  auto next = WithNodeRelayRemoved(list, relay_id);
-  if (!next) {
-    return next.error();
+  const OurNodeRelaysList listed = store_.List();
+  if (auto trial = WithNodeRelayRemoved(listed, relay_id); !trial) {
+    return trial.error();
   }
-  if (const OurNodeRelay* relay = list.Find(relay_id); relay && ports_.leave) {
-    ports_.leave(*relay);
+  if (ports_.leave) {
+    ports_.leave(*listed.Find(relay_id));
   }
-  return Commit(*next);
+  // What goes, as it is when it goes: the relay with its place, and our invites to it.
+  std::optional<OurNodeRelay> gone;
+  size_t place = 0;
+  std::vector<IssuedInvite> invites;
+  return Commit(
+      [&](OurNodeRelaysList& list) -> Roe<bool> {
+        auto next = WithNodeRelayRemoved(list, relay_id);
+        if (!next) {
+          return next.error();
+        }
+        const OurNodeRelay* const row = list.Find(relay_id);
+        gone = *row;
+        place = static_cast<size_t>(row - list.relays.data());
+        std::copy_if(list.issued.begin(), list.issued.end(), std::back_inserter(invites),
+                     [&relay_id](const IssuedInvite& i) { return i.relay_id == relay_id; });
+        list = std::move(*next);
+        return true;
+      },
+      [&](OurNodeRelaysList& list) -> Roe<bool> {
+        list.relays.insert(list.relays.begin() + static_cast<std::ptrdiff_t>(std::min(place, list.relays.size())),
+                           *gone);
+        for (IssuedInvite& invite : invites) {
+          // One to the same invitee kept meanwhile is the newer one.
+          if (std::none_of(list.issued.begin(), list.issued.end(), [&invite](const IssuedInvite& i) {
+                return i.relay_id == invite.relay_id && i.invitee_account_id == invite.invitee_account_id;
+              })) {
+            list.issued.push_back(std::move(invite));
+          }
+        }
+        return true;
+      });
 }
 
 Roe<void> NodeRelaysWorkflow::SetDelivery(const DeliveryMode mode) {
@@ -135,27 +207,28 @@ Roe<void> NodeRelaysWorkflow::SetDelivery(const DeliveryMode mode) {
   if (ports_.main_device && !ports_.main_device()) {
     return Error(RelayListProblemCode(RelayListProblem::NotMainDevice));
   }
-  OurNodeRelaysList next = store_.List();
-  if (next.delivery == mode) {
+  const DeliveryMode before = store_.List().delivery; // this workflow alone changes it
+  if (before == mode) {
     return {};
   }
-  next.delivery = mode;
-  return Commit(next);
+  const auto set = [](const DeliveryMode to) {
+    return [to](OurNodeRelaysList& list) -> Roe<bool> { return std::exchange(list.delivery, to) != to; };
+  };
+  return Commit(set(mode), set(before));
 }
 
 DeliveryMode NodeRelaysWorkflow::Delivery() const {
   return store_.List().delivery;
 }
 
-Roe<void> NodeRelaysWorkflow::Commit(const OurNodeRelaysList& next) {
-  const OurNodeRelaysList before = store_.List();
-  if (auto kept = store_.Replace(next); !kept) {
+Roe<void> NodeRelaysWorkflow::Commit(const Change& change, const Change& undo) {
+  if (auto kept = store_.Update(change); !kept) {
     return kept.error();
   }
   if (ports_.apply) {
     if (auto applied = ports_.apply(); !applied) {
       logging::getLogger("NodeRelays").warning << "node relays not applied: " << applied.error().message;
-      (void)store_.Replace(before);
+      (void)store_.Update(undo);
       return Error(kNotApplied);
     }
   }
@@ -196,6 +269,7 @@ std::vector<NodeRelayStatus> NodeRelaysWorkflow::Status() const {
                            .relay_id = relay.relay_id,
                            .peer_id = relay.peer_id,
                            .ours = !account.empty() && relay.owner == account,
+                           .owner_confirmed = !account.empty() && relay.owner == account && relay.owner_confirmed,
                            .owner = relay.owner,
                            .registration = relay.registration};
     const auto it =

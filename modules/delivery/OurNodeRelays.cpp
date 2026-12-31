@@ -194,6 +194,9 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     if (!relay.owner.empty()) {
       entry.set("owner", relay.owner);
     }
+    if (relay.owner_confirmed) {
+      entry.set("owner_confirmed", true); // absent: not said yet
+    }
     entry.set("certificate_b64", relay.certificate_b64);
     entry.set("registration", RecordToObject(relay.registration));
     relays.push_back(ObjectValue(std::move(entry)));
@@ -275,6 +278,7 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       }
       relay.relays = mesh::NamedRelays(named, relay.peer_id);
       relay.owner = entry->getString("owner").value_or("");
+      relay.owner_confirmed = !relay.owner.empty() && entry->getIf<bool>("owner_confirmed").value_or(false);
       relay.certificate_b64 = entry->getString("certificate_b64").value_or("");
       if (const Object* record = entry->getObject("registration")) {
         relay.registration = RecordFromObject(*record);
@@ -347,30 +351,26 @@ OurNodeRelaysList OurNodeRelaysStore::List() const {
   return list_;
 }
 
-Roe<void> OurNodeRelaysStore::Replace(const OurNodeRelaysList& list) {
+Roe<bool> OurNodeRelaysStore::Update(const std::function<Roe<bool>(OurNodeRelaysList& list)>& change) {
   std::lock_guard lock(mutex_);
-  OurNodeRelaysList next;
-  next.delivery = list.delivery;
-  next.received = list.received;
-  next.issued = list.issued;
-  for (OurNodeRelay relay : list.relays) {
-    if (next.relays.size() == kMaxOurNodeRelays) {
-      break;
-    }
-    // A record that landed after `list` was taken is never undone by it.
-    if (const OurNodeRelay* kept = list_.Find(relay.relay_id);
-        kept && kept->registration.at_ms > relay.registration.at_ms) {
-      relay.registration = kept->registration;
-    }
-    next.relays.push_back(std::move(relay));
+  OurNodeRelaysList next = list_;
+  if (auto changed = change(next); !changed || !*changed) {
+    return changed;
   }
-  const OurNodeRelaysList before = std::move(list_);
-  list_ = std::move(next);
+  std::swap(list_, next);
   if (auto saved = SaveLocked(); !saved) {
-    list_ = before;
+    list_ = std::move(next);
     return saved.error();
   }
-  return {};
+  return true;
+}
+
+Roe<void> OurNodeRelaysStore::Replace(const OurNodeRelaysList& list) {
+  auto set = Update([&list](OurNodeRelaysList& now) -> Roe<bool> {
+    now = list;
+    return true;
+  });
+  return set ? Roe<void>() : Roe<void>(set.error());
 }
 
 void OurNodeRelaysStore::Record(const std::string& key, const RelayRegistrationRecord& record) {
@@ -380,19 +380,6 @@ void OurNodeRelaysStore::Record(const std::string& key, const RelayRegistrationR
       relay.registration = record;
       if (auto saved = SaveLocked(); !saved) {
         logging::getLogger("OurNodeRelays").warning << "registration not kept: " << saved.error().message;
-      }
-      return;
-    }
-  }
-}
-
-void OurNodeRelaysStore::KeepCertificate(const RelayId& relay_id, const std::string& certificate_b64) {
-  std::lock_guard lock(mutex_);
-  for (OurNodeRelay& relay : list_.relays) {
-    if (relay.relay_id == relay_id && relay.certificate_b64 != certificate_b64) {
-      relay.certificate_b64 = certificate_b64;
-      if (auto saved = SaveLocked(); !saved) {
-        logging::getLogger("OurNodeRelays").warning << "certificate not kept: " << saved.error().message;
       }
       return;
     }

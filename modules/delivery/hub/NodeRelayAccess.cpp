@@ -7,6 +7,8 @@
 #include "core/error/AppError.h"
 #include "core/net/RelayAudience.h"
 #include "core/net/RegistrationSignPayload.h"
+#include "core/net/certificate/RelayOwnership.h"
+#include "core/people/OwnedRelays.h"
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
@@ -185,8 +187,12 @@ std::vector<NodeRelayStatus> NodeRelayAccess::Status() const {
   return workflow_ ? workflow_->Status() : std::vector<NodeRelayStatus>{};
 }
 
-Roe<void> NodeRelayAccess::Add(const std::string& link_text) {
-  return workflow_ ? workflow_->Add(link_text) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+Roe<void> NodeRelayAccess::Add(const std::string& link_text, const OwnerWord word) {
+  return workflow_ ? workflow_->Add(link_text, word) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<void> NodeRelayAccess::ConfirmOwner(const RelayId& relay_id) {
+  return workflow_ ? workflow_->ConfirmOwner(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<void> NodeRelayAccess::Remove(const RelayId& relay_id) {
@@ -763,6 +769,18 @@ std::string NodeRelayAccess::OwnerAt(const std::string& key) const {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   const OurNodeRelay* relay = list.FindKey(key);
   return relay ? relay->owner : std::string();
+}
+
+bool NodeRelayAccess::OwnedBothWays(const RelayId& relay_id, const AccountCard& card) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (relay == nullptr) {
+    return false;
+  }
+  const RelayCertificateCheck kept =
+      ReceiveRelayCertificateB64(relay->certificate_b64, relay_id, util::NowUnixMs(), kRelayCertificateVersion2);
+  const auto owned = ReadOwnedRelays(card.ext);
+  return kept.accepted() && owned && OwnsRelayBothWays(card.keys.account_id, *owned, *kept.certificate);
 }
 
 std::vector<RelayId> NodeRelayAccess::OwnedBy(const std::string& account_id) const {
