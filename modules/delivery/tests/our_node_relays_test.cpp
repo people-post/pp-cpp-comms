@@ -98,6 +98,25 @@ TEST(OurNodeRelaysTest, TheRelaysItsLinkNamesReadBackAsTheMeshKeepsThem) {
   EXPECT_EQ(read->relays.at(0).relays, (std::vector<std::string>{relay_a, relay_b}));
 }
 
+// The person's word for a relay of theirs is kept with its row; a file without the field (an app from before it wrote
+// it) reads as not said yet, in the same schema.
+TEST(OurNodeRelaysTest, TheOwnersWordIsKeptAndItsAbsenceReadsAsNotSaid) {
+  OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
+  ASSERT_FALSE(list.relays[0].owner.empty());
+  const std::string not_said = OurNodeRelaysToJson(list);
+  EXPECT_EQ(not_said.find("owner_confirmed"), std::string::npos);
+  EXPECT_FALSE(OurNodeRelaysFromJson(not_said).value().relays.at(0).owner_confirmed);
+
+  list.relays[0].owner_confirmed = true;
+  const std::string said = OurNodeRelaysToJson(list);
+  EXPECT_EQ(OurNodeRelaysFromJson(said), list);
+  EXPECT_NE(said.find("\"schema_version\":1"), std::string::npos) << "an app from before the field reads the list too";
+
+  list.relays[0].owner.clear();
+  EXPECT_FALSE(OurNodeRelaysFromJson(OurNodeRelaysToJson(list)).value().relays.at(0).owner_confirmed)
+      << "no owner named: nothing to confirm";
+}
+
 TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
   OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
   list.relays[0].registration = RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered,

@@ -14,6 +14,7 @@
 #include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/RelayStoreTransfer.h"
+#include "core/people/AccountCard.h"
 
 #include <functional>
 #include <memory>
@@ -65,8 +66,14 @@ public:
   // --- What a page calls. With no profile open a change says NodeRelaysWorkflow::kClosed and a list is empty ---------
   /** Our node relays, each with its state. */
   std::vector<NodeRelayStatus> Status() const;
-  /** NodeRelaysWorkflow::Add, Remove, LinkText and SetDelivery. Add and Remove block: a worker. */
-  Roe<void> Add(const std::string& link_text);
+  /**
+   * NodeRelaysWorkflow::Add, ConfirmOwner, Remove, LinkText and SetDelivery. Add and Remove block: a worker. A relay
+   * whose certificate names our account is added only with the person's word that it is theirs (`word`); without it Add
+   * says NodeRelaysWorkflow::kOwnerWordNeeded and nothing is written: ask, then add again. For a claim code, ask before
+   * the claim. When Add says relay_already_listed for one of ours, a word given goes through ConfirmOwner.
+   */
+  Roe<void> Add(const std::string& link_text, OwnerWord word);
+  Roe<void> ConfirmOwner(const RelayId& relay_id);
   Roe<void> Remove(const RelayId& relay_id);
   Roe<std::string> LinkText(const RelayId& relay_id) const;
   Roe<void> SetDelivery(DeliveryMode mode);
@@ -116,6 +123,15 @@ public:
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
   /** The owner of our relay of `key` (NodeRelayKey), as its Add checked it; "" for one not ours. */
   std::string OwnerAt(const std::string& key) const;
+  /**
+   * The account of `card` owns the listed relay `relay_id`, both ways (pp-specs contracts/relay/NODE_RELAY_RECORDS.md
+   * § Ownership): its card's `owned_relays` lists the relay, and the relay's certificate names it. The certificate is
+   * the one accepted when the relay was added; the relay is not asked again. `card` is one the caller has checked (a
+   * kept card). False when either half is missing, the relay is not listed, or the certificate does not read or has
+   * expired: a newer certificate is read only when the relay is removed and added again. For our own account it is no
+   * word of the person's: NodeRelayStatus::owner_confirmed is. Any thread.
+   */
+  bool OwnedBothWays(const RelayId& relay_id, const AccountCard& card) const;
   /** How contacts deliver to us (our card's `delivery`). */
   DeliveryMode Delivery() const;
   /**

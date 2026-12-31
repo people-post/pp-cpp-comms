@@ -201,7 +201,9 @@ TEST_F(NodeRelayRulesTest, WithNoProfileOpenEveryChangeSaysTheListIsClosedAndThe
     ASSERT_FALSE(refused) << what;
     EXPECT_EQ(refused.error().message, NodeRelaysWorkflow::kClosed) << what;
   };
-  closed(runtimes_.relays.NodeRelays().Add("a link"), "add");
+  closed(runtimes_.relays.NodeRelays().Add("a link", OwnerWord::NotGiven), "add");
+  closed(runtimes_.relays.NodeRelays().Add("a link", OwnerWord::Mine), "add ours");
+  closed(runtimes_.relays.NodeRelays().ConfirmOwner(relay_id_), "confirm owner");
   closed(runtimes_.relays.NodeRelays().Remove(relay_id_), "remove");
   closed(runtimes_.relays.NodeRelays().LinkText(relay_id_), "link text");
   closed(runtimes_.relays.NodeRelays().SetDelivery(DeliveryMode{}), "delivery");
