@@ -108,9 +108,12 @@ std::unique_ptr<PeerPorts> AmpPeerPorts(pp::amp::AmpRuntime& runtime);
 /**
  * Who a key names on the mesh, and how each may be reached: an account's devices (its kept card, the addresses its
  * contact listed), the disclosure gate (PeerAccess's). A transport opens by PeerId only. Empty functions: the key is
- * the PeerId, reached fully.
+ * the PeerId, reached over a link that is up and no other way (whoever may dial says so: `Itself`).
  */
 struct PeerTargets {
+  /** Every key is its own PeerId, reached as `reach`: for a caller that has judged who its peers are. */
+  static PeerTargets Itself(PeerReach reach);
+
   /** The PeerIds `key` names, best first (an account's devices; a PeerId itself). */
   std::function<std::vector<std::string>(const std::string& key)> peer_ids_of;
   /** How `peer_id` (one of `key`'s) may be reached. */

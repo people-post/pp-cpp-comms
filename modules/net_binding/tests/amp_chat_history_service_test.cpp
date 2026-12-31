@@ -165,7 +165,7 @@ protected:
         ports_a_->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
         *data_->psk_store, keys_resolver_, std::move(worker));
     client->SetLocalPeerIdForTest(mesh_->peer_id_a);
-    peer_rpc::PeerTargets targets;
+    peer_rpc::PeerTargets targets = peer_rpc::PeerTargets::Itself(peer_rpc::PeerReach::Full);
     targets.peer_ids_of = [this](const std::string& key) {
       return key == data_->identity->Get()->account_id ? std::vector<std::string>{mesh_->peer_id_b}
                                                        : std::vector<std::string>{key};

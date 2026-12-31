@@ -97,7 +97,8 @@ public:
   /** A second passed (the hub's 1 s tick): what the network keeps by time moves on. Records' thread. */
   virtual void SecondPassed() = 0;
   /**
-   * Reach the device `peer_id` with no link up, through the node it is parked on: `done(true)` once it can be opened.
+   * Reach the device `peer_id` with no link up, through the node it is parked on: `done(true)` once it can be opened. A
+   * device that may not learn our address is reached through the node only.
    * Any thread; `done` runs on a worker (the attach's `worker_post`, else the app's workers), never on the network's
    * lane, so it may do slow work and call the bundle.
    */

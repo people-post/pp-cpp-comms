@@ -49,6 +49,8 @@ protected:
         ports_a_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
     b_chat_ = std::make_unique<AmpDirectChatTransport>(
         ports_b_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
+    a_chat_->SetTargets(PeerTargets::Itself(PeerReach::Full));
+    b_chat_->SetTargets(PeerTargets::Itself(PeerReach::Full));
     a_chat_->Start();
     b_chat_->Start();
   }
@@ -108,7 +110,7 @@ TEST_F(AmpDirectChatTransportTest, AnAccountIsReachedThroughItsKnownDevices) {
     cv.notify_one();
   });
   EXPECT_FALSE(a_chat_->IsPeerReachable("account:bob")) << "no devices known yet";
-  PeerTargets targets;
+  PeerTargets targets = PeerTargets::Itself(PeerReach::Full);
   targets.peer_ids_of = [this](const std::string& key) {
     return key == "account:bob" ? std::vector<std::string>{harness_->peer_id_b} : std::vector<std::string>{key};
   };
@@ -140,9 +142,7 @@ TEST_F(AmpDirectChatTransportTest, FailuresCarryTheirCode) {
 // A peer outside the audience is reached only over a link already up: with none, the send says NoAddress at once and
 // nothing is dialed; once a link is up (the peer reached us), the send goes over it.
 TEST_F(AmpDirectChatTransportTest, APeerReachedOnlyOverAnExistingLinkIsNeverDialed) {
-  PeerTargets gated;
-  gated.reach_of = [](const std::string&, const std::string&) { return PeerReach::ExistingLinkOnly; };
-  a_chat_->SetTargets(gated);
+  a_chat_->SetTargets(PeerTargets::Itself(PeerReach::ExistingLinkOnly));
   EXPECT_FALSE(a_chat_->IsPeerReachable(harness_->peer_id_b)) << "an address it may not dial";
   const auto refused = test::SendAndWait(*a_chat_, harness_->peer_id_b, MakeTestEnvelope("msg-4", "x"),
                                          [this] { harness_->PumpBoth(); });

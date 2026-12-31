@@ -94,14 +94,40 @@ public:
       post = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
     }
     // The answer comes on the mesh's lane: the caller's continuation goes to a worker, never runs there.
-    connectivity_.TryEnsurePeerReachableAsync(
-        peer_id, [post = std::move(post), on_done = std::move(done)](mesh::CircuitReachRoe reached) mutable {
-          const bool ok = static_cast<bool>(reached);
-          post([on_done = std::move(on_done), ok]() { on_done(ok); });
-        });
+    auto answer = [post = std::move(post), on_done = std::move(done)](const mesh::CircuitReachRoe& reached) {
+      post([on_done, ok = static_cast<bool>(reached)]() { on_done(ok); });
+    };
+    // Judged by the device: the account it says it is of is not proved here.
+    if (peers_.ReachOf(peer_id, peer_id) == PeerReach::Full) {
+      connectivity_.TryEnsurePeerReachableAsync(peer_id, std::move(answer));
+    } else {
+      ReachOverARelay(peer_id, std::move(answer));
+    }
   }
 
 private:
+  /** Outside the audience: a circuit through a relay, which shows neither end the other's address; never a punch. */
+  void ReachOverARelay(const std::string& peer_id, mesh::CircuitReachDone done) {
+    const auto unavailable = [](const mesh::CircuitReachDone& on_done) {
+      on_done(mesh::CircuitReachFailure::Of(mesh::CircuitReachErr::Unavailable, "no circuit reach"));
+    };
+    std::shared_ptr<pp::SerialExecutor> lane = connectivity_.Lane();
+    if (!lane) {
+      unavailable(done);
+      return;
+    }
+    // The circuit reach is read on the lane, where a rewire replaces it; a task posted before one touches nothing.
+    lane->Post([connectivity = &connectivity_, token = connectivity_.ObjectsToken(),
+                snapshot = connectivity_.ObjectsSnapshot(), peer_id, unavailable, done = std::move(done)]() mutable {
+      mesh::ICircuitHopReach* circuit = pp::Lifetime::Alive(token, snapshot) ? connectivity->CircuitReach() : nullptr;
+      if (!circuit) {
+        unavailable(done);
+        return;
+      }
+      circuit->TryEnsureCircuitOnlyAsync(peer_id, std::move(done), {});
+    });
+  }
+
   mesh::MeshConnectivity& connectivity_;
   const mesh::AddressDisclosureGate* gate_;
   /** The node the transports' ports are on, from an attach that succeeded to Detach. */

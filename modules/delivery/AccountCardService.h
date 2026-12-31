@@ -34,7 +34,8 @@ public:
   void SetAudience(std::function<Audience()> audience) { audience_ = std::move(audience); }
   /**
    * Make a device reachable when no link to it is up (a circuit through the seed it is parked on, then a
-   * punch): `done(true)` once a link is up. Without it, only devices already linked are asked.
+   * punch when it may learn our address): `done(true)` once a link is up. Without it, only devices already linked are
+   * asked.
    */
   void SetReach(std::function<void(const std::string& peer_id, std::function<void(bool reached)> done)> reach) {
     reach_ = std::move(reach);

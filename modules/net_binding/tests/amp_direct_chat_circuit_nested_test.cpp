@@ -82,6 +82,8 @@ protected:
         ports_a_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
     b_chat_ = std::make_unique<AmpDirectChatTransport>(
         ports_b_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
+    a_chat_->SetTargets(PeerTargets::Itself(PeerReach::Full));
+    b_chat_->SetTargets(PeerTargets::Itself(PeerReach::Full));
     a_chat_->Start();
     b_chat_->Start();
   }

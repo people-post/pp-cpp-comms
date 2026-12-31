@@ -193,6 +193,12 @@ std::unique_ptr<PeerPorts> AmpPeerPorts(pp::amp::AmpRuntime& runtime) {
   return std::make_unique<AmpPorts>(runtime);
 }
 
+PeerTargets PeerTargets::Itself(const PeerReach reach) {
+  PeerTargets targets;
+  targets.reach_of = [reach](const std::string&, const std::string&) { return reach; };
+  return targets;
+}
+
 std::vector<std::string> PeerTargets::PeerIdsOf(const std::string& key) const {
   if (key.empty()) {
     return {};
@@ -201,7 +207,7 @@ std::vector<std::string> PeerTargets::PeerIdsOf(const std::string& key) const {
 }
 
 PeerReach PeerTargets::ReachOf(const std::string& key, const std::string& peer_id) const {
-  return reach_of ? reach_of(key, peer_id) : PeerReach::Full;
+  return reach_of ? reach_of(key, peer_id) : PeerReach::ExistingLinkOnly;
 }
 
 bool PeerTargets::Linked(const pp::amp::AmpGuest& guest, const std::string& peer_id) {

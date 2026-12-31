@@ -400,17 +400,31 @@ TEST_F(PeerAccessTest, WarmingMarksTheResolvedPeerIdsAndDialsOnlyThoseItMayReach
   ASSERT_TRUE(reach_.Attach(node_.get()));
   reach_.RegisterEndpoints("account:bob", {public_});
   reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
-  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_})) << "the warm mark goes on the device's link";
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::RetryAsked);
+  EXPECT_TRUE(node_->record.warmed.empty()) << "outside the audience, with no link: nothing to keep warm";
   EXPECT_TRUE(node_->record.prefetched.empty()) << "outside the audience: never dialed";
+  EXPECT_TRUE(node_->record.tried_now.empty());
   mesh::AddressDisclosurePolicy policy;
   policy.contacts = {"account:bob"};
   gate.Publish(policy);
   reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_})) << "the warm mark goes on the device's link";
   EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
 
   reach_.Detach();
   reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_EQ(node_->record.prefetched.size(), 1u) << "detached: nothing to warm";
+}
+
+// A peer outside the audience that has a link with us is kept warm on it, and not dialed.
+TEST_F(PeerAccessTest, ALinkThatIsUpIsWarmedWhoeverItIsWith) {
+  mesh::AddressDisclosureGate gate;
+  reach_.SetAddressDisclosure(&gate);
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  Link();
+  reach_.NoteDirectChat(bob_, DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_}));
+  EXPECT_TRUE(node_->record.prefetched.empty());
 }
 
 // A message over a link keeps a warm mark; on its own it marks and dials nobody (only an opened chat does).

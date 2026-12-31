@@ -50,10 +50,21 @@ struct PeerRpcFailure : pp::CodedFailure<PeerRpcErr> {
 
 using PeerRpcRoe = pp::ResultOrError<std::vector<uint8_t>, PeerRpcFailure>;
 
+/** A PeerReach its caller said: there is none by default, so a request that says none does not compile. */
+class StatedPeerReach {
+public:
+  StatedPeerReach(PeerReach reach) : reach_(reach) {} // NOLINT(google-explicit-constructor): it is a PeerReach
+  operator PeerReach() const { return reach_; }       // NOLINT(google-explicit-constructor)
+
+private:
+  PeerReach reach_;
+};
+
 struct PeerRpcRequest {
   /** Opens go by PeerId only (PeerTargets resolves a key first). */
   std::string peer_id;
-  PeerReach reach = PeerReach::Full;
+  /** Whether the peer may be dialed, and so learn our address, or is asked over a link that is up only. */
+  StatedPeerReach reach;
   /** Sent in order once the channel opens (most requests are one frame; a blob push is its request, then its bytes). */
   std::vector<std::vector<uint8_t>> frames;
   /** The whole request: the open (its reach included) and the answer. */
