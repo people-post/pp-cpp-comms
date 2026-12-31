@@ -219,7 +219,8 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   workflow.NotePolled(status[0].key, true);
   EXPECT_TRUE(workflow.Status()[0].reachable);
 
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, RelayListProblemCode(RelayListProblem::AlreadyListed))
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message,
+            RelayListProblemCode(RelayListProblem::AlreadyListed))
       << "listed: nothing is asked of the person";
   EXPECT_TRUE(list.relays[0].relays.empty()) << "its link names no relays";
   EXPECT_EQ(asked_.size(), 1u) << "the list's refusal before asking the relay";
@@ -227,31 +228,35 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
 
 TEST_F(NodeRelaysWorkflowTest, WhatIsNotOursOrNotProvenIsRefusedWithItsCode) {
   NodeRelaysWorkflow workflow(store_, Ports());
-  EXPECT_EQ(workflow.Add("no link here").error().message, NodeRelaysWorkflow::kLinkUnreadable);
+  EXPECT_EQ(workflow.Add("no link here", OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kLinkUnreadable);
 
   relay_.owner = "account:friend";
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kNotOurs) << "a friend's: an invite";
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kNotOurs)
+      << "a friend's: an invite";
   relay_.owner = "";
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kNotOurs) << "no owner";
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kNotOurs)
+      << "no owner";
 
   relay_.owner = kMe;
   identity_error_ = AppError::Network(Err::Network::Timeout, "no answer in time");
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kUnreachable);
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kUnreachable);
   identity_error_ = AppError::Network(Err::Network::RelayIdentityUnavailable, "another PeerId");
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kIdentityUnavailable);
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kIdentityUnavailable);
   EXPECT_TRUE(store_.List().relays.empty());
   EXPECT_EQ(applied_, 0);
 
   main_ = false;
   identity_error_ = Error("");
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, RelayListProblemCode(RelayListProblem::NotMainDevice));
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message,
+            RelayListProblemCode(RelayListProblem::NotMainDevice));
 }
 
 TEST_F(NodeRelaysWorkflowTest, AFriendsRelayIsAddedFromItsOwnersInvite) {
   relay_.owner = "account:friend";
   NodeRelaysWorkflow workflow(store_, Ports());
   EXPECT_EQ(workflow.AcceptInvite(relay_.Set().Id()).error().message, NodeRelaysWorkflow::kNoInvite);
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kNotOurs) << "no invite held";
+  EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kNotOurs)
+      << "no invite held";
 
   OurNodeRelaysList list = store_.List();
   list.received.push_back(ReceivedInvite{
@@ -273,7 +278,6 @@ TEST_F(NodeRelaysWorkflowTest, AFriendsRelayIsAddedFromItsOwnersInvite) {
 // A relay whose certificate names our account is added with the person's word that it is theirs, and only so.
 TEST_F(NodeRelaysWorkflowTest, OurRelayIsAddedOnlyWithThePersonsWord) {
   NodeRelaysWorkflow workflow(store_, Ports());
-  EXPECT_EQ(workflow.Add(relay_.Link()).error().message, NodeRelaysWorkflow::kOwnerWordNeeded) << "not asked";
   EXPECT_EQ(workflow.Add(relay_.Link(), OwnerWord::NotGiven).error().message, NodeRelaysWorkflow::kOwnerWordNeeded);
   ExpectNothingWritten("");
   EXPECT_FALSE(fs::exists(dir_ / "our_node_relays.json"));
