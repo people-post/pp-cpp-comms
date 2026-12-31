@@ -9,6 +9,7 @@
 #include "common/Error.h"
 
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -142,14 +143,19 @@ public:
   OurNodeRelaysList Load();
   OurNodeRelaysList List() const;
   /**
-   * Keeps `list` (at most four; the first four kept); a relay listed before keeps a newer registration record. Refused
-   * for a newer app's file (kNodeRelaysNewerApp).
+   * How the list is changed: `change` gets it as it is now, under the store's lock, and changes its own part; what
+   * others changed before stays. It answers true to keep the change, false when there is nothing to change (nothing is
+   * written). Its error, a newer app's file (kNodeRelaysNewerApp) or a file that could not be written leaves the list as
+   * it was. `change` is quick and calls no one: not this store, no port. Answers what `change` answered.
+   */
+  Roe<bool> Update(const std::function<Roe<bool>(OurNodeRelaysList& list)>& change);
+  /**
+   * Sets the whole list, whatever it is now: a test's start. A list read earlier and put back would undo what landed
+   * since; product code uses Update.
    */
   Roe<void> Replace(const OurNodeRelaysList& list);
   /** Keeps what the relay of `key` (NodeRelayKey) answered our registration with; nothing when it is not ours. */
   void Record(const std::string& key, const RelayRegistrationRecord& record);
-  /** Keeps a newer certificate the relay proved (a new transport key: a higher sequence). */
-  void KeepCertificate(const RelayId& relay_id, const std::string& certificate_b64);
 
 private:
   Roe<void> SaveLocked() const;

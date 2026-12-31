@@ -138,8 +138,13 @@ public:
   static constexpr const char* kClosed = "relay_list_closed";
 
 private:
-  /** Keeps `next`, then the services follow; undone when they do not. */
-  Roe<void> Commit(const OurNodeRelaysList& next);
+  /** A change of the list, made on the list as it is then (OurNodeRelaysStore::Update). */
+  using Change = std::function<Roe<bool>(OurNodeRelaysList& list)>;
+  /**
+   * Makes `change`, then the services follow. When they do not, `undo` takes back what `change` did and nothing else: an
+   * invite or a registration's answer that landed meanwhile stays.
+   */
+  Roe<void> Commit(const Change& change, const Change& undo);
 
   OurNodeRelaysStore& store_;
   Ports ports_;
