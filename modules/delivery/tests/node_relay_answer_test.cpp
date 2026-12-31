@@ -80,7 +80,7 @@ private:
   std::vector<std::string> sent_;
 };
 
-/** Links to `linked`'s devices; each takes what it is sent. */
+/** Links to `linked`'s devices; each takes what it is sent, at once or, held, when released. */
 class Links final : public IDirectMessageClient {
 public:
   void Link(const std::string& key) {
@@ -97,8 +97,27 @@ public:
     {
       std::lock_guard lock(mu_);
       sent_.push_back(key + " " + envelope.message_id);
+      if (held_) {
+        waiting_.push_back(std::move(on_done));
+        return;
+      }
     }
     on_done(DirectSendRoe());
+  }
+  void Hold() {
+    std::lock_guard lock(mu_);
+    held_ = true;
+  }
+  void Release() {
+    std::vector<std::function<void(DirectSendRoe)>> waiting;
+    {
+      std::lock_guard lock(mu_);
+      held_ = false;
+      waiting.swap(waiting_);
+    }
+    for (const auto& on_done : waiting) {
+      on_done(DirectSendRoe());
+    }
   }
   std::vector<std::string> Sent() const {
     std::lock_guard lock(mu_);
@@ -107,6 +126,8 @@ public:
 
 private:
   mutable std::mutex mu_;
+  bool held_ = false;
+  std::vector<std::function<void(DirectSendRoe)>> waiting_;
   std::vector<std::string> linked_;
   std::vector<std::string> sent_;
 };
@@ -165,6 +186,15 @@ protected:
     request.group_member = member;
     request.copy_device = member.empty() ? "relay" : "";
     return request;
+  }
+
+  /** Carol's message `id`, in her chat: no relay knows her, and she has no node relay. */
+  static DeliveryRequest ToCarol(const std::string& id) {
+    DeliveryRequest message = Message(id);
+    message.thread_id = "t2";
+    message.envelope.recipient_account_id = "account:carol";
+    message.relay_recipient = message.amp_fallback_key = "account:carol";
+    return message;
   }
 
   void Drain() { ASSERT_TRUE(AppRuntime::DrainWorkersThenUI()); }
@@ -359,17 +389,156 @@ TEST_F(NodeRelayAnswerTest, ARetriedMessageAndTheOneBehindItEndWithThemToo) {
   EXPECT_TRUE(Outcomes()[2].ok);
 }
 
+// A retry goes on with its other chats while one waits for them; that chat's own next message goes when it ended, and
+// nothing passes it meanwhile.
+TEST_F(NodeRelayAnswerTest, ARetryHoldsOnlyTheChatThatWaits) {
+  https_->Next(Down());
+  first_->Next(Down()); // no relay took the first try
+  second_->Next(Down());
+  Outbox().Send(Message("b1"));
+  Outbox().Send(Message("b2"));
+  Drain();
+  RunNodeCopies();
+  https_->Next(Down());
+  Outbox().Send(ToCarol("c1"));
+  Outbox().Send(ToCarol("c2"));
+  Drain();
+  const size_t before = Outcomes().size();
+
+  Outbox().Retry();
+  Drain();
+  EXPECT_TRUE(Outbox().SendStartedMs("b1")) << "waits";
+  ASSERT_EQ(Outcomes().size(), before + 2) << "the other chat's went on meanwhile, in order";
+  EXPECT_EQ(Outcomes()[before].message_id, "c1");
+  EXPECT_EQ(Outcomes()[before + 1].message_id, "c2");
+  Outbox().Send(Message("b3"));
+  Outbox().Retry(); // another one meanwhile
+  Drain();
+  EXPECT_EQ(NodeCopiesWaiting(), 1u) << "b1's; none behind it was sent";
+
+  for (int i = 0; i < 3; ++i) {
+    RunNodeCopies();
+  }
+  ASSERT_EQ(Outcomes().size(), before + 5);
+  EXPECT_EQ(Outcomes()[before + 2].message_id, "b1");
+  EXPECT_EQ(Outcomes()[before + 3].message_id, "b2");
+  EXPECT_EQ(Outcomes()[before + 4].message_id, "b3");
+  EXPECT_EQ(first_->Sent(), (std::vector<std::string>{"b1", "b1", "b2", "b3"}));
+}
+
+// A message in two records: one is to be tried again, the other waits. The next message stays behind the first of them,
+// whichever ends first, the wait or the retry's other chats.
+TEST_F(NodeRelayAnswerTest, WhatIsToBeTriedAgainStillHoldsTheChatWhenTheWaitEnded) {
+  for (const bool others_last : {false, true}) {
+    SCOPED_TRACE(others_last);
+    const std::string id = others_last ? "n" : "m";
+    for (int n = 0; n < 2; ++n) {
+      https_->Next(Down());
+      first_->Next(Down());
+      second_->Next(Down());
+      Outbox().Send(Message(id + "1"));
+    }
+    Outbox().Send(Message(id + "2"));
+    Drain();
+    if (others_last) {
+      https_->Next(Down());
+      DeliveryRequest one = ToCarol("c1"); // one copy: tried again over its device's link first
+      one.envelope.body.e2e.copies.resize(1);
+      one.envelope.body.e2e.copies[0].recipient_device = "tablet";
+      Outbox().Send(std::move(one));
+      Drain();
+      links_->Link("tablet");
+      links_->Hold(); // it stays on its way there
+    }
+    RunNodeCopies();
+    const size_t tried = https_->Sent().size();
+    https_->Next(Down()); // the first record again; the second is not known there, and waits
+    Outbox().Retry();
+    Drain();
+    RunNodeCopies();
+    RunNodeCopies();
+    EXPECT_EQ(https_->Sent().size(), tried + 2);
+    const std::vector<std::string> sent = https_->Sent();
+    EXPECT_EQ(std::count(sent.begin(), sent.end(), id + "2"), 0) << "not tried";
+    EXPECT_TRUE(Outbox().SendStartedMs(id + "2"));
+    if (others_last) {
+      EXPECT_EQ(links_->Sent(), std::vector<std::string>{"tablet c1"});
+    }
+    links_->Release();
+    Drain();
+    Outbox().Retry();
+    for (int i = 0; i < 3; ++i) {
+      Drain();
+      RunNodeCopies();
+    }
+    EXPECT_FALSE(Outbox().SendStartedMs(id + "1"));
+    EXPECT_FALSE(Outbox().SendStartedMs(id + "2"));
+    EXPECT_EQ(https_->Sent().back(), id + "2");
+  }
+}
+
+// Its chat goes on after a cancel, for a first send and for one tried again.
 TEST_F(NodeRelayAnswerTest, CancelledWhileItWaitsNothingIsToldAndTheNextGoes) {
+  for (const bool retried : {false, true}) {
+    SCOPED_TRACE(retried);
+    if (retried) {
+      https_->Next(Down());
+      first_->Next(Down());
+      second_->Next(Down());
+    }
+    Outbox().Send(Message("m1"));
+    Outbox().Send(Message("m2"));
+    Drain();
+    if (retried) {
+      RunNodeCopies();
+      Outbox().Retry();
+      Drain();
+    }
+    const size_t before = Outcomes().size();
+    Outbox().Cancel("m1");
+    for (int i = 0; i < 3; ++i) {
+      RunNodeCopies();
+    }
+    ASSERT_EQ(Outcomes().size(), before + 1);
+    EXPECT_EQ(Outcomes().back().message_id, "m2");
+    EXPECT_TRUE(Outcomes().back().ok);
+  }
+}
+
+TEST_F(NodeRelayAnswerTest, CancelledWhileItWaitsItGoesOverNoLink) {
+  links_->Link("phone");
+  first_->Next(Down());
+  second_->Next(Down());
   Outbox().Send(Message("m1"));
   Drain();
   Outbox().Cancel("m1");
-  Outbox().Send(Message("m2"));
-  for (int i = 0; i < 3; ++i) {
-    Drain();
-    RunNodeCopies();
-  }
+  RunNodeCopies();
+  EXPECT_EQ(first_->Sent().size() + second_->Sent().size(), 2u) << "refused by both";
+  EXPECT_TRUE(links_->Sent().empty());
+  EXPECT_TRUE(Outcomes().empty());
+  EXPECT_FALSE(Outbox().SendStartedMs("m1")) << "ended";
+}
+
+// One that takes it after the wait: the message failed, and sent again it goes to that relay, not to the one that did
+// not answer.
+TEST_F(NodeRelayAnswerTest, SentAgainAfterALateAnswerItGoesToThatRelayFirst) {
+  Outbox().SetNodeRelayAnswerWaitForTest(std::chrono::milliseconds(1));
+  Outbox().Send(Message("m1"));
+  ASSERT_TRUE(Ended("m1"));
+  first_->Next(Down());
+  RunNodeCopies();
+  ASSERT_EQ(second_->Sent().size(), 1u) << "taken there, late";
   ASSERT_EQ(Outcomes().size(), 1u);
-  EXPECT_EQ(Outcomes()[0].message_id, "m2");
+  EXPECT_FALSE(Outcomes()[0].ok);
+
+  Outbox().SetNodeRelayAnswerWaitForTest(DeliveryOutbox::kNodeRelayAnswerWait);
+  Outbox().Send(Message("m1"));
+  Drain();
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), 2u);
+  EXPECT_TRUE(Outcomes()[1].ok);
+  EXPECT_EQ(first_->Sent().size(), 1u) << "not asked again";
+  EXPECT_EQ(second_->Sent().size(), 2u);
 }
 
 TEST_F(NodeRelayAnswerTest, AnAnswerAfterTheOutboxIsGoneReachesNothing) {

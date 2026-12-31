@@ -149,7 +149,9 @@ public:
   void SetDirectSendTimeoutForTest(const std::chrono::milliseconds timeout) { direct_send_timeout_ = timeout; }
   /**
    * How long a message whose recipient no https relay knows waits for the recipient's node relays' answer: room for one
-   * relay's identity check and its answer, each at its own deadline (AmpRelayTransport), and a little more.
+   * relay's identity check and its answer, each at its own deadline (AmpRelayTransport), and a little more. A relay that
+   * takes it later than that, asked after others that did not answer, leaves the message failed; sent again, it goes to
+   * that relay first (RelayHealth).
    */
   static constexpr std::chrono::milliseconds kNodeRelayAnswerWait{20000};
   void SetNodeRelayAnswerWaitForTest(const std::chrono::milliseconds wait) { node_relay_answer_wait_ = wait; }
@@ -201,6 +203,18 @@ private:
   bool WaitsBehindEarlierLocked(const std::string& thread_id, const std::string& message_id) const;
   /** The lane an item keeps its order in: its 1:1 chat, or its group member in a group. */
   static std::string OrderLane(const Pending& item);
+  /** What one Retry sends again, one item after another; no other batch runs its lanes meanwhile. */
+  struct RetryBatch {
+    std::vector<std::string> lanes;
+    std::vector<Pending> pending;
+    /** Queued again when it ends: failed and to be tried later, or untried behind one that was. */
+    std::vector<Pending> still_pending;
+    /** A lane whose item failed and is tried again later, and that message: its later items wait, untried, behind it. */
+    std::unordered_map<std::string, std::string> blocked;
+  };
+  void RunBatch(RetryBatch run);
+  /** `lane` out of `batch`, with its items from `from` on, as a batch of its own: what waits for one of its sends. */
+  static RetryBatch TakeLane(RetryBatch& batch, size_t from, const std::string& lane);
   /** A retry batch ended: its lanes free, what it queued again back in the queue, waiting followers sent. */
   void EndBatch(const std::vector<std::string>& lanes, std::vector<Pending> still_pending);
   /** One request of `message_id` ended (with its last, the record of a cancel). Holds `mutex_`. */
@@ -239,7 +253,8 @@ private:
   };
   /**
    * The end of such a send. The recipient's node relays were left a copy: their answer first, for
-   * node_relay_answer_wait_ at most; delivered by relay when one took it. Else over links (EndOverLinks).
+   * node_relay_answer_wait_ at most; delivered by relay when one took it. Else over links (EndOverLinks). Only its own
+   * chat's later messages wait for that: a retry's other chats go on.
    */
   void EndUnknownRecipient(UnknownRecipient send);
   void EndOverLinks(UnknownRecipient send);

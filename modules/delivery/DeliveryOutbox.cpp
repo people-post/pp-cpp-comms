@@ -511,17 +511,19 @@ void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
       node_relay_answer_wait_, [] { return false; },
       lifetime_.Bind([this, send = std::move(send)](const bool taken) { // it may be answered after this is gone
         AppRuntime::PostWorkerNormal(lifetime_.Bind([this, send, taken] {
+          if (EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
+            send.after(); // cancelled while it waited: over no link either
+            return;
+          }
           if (!taken) {
             EndOverLinks(send);
             return;
           }
-          if (!EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
-            DeliveryOutcome outcome = send.outcome;
-            outcome.ok = true;
-            outcome.transport = MessageTransport::Relay;
-            outcome.relay_recipient = send.recipient;
-            Finish(std::move(outcome));
-          }
+          DeliveryOutcome outcome = send.outcome;
+          outcome.ok = true;
+          outcome.transport = MessageTransport::Relay;
+          outcome.relay_recipient = send.recipient;
+          Finish(std::move(outcome));
           send.after();
         }));
       })));
@@ -794,124 +796,147 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
     EndBatch(lanes, {});
     return;
   }
-  AppRuntime::PostWorkerNormal([this, lanes, pending = std::move(pending)]() mutable {
-    // As a first send's: the batch's outcomes are written before the app may be suspended.
-    auto background = std::make_shared<BackgroundActivity>("message retry");
-    // No relay set (yet): each item still counts the try (try_relay: "Relay client not configured"), so one never waits
-    // forever on a relay that does not come — it fails once its retries are used up.
-    auto still_pending = std::make_shared<std::vector<Pending>>();
-    // A lane whose item failed and is tried again later: its later items wait, untried, behind it.
-    auto blocked = std::make_shared<std::unordered_map<std::string, std::string>>(); // lane -> the failed message
-    // Held by this call and by each send still in flight; it reaches itself only weakly. A strong
-    // self-capture was a cycle that kept every batch's closure alive after it ended.
-    auto process = std::make_shared<std::function<void(size_t)>>();
-    *process = [this, lanes, pending = std::move(pending), still_pending, blocked, background,
-                weak_process = std::weak_ptr<std::function<void(size_t)>>(process)](size_t index) mutable {
-      const auto process = weak_process.lock();
-      if (!process) {
-        return;
-      }
-      if (index >= pending.size()) {
-        EndBatch(lanes, std::move(*still_pending));
-        return;
-      }
-      Pending item = std::move(pending[index]);
-      if (const auto holder = blocked->find(OrderLane(item));
-          holder != blocked->end() && holder->second != item.message_id) {
-        still_pending->push_back(std::move(item)); // behind an earlier one still to be tried again: untried
-        (*process)(index + 1);
-        return;
-      }
-      if (Paused(item.thread_id)) {
-        Finish(DroppedOutcome(item)); // dropped, not queued again: its request ends with its last failure
-        (*process)(index + 1);
-        return;
-      }
+  AppRuntime::PostWorkerNormal(
+      [this, batch = RetryBatch{.lanes = std::move(lanes), .pending = std::move(pending)}]() mutable {
+        RunBatch(std::move(batch));
+      });
+}
+
+DeliveryOutbox::RetryBatch DeliveryOutbox::TakeLane(RetryBatch& batch, const size_t from, const std::string& lane) {
+  RetryBatch own{.lanes = {lane}};
+  const auto take = [&lane](std::vector<Pending>& items, const size_t first, std::vector<Pending>& to) {
+    const auto begin = items.begin() + static_cast<std::ptrdiff_t>(std::min(first, items.size()));
+    const auto gone = std::stable_partition(begin, items.end(), [&](const Pending& i) { return OrderLane(i) != lane; });
+    std::move(gone, items.end(), std::back_inserter(to));
+    items.erase(gone, items.end());
+  };
+  take(batch.pending, from, own.pending);
+  take(batch.still_pending, 0, own.still_pending);
+  if (auto blocked = batch.blocked.extract(lane)) {
+    own.blocked.insert(std::move(blocked));
+  }
+  std::erase(batch.lanes, lane);
+  return own;
+}
+
+void DeliveryOutbox::RunBatch(RetryBatch run) {
+  // As a first send's: the batch's outcomes are written before the app may be suspended.
+  auto background = std::make_shared<BackgroundActivity>("message retry");
+  // No relay set (yet): each item still counts the try (try_relay: "Relay client not configured"), so one never waits
+  // forever on a relay that does not come — it fails once its retries are used up.
+  auto batch = std::make_shared<RetryBatch>(std::move(run));
+  // Held by this call and by each send still in flight; it reaches itself only weakly. A strong
+  // self-capture was a cycle that kept every batch's closure alive after it ended.
+  auto process = std::make_shared<std::function<void(size_t)>>();
+  *process = [this, batch, background,
+              weak_process = std::weak_ptr<std::function<void(size_t)>>(process)](size_t index) {
+    const auto process = weak_process.lock();
+    if (!process) {
+      return;
+    }
+    if (index >= batch->pending.size()) {
+      EndBatch(batch->lanes, std::move(batch->still_pending));
+      return;
+    }
+    Pending item = std::move(batch->pending[index]);
+    if (const auto holder = batch->blocked.find(OrderLane(item));
+        holder != batch->blocked.end() && holder->second != item.message_id) {
+      batch->still_pending.push_back(std::move(item)); // behind an earlier one still to be tried again: untried
+      (*process)(index + 1);
+      return;
+    }
+    if (Paused(item.thread_id)) {
+      Finish(DroppedOutcome(item)); // dropped, not queued again: its request ends with its last failure
+      (*process)(index + 1);
+      return;
+    }
+    if (EndIfCancelled(item.thread_id, item.message_id, item.serial)) {
+      (*process)(index + 1);
+      return;
+    }
+    // Over a link only when the record holds one copy: that link's answer ends it. One with several goes by the relay,
+    // which reaches everyone it is for.
+    const std::vector<std::string> link_keys =
+        LinkKeysOf(item.envelope,
+                   !item.amp_peer_key.empty() ? item.amp_peer_key : item.envelope.recipient_account_id.value_or(""));
+    const bool several = link_keys.size() > 1;
+    const std::string peer_key = several ? std::string() : link_keys.front();
+    auto try_relay = [this, batch, background, process, index, several](Pending item) mutable {
       if (EndIfCancelled(item.thread_id, item.message_id, item.serial)) {
         (*process)(index + 1);
         return;
       }
-      // Over a link only when the record holds one copy: that link's answer ends it. One with several goes by the relay,
-      // which reaches everyone it is for.
-      const std::vector<std::string> link_keys =
-          LinkKeysOf(item.envelope,
-                     !item.amp_peer_key.empty() ? item.amp_peer_key : item.envelope.recipient_account_id.value_or(""));
-      const bool several = link_keys.size() > 1;
-      const std::string peer_key = several ? std::string() : link_keys.front();
-      auto try_relay = [this, still_pending, blocked, process, index, several](Pending item) mutable {
-        if (EndIfCancelled(item.thread_id, item.message_id, item.serial)) {
-          (*process)(index + 1);
-          return;
-        }
-        item.envelope.node_relays = NodeRelaysOf(item.thread_id);
-        IRelayClient* relay = relay_.load(std::memory_order_acquire);
-        auto result = relay ? relay->Send(item.envelope) : Roe<void>(Error("Relay client not configured"));
-        if (result) {
-          Finish(DeliveryOutcome{.thread_id = item.thread_id,
-                                 .message_id = item.message_id,
-                                 .ok = true,
-                                 .transport = MessageTransport::Relay,
-                                 .group_member = item.group_member,
-                                 .copy_device = item.copy_device,
-                                 .relay_recipient = item.envelope.recipient_account_id.value_or("")});
-        } else if (RelayRecipientNotRegistered(result.error())) {
-          // As a first send's; the batch goes on when it ends. A record of one copy has tried its link already.
-          EndUnknownRecipient(UnknownRecipient{.envelope = item.envelope,
-                                               .links_account = several ? item.amp_fallback_key : std::string(),
-                                               .serial = item.serial,
-                                               .outcome = {.thread_id = item.thread_id,
-                                                           .message_id = item.message_id,
-                                                           .group_member = item.group_member,
-                                                           .copy_device = item.copy_device},
-                                               .recipient = item.relay_recipient,
-                                               .failure = result.error(),
-                                               .after = [process, index] { (*process)(index + 1); }});
-          return;
-        } else if (OutboxRetryAgain(item.attempt_count, result.error())) {
-          item.attempt_count += 1;
-          item.last_failure = result.error();
-          blocked->emplace(OrderLane(item), item.message_id);
-          if (RelayStrangerQuota(result.error())) {
-            item.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(item.attempt_count).count();
-          }
-          still_pending->push_back(std::move(item));
-        } else {
-          Finish(RelayFailureOutcome(DeliveryOutcome{.thread_id = item.thread_id,
-                                                     .message_id = item.message_id,
-                                                     .group_member = item.group_member,
-                                                     .copy_device = item.copy_device},
-                                     item.envelope.recipient_account_id.value_or(""), result.error()));
-        }
+      item.envelope.node_relays = NodeRelaysOf(item.thread_id);
+      IRelayClient* relay = relay_.load(std::memory_order_acquire);
+      auto result = relay ? relay->Send(item.envelope) : Roe<void>(Error("Relay client not configured"));
+      if (result) {
+        Finish(DeliveryOutcome{.thread_id = item.thread_id,
+                               .message_id = item.message_id,
+                               .ok = true,
+                               .transport = MessageTransport::Relay,
+                               .group_member = item.group_member,
+                               .copy_device = item.copy_device,
+                               .relay_recipient = item.envelope.recipient_account_id.value_or("")});
+      } else if (RelayRecipientNotRegistered(result.error())) {
+        // As a first send's. It may wait: its chat's later items go when it ended, the batch's others now. A record of
+        // one copy has tried its link already.
+        auto behind = std::make_shared<RetryBatch>(TakeLane(*batch, index + 1, OrderLane(item)));
+        EndUnknownRecipient(UnknownRecipient{.envelope = item.envelope,
+                                             .links_account = several ? item.amp_fallback_key : std::string(),
+                                             .serial = item.serial,
+                                             .outcome = {.thread_id = item.thread_id,
+                                                         .message_id = item.message_id,
+                                                         .group_member = item.group_member,
+                                                         .copy_device = item.copy_device},
+                                             .recipient = item.relay_recipient,
+                                             .failure = result.error(),
+                                             .after = [this, background, behind] { RunBatch(std::move(*behind)); }});
         (*process)(index + 1);
-      };
-      const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
-      if (!peer_key.empty() && chat && chat->IsPeerReachable(peer_key)) {
-        const RelayEnvelope envelope = item.envelope;
-        SendDirect(
-            chat, peer_key, envelope,
-            [this, process, index, item = std::move(item),
-             try_relay = std::move(try_relay)](DirectSendRoe direct) mutable {
-              AppRuntime::PostWorkerNormal([this, process, index, item = std::move(item),
-                                            try_relay = std::move(try_relay), direct = std::move(direct)]() mutable {
-                if (direct) {
-                  Finish(DeliveryOutcome{.thread_id = item.thread_id,
-                                         .message_id = item.message_id,
-                                         .ok = true,
-                                         .transport = MessageTransport::Direct,
-                                         .group_member = item.group_member,
-                                         .copy_device = item.copy_device});
-                  (*process)(index + 1);
-                  return;
-                }
-                try_relay(std::move(item));
-              });
-            });
         return;
+      } else if (OutboxRetryAgain(item.attempt_count, result.error())) {
+        item.attempt_count += 1;
+        item.last_failure = result.error();
+        batch->blocked.emplace(OrderLane(item), item.message_id);
+        if (RelayStrangerQuota(result.error())) {
+          item.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(item.attempt_count).count();
+        }
+        batch->still_pending.push_back(std::move(item));
+      } else {
+        Finish(RelayFailureOutcome(DeliveryOutcome{.thread_id = item.thread_id,
+                                                   .message_id = item.message_id,
+                                                   .group_member = item.group_member,
+                                                   .copy_device = item.copy_device},
+                                   item.envelope.recipient_account_id.value_or(""), result.error()));
       }
-      try_relay(std::move(item));
+      (*process)(index + 1);
     };
-    (*process)(0);
-  });
+    const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
+    if (!peer_key.empty() && chat && chat->IsPeerReachable(peer_key)) {
+      const RelayEnvelope envelope = item.envelope;
+      SendDirect(
+          chat, peer_key, envelope,
+          [this, process, index, item = std::move(item),
+           try_relay = std::move(try_relay)](DirectSendRoe direct) mutable {
+            AppRuntime::PostWorkerNormal([this, process, index, item = std::move(item),
+                                          try_relay = std::move(try_relay), direct = std::move(direct)]() mutable {
+              if (direct) {
+                Finish(DeliveryOutcome{.thread_id = item.thread_id,
+                                       .message_id = item.message_id,
+                                       .ok = true,
+                                       .transport = MessageTransport::Direct,
+                                       .group_member = item.group_member,
+                                       .copy_device = item.copy_device});
+                (*process)(index + 1);
+                return;
+              }
+              try_relay(std::move(item));
+            });
+          });
+      return;
+    }
+    try_relay(std::move(item));
+  };
+  (*process)(0);
 }
 
 } // namespace pp::delivery
