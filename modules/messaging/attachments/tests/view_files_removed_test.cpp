@@ -81,6 +81,46 @@ private:
 #endif
 };
 
+/**
+ * Runs what a test gives it when the cache's log says a picture was made (it must not log: the log is held); counts
+ * the lines saying that files stay.
+ */
+struct CacheLog : logging::Handler {
+  void emit(logging::Level, const std::string&, const std::string& message) override {
+    std::function<void()> then;
+    {
+      std::lock_guard lock(mutex);
+      stay_lines += message.find("could not be removed") != std::string::npos ? 1 : 0;
+      if (message.find("image thumbnail ") != std::string::npos) {
+        then = std::exchange(on_made, {});
+      }
+    }
+    if (then) {
+      then();
+    }
+  }
+  int StayLines() {
+    std::lock_guard lock(mutex);
+    return stay_lines;
+  }
+  void OnMade(std::function<void()> run) {
+    std::lock_guard lock(mutex);
+    on_made = std::move(run);
+    stay_lines = 0;
+  }
+  std::mutex mutex;
+  std::function<void()> on_made;
+  int stay_lines = 0;
+};
+CacheLog& Log() {
+  static const std::shared_ptr<CacheLog> log = [] {
+    auto made = std::make_shared<CacheLog>();
+    logging::getLogger("AttachmentCache").addHandler(made);
+    return made;
+  }();
+  return *log;
+}
+
 class ViewFilesRemovedTest : public ::testing::Test {
 protected:
   void SetUp() override { std::filesystem::create_directories(dir_); }
@@ -112,6 +152,25 @@ TEST_F(ViewFilesRemovedTest, AFileThatCannotGoLeavesNoOtherBehind) {
   hold.End();
   EXPECT_TRUE(WipeAllAttachmentViewCaches(dir_.string()));
   EXPECT_FALSE(std::filesystem::exists(held)) << "gone at the next wipe";
+}
+
+// The chats' database lies beside their folders: it is no chat, it stays, and nothing is waited for because of it.
+TEST_F(ViewFilesRemovedTest, TheFilesBesideTheChatsAreLeftAlone) {
+  const std::filesystem::path view = View("t", 0x40);
+  const std::filesystem::path threads = view.parent_path().parent_path().parent_path();
+  for (const char* name : {"profile.db", "profile.db-wal"}) {
+    std::filesystem::copy_file(view, threads / name);
+  }
+  Log().OnMade({});
+  EXPECT_TRUE(WipeAllAttachmentViewCaches(dir_.string()));
+  EXPECT_EQ(Log().StayLines(), 0);
+  EXPECT_FALSE(std::filesystem::exists(view));
+  EXPECT_TRUE(std::filesystem::exists(threads / "profile.db"));
+  EXPECT_TRUE(std::filesystem::exists(threads / "profile.db-wal"));
+  // A path that goes through a file names nothing: gone, at the first try.
+  EXPECT_EQ(RemoveReadableFiles({threads / "profile.db" / "blobs_view"},
+                                [](std::chrono::milliseconds) { ADD_FAILURE() << "nothing to wait for"; }),
+            0u);
 }
 
 // What was refused is tried again after 2, 4 … 64 ms, and only that long; let go in between, it goes.
@@ -204,46 +263,6 @@ TEST_F(ViewFilesRemovedTest, ClearingAChatTakesWhatItCan) {
 
 ByteVector TestDek() {
   return ByteVector(kDataEncryptionKeySize, 0xb1);
-}
-
-/**
- * Runs what a test gives it when the cache's log says a picture was made (it must not log: the log is held); counts
- * the lines saying that files stay.
- */
-struct CacheLog : logging::Handler {
-  void emit(logging::Level, const std::string&, const std::string& message) override {
-    std::function<void()> then;
-    {
-      std::lock_guard lock(mutex);
-      stay_lines += message.find("could not be removed") != std::string::npos ? 1 : 0;
-      if (message.find("image thumbnail ") != std::string::npos) {
-        then = std::exchange(on_made, {});
-      }
-    }
-    if (then) {
-      then();
-    }
-  }
-  int StayLines() {
-    std::lock_guard lock(mutex);
-    return stay_lines;
-  }
-  void OnMade(std::function<void()> run) {
-    std::lock_guard lock(mutex);
-    on_made = std::move(run);
-    stay_lines = 0;
-  }
-  std::mutex mutex;
-  std::function<void()> on_made;
-  int stay_lines = 0;
-};
-CacheLog& Log() {
-  static const std::shared_ptr<CacheLog> log = [] {
-    auto made = std::make_shared<CacheLog>();
-    logging::getLogger("AttachmentCache").addHandler(made);
-    return made;
-  }();
-  return *log;
 }
 
 class ViewFilesOfTheWorkflowTest : public ViewFilesRemovedTest {

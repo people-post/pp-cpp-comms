@@ -1972,7 +1972,8 @@ namespace {
 
 /**
  * Removes a file made from plaintext across a lock or a delete: one try, for a caller holding the workflow's lock.
- * What was refused comes back, for RemoveReadableFiles once the lock is let go (it waits); empty when it is gone.
+ * What was refused comes back, for RemoveReadableFiles once the lock is let go (it waits); empty when it is gone. The
+ * same file made again in between (an unlock at once) can go with that: it is made again when it is next shown.
  */
 std::filesystem::path TakeBack(const std::filesystem::path& made) {
   std::error_code ec;

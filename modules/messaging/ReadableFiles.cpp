@@ -67,7 +67,7 @@ size_t RemoveReadableFiles(const std::vector<std::filesystem::path>& paths,
     }
   }
   logging::getLogger("AttachmentCache").warning
-      << stay << " readable file(s) could not be removed; tried again at the next lock or start";
+      << stay << " file(s) could not be removed now; a view is tried again at the next lock or start";
   return stay;
 }
 

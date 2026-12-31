@@ -786,7 +786,10 @@ Roe<void> WipeAllAttachmentViewCaches(const std::string& profile_dir) {
   }
   std::vector<std::filesystem::path> views; // every chat's, whatever happens to one of them
   for (std::filesystem::directory_iterator it(threads_root, ec), end; !ec && it != end; it.increment(ec)) {
-    views.push_back(it->path() / "blobs_view");
+    std::error_code kind;
+    if (it->is_directory(kind) || kind) { // the chats' folders: the database's files lie beside them
+      views.push_back(it->path() / "blobs_view");
+    }
   }
   const bool all_listed = !ec;
   if (RemoveReadableFiles(views) > 0) {
