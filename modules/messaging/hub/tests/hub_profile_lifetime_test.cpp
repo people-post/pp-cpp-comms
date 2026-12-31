@@ -21,7 +21,10 @@
 #include <filesystem>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <utility>
@@ -239,6 +242,94 @@ TEST_F(HubProfileLifetimeTest, TheRosterAndTheKeptCardsReachWhatTheGroupsMembers
 
   hub_->Shutdown();
   ASSERT_TRUE(profile_->peer_cards->AddKeyCard(bo.Card(), "directory")); // it reaches no messaging that is gone
+  Close();
+  AppRuntime::Shutdown();
+}
+
+/** The accounts a hub's SetOnKeptCardChanged named, in order; told on workers. */
+class KeptCardChanges {
+public:
+  std::function<void(const std::string&)> Listener() {
+    return [this](const std::string& account) {
+      std::lock_guard lock(mutex_);
+      accounts_.push_back(account);
+    };
+  }
+  /** What was told since the last call, once the workers are done. */
+  std::vector<std::string> Take() {
+    EXPECT_TRUE(AppRuntime::DrainWorkersThenUI());
+    std::lock_guard lock(mutex_);
+    return std::exchange(accounts_, {});
+  }
+
+private:
+  std::mutex mutex_;
+  std::vector<std::string> accounts_;
+};
+
+TEST_F(HubProfileLifetimeTest, AKeptCardThatChangesIsToldToTheAppOnceAndOnlyWhileTheHubIsOpen) {
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  using Told = std::vector<std::string>;
+  const test::TestAccount bo = test::TestAccount::Make();
+  const test::TestAccount cy = test::TestAccount::Make();
+  const test::TestAccount di = test::TestAccount::Make();
+  const AccountCard bos_devices = bo.DeviceCard();
+  KeptCardChanges changes;
+  hub_->SetOnKeptCardChanged(changes.Listener()); // before Initialize: heard from it on
+  ASSERT_TRUE(Open());
+
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(bo.Card(), "directory"));
+  EXPECT_EQ(changes.Take(), Told{bo.account_id}) << "the first card for an account";
+  ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bos_devices, util::NowUnixMs(), "envelope"));
+  EXPECT_EQ(changes.Take(), Told{bo.account_id}) << "its devices, now known";
+  ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bos_devices, util::NowUnixMs(), "directory"));
+  EXPECT_EQ(changes.Take(), Told{}) << "the same card, come another way";
+
+  KeptCardChanges others;
+  hub_->SetOnKeptCardChanged(others.Listener()); // set while open: it replaces the first
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(cy.Card(), "directory"));
+  EXPECT_EQ(others.Take(), Told{cy.account_id});
+  EXPECT_EQ(changes.Take(), Told{});
+
+  hub_->Shutdown();
+  ASSERT_TRUE(
+      profile_->peer_cards->AddKeyCard(di.Card(), "directory")); // the profile's cards outlive the hub's Shutdown
+  EXPECT_EQ(others.Take(), Told{});
+  Close();
+  ASSERT_TRUE(Open());
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(di.Card(), "directory"));
+  EXPECT_EQ(others.Take(), Told{}) << "cleared by Shutdown: the app sets it again";
+  Close();
+  AppRuntime::Shutdown();
+}
+
+TEST_F(HubProfileLifetimeTest, ShutdownWaitsForAKeptCardsCallUnderWayAndDropsTheOneStillQueued) {
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  const test::TestAccount bo = test::TestAccount::Make();
+  const test::TestAccount cy = test::TestAccount::Make();
+  std::binary_semaphore inside{0};
+  std::atomic<bool> finished{false};
+  std::atomic<bool> closed{false};
+  std::atomic<int> calls{0};
+  hub_->SetOnKeptCardChanged([&](const std::string&) {
+    EXPECT_FALSE(closed) << "ran after Shutdown";
+    if (calls++ > 0) {
+      return;
+    }
+    inside.release();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // Shutdown begins meanwhile
+    finished = true;
+  });
+  ASSERT_TRUE(Open());
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(bo.Card(), "directory"));
+  EXPECT_TRUE(inside.try_acquire_for(std::chrono::minutes(1))) << "never told"; // not a race: a bound for a failure
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(cy.Card(), "directory"));        // told now or dropped, never after
+
+  hub_->Shutdown();
+
+  closed = true;
+  EXPECT_TRUE(finished) << "Shutdown waited for the call under way";
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
   Close();
   AppRuntime::Shutdown();
 }
