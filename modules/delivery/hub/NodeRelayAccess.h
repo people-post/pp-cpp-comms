@@ -72,7 +72,7 @@ public:
    * says NodeRelaysWorkflow::kOwnerWordNeeded and nothing is written: ask, then add again. For a claim code, ask before
    * the claim.
    */
-  Roe<void> Add(const std::string& link_text, OwnerWord word = OwnerWord::NotGiven);
+  Roe<void> Add(const std::string& link_text, OwnerWord word);
   Roe<void> ConfirmOwner(const RelayId& relay_id);
   Roe<void> Remove(const RelayId& relay_id);
   Roe<std::string> LinkText(const RelayId& relay_id) const;

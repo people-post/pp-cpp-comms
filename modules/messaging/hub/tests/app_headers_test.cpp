@@ -60,7 +60,7 @@ static_assert(requires(OwnAccount& account, KnownPeople& people, ProviderRegistr
   registrations.BeginRegistration(id);
   registrations.RenewLlmKey();
   relays.Status();
-  relays.NodeRelays().Add(id);
+  relays.NodeRelays().Add(id, OwnerWord::NotGiven);
   pay.Status(RelayId{});
   files.CancelAttachmentDownload(id, id);
 });

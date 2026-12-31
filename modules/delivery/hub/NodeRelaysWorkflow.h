@@ -19,7 +19,7 @@ namespace pp::delivery {
 
 /** What the person said of a node relay whose certificate names their account as owner. */
 enum class OwnerWord : uint8_t {
-  /** Nothing yet, or it was not asked. */
+  /** Nothing yet: not asked, as at the first try of a link. */
   NotGiven = 0,
   /** "It is mine." */
   Mine = 1,
@@ -87,7 +87,7 @@ public:
    * A file the store could not write is an error, not a code. `word`: what the person said of this relay, needed when
    * its certificate names our account (kOwnerWordNeeded without it) and not used for another account's.
    */
-  Roe<void> Add(const std::string& text, OwnerWord word = OwnerWord::NotGiven);
+  Roe<void> Add(const std::string& text, OwnerWord word);
   /**
    * The person says that a listed relay of ours, kept before this was asked, is theirs. Said already: nothing changes.
    * Saying that it is not is Remove. kNotListed for a relay not listed, or listed but another account's.
