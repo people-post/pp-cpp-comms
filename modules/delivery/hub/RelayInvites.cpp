@@ -85,6 +85,7 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
                             .expires_at = invite->expires_at,
                             .link = LinkOf(*relay)};
   // Kept first, then sent: a removal that comes while it is sent takes it with the relay's others.
+  // An app that stops in between keeps one that was not sent, until it runs out or is revoked.
   std::optional<IssuedInvite> before;
   auto kept = store_.Update([&](OurNodeRelaysList& now) -> Roe<bool> {
     const OurNodeRelay* const listed = now.Find(relay_id);
