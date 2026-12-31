@@ -24,12 +24,20 @@ class MeshConnectivity;
 namespace pp::peer_rpc {
 
 /**
- * How an open may reach its peer: the mesh's full reach, or only a link that is up now — a peer outside the
- * address-disclosure audience is never actively reached, so it never learns our address from us.
+ * How an open may reach its peer: the mesh's full reach to a person's device or to a service, or only a link that is
+ * up now — a peer outside the address-disclosure audience is never actively reached, so it never learns our address
+ * from us.
  */
 enum class PeerReach {
-  /** Dial, then punch, then a relay circuit (MeshPort's open). */
+  /** A person's device: dial, then punch, then a relay circuit (MeshPort's open). */
   Full,
+  /**
+   * A service this account uses: a relay it is registered on, one a claim code or an invite names, or the relay an
+   * account's card names for its mail. Reached as Full reaches, whoever the audience holds: its operator sees our
+   * address. That the peer is a relay is the word of whoever named it. A person's device, reached as one, is never
+   * this: PeerTargets says how.
+   */
+  Service,
   /** A link that is up now, else NoAddress at once (mesh::PeerReachMode::ExistingLinkOnly). */
   ExistingLinkOnly,
 };
@@ -123,7 +131,7 @@ struct PeerTargets {
   PeerReach ReachOf(const std::string& key, const std::string& peer_id) const;
   /**
    * The PeerId an open for `key` uses now: one with a link up first, else one this node may dial (an address is
-   * registered and the reach is Full); "" when none. Reads `guest` as its io lane last published.
+   * registered and the reach is not ExistingLinkOnly); "" when none. Reads `guest` as its io lane last published.
    */
   std::string Pick(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
   /** `peer_id` has a link up (direct or relayed). */

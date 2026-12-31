@@ -30,7 +30,11 @@ public:
       return;
     }
     mesh::PeerReachRequest request;
-    request.mode = mesh::PeerReachMode::ExistingLinkOnly;
+    if (reach == PeerReach::Service) {
+      request.role = mesh::PeerReachRole::ThirdParty;
+    } else {
+      request.mode = mesh::PeerReachMode::ExistingLinkOnly;
+    }
     port_->Open(peer_id, request, port_->Policy().cls, within, std::move(handlers), std::move(done));
   }
 
@@ -225,7 +229,7 @@ std::string PeerTargets::Pick(const std::optional<pp::amp::AmpGuest>& guest, con
     }
   }
   for (const std::string& peer_id : peer_ids) {
-    if (ReachOf(key, peer_id) == PeerReach::Full && guest->GetLinkSnapshot(peer_id).has_endpoint) {
+    if (ReachOf(key, peer_id) != PeerReach::ExistingLinkOnly && guest->GetLinkSnapshot(peer_id).has_endpoint) {
       return peer_id;
     }
   }

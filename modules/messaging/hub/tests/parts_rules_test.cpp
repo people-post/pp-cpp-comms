@@ -256,6 +256,31 @@ TEST_F(PartsRulesTest, AResetWhileTheAccountHasAnotherDeviceRevokesNothingAndTak
             (Lines{"other /v1/devices/unregister b-other", "preferred /v1/devices/unregister b-preferred"}));
 }
 
+TEST_F(PartsRulesTest, ANewDeviceOfOursIsToldAsAKeptCardThatChanged) {
+  ASSERT_NO_FATAL_FAILURE(OpenRegistered()); // done before the workers run: none of them signs a newer card of ours
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  std::mutex mu;
+  std::vector<std::string> told;
+  std::vector<size_t> devices_kept;
+  hub_->SetOnKeptCardChanged([&](const std::string& account) {
+    auto kept = profile_->peer_cards->Get(account);
+    std::lock_guard lock(mu);
+    told.push_back(account);
+    devices_kept.push_back(kept && *kept ? (*kept)->devices.size() : 0);
+  });
+
+  ASSERT_NO_FATAL_FAILURE(LinkAnotherDevice());
+
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  hub_->SetOnKeptCardChanged(nullptr);
+  // Once for the card that brought the device, again when this device signed the list anew.
+  ASSERT_FALSE(told.empty());
+  EXPECT_EQ(told, std::vector<std::string>(told.size(), Identity().account_id));
+  EXPECT_EQ(devices_kept, std::vector<size_t>(told.size(), 2)) << "the device is kept by the time it is told";
+  hub_->Shutdown();
+  AppRuntime::Shutdown();
+}
+
 TEST_F(PartsRulesTest, AResetBeforeMessagingIsUpRevokesNothing) {
   const PhoneWithAToken phone;
   ASSERT_NO_FATAL_FAILURE(Open());

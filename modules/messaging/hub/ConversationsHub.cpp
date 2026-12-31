@@ -673,6 +673,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
     lifecycle_foreground_id_ = AppLifecycle::AddForegroundListener([this]() { OnAppForeground(); });
   }
   initialized_ = true;
+  ListenToKeptCards();
   return {};
 }
 
@@ -728,6 +729,29 @@ void ConversationsHub::SetOnParticipantWake(std::function<void()> callback) {
 
 void ConversationsHub::SetOnAccountDevicesRemoved(std::function<void(const std::string& account_id)> callback) {
   on_account_devices_removed_ = std::move(callback);
+}
+
+void ConversationsHub::SetOnKeptCardChanged(std::function<void(const std::string& account_id)> callback) {
+  kept_card_calls_.InvalidateAndWait();
+  on_kept_card_changed_ = std::move(callback);
+  if (initialized_) {
+    ListenToKeptCards();
+  }
+}
+
+void ConversationsHub::ListenToKeptCards() {
+  if (!peer_cards_) {
+    return;
+  }
+  if (!on_kept_card_changed_) {
+    peer_cards_->SetOnKeptChanged(nullptr);
+    return;
+  }
+  // A card is kept on any thread, and one may be telling while the slot is cleared: what it holds is the bound callback
+  // alone, never the hub.
+  const std::function<void(const std::string&)> tell = kept_card_calls_.Bind(on_kept_card_changed_);
+  peer_cards_->SetOnKeptChanged(
+      [tell](const std::string& account) { AppRuntime::PostWorkerNormal([tell, account]() { tell(account); }); });
 }
 
 void ConversationsHub::NotifyMessagingReady() {
@@ -2115,6 +2139,7 @@ void ConversationsHub::Shutdown() {
   StopCoordinatorTimers();
   on_participant_wake_ = nullptr;
   on_account_devices_removed_ = nullptr;
+  SetOnKeptCardChanged(nullptr); // waits for one under way
   on_messaging_ready_ = nullptr;
   if (messaging_ready_) {
     identity_->Flush();

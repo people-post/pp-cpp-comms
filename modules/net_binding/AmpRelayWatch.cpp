@@ -159,7 +159,7 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
         s->Fail(gen, false);
       }
     };
-    port->Open(peer, PeerReach::Full, kOpenTimeout, std::move(handlers),
+    port->Open(peer, PeerReach::Service, kOpenTimeout, std::move(handlers),
                [weak, gen, json](mesh::MeshPortOpenRoe opened) {
                  auto s = weak.lock();
                  if (!s) {

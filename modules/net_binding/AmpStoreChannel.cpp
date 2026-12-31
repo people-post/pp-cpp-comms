@@ -170,7 +170,7 @@ Roe<StoreChannelOpened> AmpStoreChannelOpener::Open() {
   };
   auto promise = std::make_shared<std::promise<Opened>>();
   std::future<Opened> opened = promise->get_future();
-  port_->Open(relay_peer_id_, PeerReach::Full, open_within_, std::move(handlers),
+  port_->Open(relay_peer_id_, PeerReach::Service, open_within_, std::move(handlers),
               [state, promise](mesh::MeshPortOpenRoe result) {
                 if (!result) {
                   promise->set_value(Opened{.why = result.error().message});

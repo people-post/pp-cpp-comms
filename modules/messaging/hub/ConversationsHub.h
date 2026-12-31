@@ -488,11 +488,27 @@ public:
    * messaging starts (its calls: a live call's key moves on); nullptr clears it.
    */
   void SetOnAccountDevicesRemoved(std::function<void(const std::string& account_id)> callback);
+  /**
+   * What this device keeps of `account_id`'s card changed: its keys, nickname, issue time or devices, the first card kept
+   * for it too, whichever way the card came (a message, the directory, a contact card). Our own account's card too (a
+   * device of ours added or taken off). Never for a card that changed nothing, nor when the kept cards are only read.
+   *
+   * Set by the app on the hub's thread, before Initialize or after; nullptr clears it, and so does Shutdown. Each waits
+   * for a call under way, so the callback must not wait for the hub's thread. For the callback:
+   * - Each card that changed something is a call of its own, on a worker. Two may run at once and in any order: it is
+   *   safe for that, and it reads the cards as they are now, not as they were when the call was made.
+   * - A card kept before it was set is not told: an app that sets it after Initialize reads the kept cards once, after
+   *   setting it.
+   * - An account may change its card as often as it likes, and each change kept is a call: it is cheap, or gathers calls.
+   */
+  void SetOnKeptCardChanged(std::function<void(const std::string& account_id)> callback);
 
   /** L4: PeerId-only OK when Amp address book has a dial path (or relay / pasted ma). */
   bool IsContactReachable(const Contact& contact) const;
 
 private:
+  /** The kept cards tell the app's callback (SetOnKeptCardChanged) from now on; no callback, no cards: none. */
+  void ListenToKeptCards();
   /** The router with its stored "don't ask again" port bound to the thread prefs. */
   std::unique_ptr<MessageRouter> MakeRouter();
   /** Bind the billing and payment-promise families (after the signing-key resolver exists). */
@@ -754,6 +770,9 @@ private:
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
   std::function<void(const std::string& account_id)> on_account_devices_removed_;
+  std::function<void(const std::string& account_id)> on_kept_card_changed_;
+  /** The calls of on_kept_card_changed_, on workers: ended before it is replaced or cleared. */
+  pp::Lifetime kept_card_calls_;
   /** Written on the hub's thread, read by any (a worker asks before it goes on), as messaging_ready_ is. */
   std::atomic<bool> initialized_{false};
   /** WithGroups may run: set when the messaging stack built the groups, cleared (CloseGroups) before they go. */

@@ -21,8 +21,8 @@ namespace pp::net_binding {
 pp::amp::ChannelPolicy RelayStoreChannelPolicy();
 
 /**
- * Opens `/pp/relay-store/1.0.0` channels to one node relay on a port of that protocol (NodeRelayAccess's), with the
- * mesh's full reach (a relay's operator sees addresses). A channel that opened on a relayed link is closed at once and
+ * Opens `/pp/relay-store/1.0.0` channels to one node relay on a port of that protocol (NodeRelayAccess's), as a
+ * service (PeerReach::Service: a relay's operator sees addresses). A channel that opened on a relayed link is closed at once and
  * reported as relayed: a blob's bytes move only on a direct or punched link (STORE.md § Only on a direct link).
  *
  * Each channel is blocking for its one transfer: Send and Close go to the io lane, Receive waits on the frames the
