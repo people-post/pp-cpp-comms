@@ -123,6 +123,9 @@ public:
   bool IsPeerConnected(const std::string& key) const override { return reach_.Linked(key); }
   void SendEnvelopeAsync(const std::string& key, const RelayEnvelope& envelope,
                          std::function<void(DirectSendRoe)> on_done) override {
+    if (before_answer) {
+      before_answer();
+    }
     const bool linked = reach_.Linked(key) && !broken;
     if (broken) {
       ++lost;
@@ -146,6 +149,8 @@ public:
   /** A link that is up and takes nothing, and what was lost on it. */
   std::atomic<bool> broken{false};
   std::atomic<int> lost{0};
+  /** Set between sends: runs ahead of every answer. */
+  std::function<void()> before_answer;
   /** Set between sends: called with each that is lost, before it is told. */
   std::function<void(const RelayEnvelope&)> on_lost;
   Copies copies;
@@ -370,12 +375,59 @@ TEST_F(OwedCopiesTest, ADeviceTheRecordDidNotReachOverALinkIsOwedIt) {
   EXPECT_EQ(rows->front().message_id, first->id);
 }
 
+// The laptop's copy ends, to nobody, while the phone's is still on its way: what the laptop is owed is kept then.
+TEST_F(OwedCopiesTest, ADeviceIsOwedItAlsoWhenItsCopyEndsFirst) {
+  std::atomic<bool> kept_first{false};
+  links_->before_answer = [this, &kept_first] {
+    const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!HasRows() && std::chrono::steady_clock::now() < by) {
+      std::this_thread::yield();
+    }
+    kept_first = HasRows();
+  };
+  std::atomic<int> told{0};
+  mesh_->SetOnDeliveryNotice([&told](const DeliveryNotice&) { ++told; });
+  const auto sent = mesh_->SendUserMessage(chat_, "hello");
+  ASSERT_TRUE(sent) << sent.error().message;
+  Settle();
+  links_->before_answer = nullptr;
+  EXPECT_TRUE(kept_first);
+  EXPECT_EQ(DeliveryOf(chat_, sent->id), MessageDelivery::Relayed);
+  EXPECT_EQ(told, 0);
+  ASSERT_TRUE(HasRows());
+
+  reach_.SetLinked(laptop_, true);
+  mesh_->SyncInboxFromWake(false);
+  Settle();
+  EXPECT_EQ(links_->copies.Of(sent->id, laptop_), 1u);
+  EXPECT_FALSE(HasRows());
+}
+
 TEST_F(OwedCopiesTest, NothingIsKeptOfAMessageThatFailed) {
   reach_.SetLinked(phone_, false);
   const auto first = mesh_->SendUserMessage(chat_, "first");
   ASSERT_TRUE(first);
   Settle();
   EXPECT_EQ(DeliveryOf(chat_, first->id), MessageDelivery::Failed) << "the sender's to send again";
+  EXPECT_FALSE(HasRows());
+}
+
+// Each device's copy ends on its own, to nobody: the message fails once, and is the sender's to send again.
+TEST_F(OwedCopiesTest, AMessageWhoseEveryCopyFailedIsToldOnceAndOwedToNobody) {
+  links_->broken = true;
+  std::atomic<int> told{0};
+  mesh_->SetOnDeliveryNotice([&told](const DeliveryNotice&) { ++told; });
+  const auto sent = mesh_->SendUserMessage(chat_, "hello");
+  ASSERT_TRUE(sent) << sent.error().message;
+  Settle();
+  EXPECT_EQ(DeliveryOf(chat_, sent->id), MessageDelivery::Failed);
+  EXPECT_EQ(told, 1);
+
+  links_->broken = false;
+  reach_.SetLinked(laptop_, true);
+  mesh_->SyncInboxFromWake(false);
+  Settle();
+  EXPECT_EQ(links_->copies.Of(sent->id, laptop_), 0u);
   EXPECT_FALSE(HasRows());
 }
 
