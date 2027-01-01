@@ -244,9 +244,9 @@ TEST(NodeRelayChatTest, TheOpeningIsNewsAndThisDevicesMarkSetsItsLine) {
   EXPECT_TRUE(owner.sent[0].update_preview);
   EXPECT_EQ(owner.sent[0].content_type, ChatContentType::System);
 
-  owner.chat->Mark("account:ann", IdOf(0x21), "account:ann", kNow, relay_invite::LineState::Joined);
+  owner.chat->Mark("account:ann", IdOf(0x21), "account:ann", {.through = kNow}, relay_invite::LineState::Joined);
   EXPECT_EQ(owner.changes, 1);
-  owner.chat->Mark("account:ann", IdOf(0x21), "account:ann", kNow, relay_invite::LineState::Joined);
+  owner.chat->Mark("account:ann", IdOf(0x21), "account:ann", {.through = kNow}, relay_invite::LineState::Joined);
   EXPECT_EQ(owner.changes, 1) << "the same mark: nothing changes";
   auto threads = owner.store.ListThreads();
   ASSERT_TRUE(threads);

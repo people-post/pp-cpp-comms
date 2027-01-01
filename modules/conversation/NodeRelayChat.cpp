@@ -63,7 +63,7 @@ Roe<void> NodeRelayChat::Open(const std::string& account, const ThreadMessage& m
 }
 
 void NodeRelayChat::Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                         const int64_t through, const relay_invite::LineState state) {
+                         const relay_invite::IssuedSpan& issued, const relay_invite::LineState state) {
   std::vector<std::string> changed;
   for (const ThreadChannel channel : {ThreadChannel::E2e, ThreadChannel::E2ePublic}) {
     DirectChatTarget target;
@@ -80,7 +80,7 @@ void NodeRelayChat::Mark(const std::string& account, const RelayId& relay_id, co
     }
     bool any = false;
     for (ThreadMessage& message : *messages) {
-      if (!relay_invite::Mark(message, relay_id, invitee, through, state)) {
+      if (!relay_invite::Mark(message, relay_id, invitee, issued, state)) {
         continue;
       }
       if (auto updated = store_.UpdateMessage(message); !updated) {

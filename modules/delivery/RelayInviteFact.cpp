@@ -130,13 +130,20 @@ void TakeIn(ThreadMessage& row) {
   Store(row, opening);
 }
 
-bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, const int64_t through,
+bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, const IssuedSpan& issued,
           const LineState state) {
   auto parsed = Parse(row);
   if (!parsed || !*parsed || (*parsed)->relay_id != relay_id || (*parsed)->invitee != invitee ||
-      (*parsed)->state == state || (*parsed)->state == LineState::Ended || !(*parsed)->invite ||
-      (*parsed)->invite->issued_at > through) {
+      (*parsed)->state == state || !(*parsed)->invite || !issued.Holds((*parsed)->invite->issued_at)) {
     return false;
+  }
+  if ((*parsed)->state == LineState::Ended) {
+    // Our line ended by the clock; the relay says now that this very invite was joined with.
+    const bool joined_after_all =
+        state == LineState::Joined && !(*parsed)->to_us && (*parsed)->invite->issued_at == issued.through;
+    if (!joined_after_all) {
+      return false;
+    }
   }
   Opening opening = std::move(**parsed);
   opening.state = state;

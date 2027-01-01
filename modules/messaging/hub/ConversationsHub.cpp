@@ -1706,9 +1706,9 @@ void ConversationsHub::WireRelayGrants() {
        },
        .mark =
            [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                  const int64_t through, const relay_invite::LineState state) {
+                  const relay_invite::IssuedSpan& issued, const relay_invite::LineState state) {
              if (node_relay_chat_) {
-               node_relay_chat_->Mark(account, relay_id, invitee, through, state);
+               node_relay_chat_->Mark(account, relay_id, invitee, issued, state);
              }
            },
        .invitable = [peers = grant_peers_.get()](

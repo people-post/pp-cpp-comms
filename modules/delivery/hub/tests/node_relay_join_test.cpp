@@ -159,18 +159,19 @@ protected:
     };
     access_.Open(kOwner, dir_.string(), std::move(ports));
     access_.SetAccountPorts(
-        kOwner, {.sign = [](const ByteVector& bytes) { return test::FakeRelaySigner()(bytes); },
-                 .own_key = []() -> Roe<std::string> {
-                   return Base64Encode(TypedSigningPublicKey(KeysOf(0x55).public_key).value());
-                 },
-                 .account_key = [](const std::string&) -> std::optional<std::string> {
-                   return Base64Encode(TypedSigningPublicKey(KeysOf(0x56).public_key).value());
-                 },
-                 .mark =
-                     [this](const std::string& account, const RelayId&, const std::string& invitee,
-                            const int64_t through, const LineState state) {
-                       marked_.push_back({.account = account, .invitee = invitee, .through = through, .state = state});
-                     }});
+        kOwner,
+        {.sign = [](const ByteVector& bytes) { return test::FakeRelaySigner()(bytes); },
+         .own_key = []() -> Roe<std::string> {
+           return Base64Encode(TypedSigningPublicKey(KeysOf(0x55).public_key).value());
+         },
+         .account_key = [](const std::string&) -> std::optional<std::string> {
+           return Base64Encode(TypedSigningPublicKey(KeysOf(0x56).public_key).value());
+         },
+         .mark =
+             [this](const std::string& account, const RelayId&, const std::string& invitee,
+                    const relay_invite::IssuedSpan& issued, const LineState state) {
+               marked_.push_back({.account = account, .invitee = invitee, .through = issued.through, .state = state});
+             }});
     access_.SetSigner(kOwner, test::FakeRelaySigner());
     access_.AttachMesh(kOwner, std::make_shared<OneRelay>(relay_), [this](std::function<void()> task) {
       if (worker_ == Worker::AtOnce) {
