@@ -7,6 +7,7 @@
 #include "common/Error.h"
 #include "messaging/types/Names.h"
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -30,12 +31,15 @@ public:
    * @param remote_peer_id The authenticated Amp peer the request came from: the request must be
    *        signed by its `requester_account_id` for this peer (PeerRequestAuth); that account's
    *        thread is served.
+   * @param max_page_bytes The most the answer has as it is sent (ChatHistoryResponseToJson): what the channel it goes
+   *        over takes. A page ends before the message that would pass it and says `has_more`, as one that ends at the
+   *        request's limit does; it has one message at least (the largest a device seals fits a channel's).
    */
   static Roe<ChatHistoryResponse> Serve(IThreadStore& store, IPeerSessionStore& psk_store,
                                         const ChatHistoryRequest& request, const std::string& local_account_id,
                                         const std::string& local_device, const SignBytesFn& sign_bytes,
                                         const std::string& remote_peer_id, IPeerSigningKeyResolver& signing_keys,
-                                        int64_t now_ms);
+                                        int64_t now_ms, size_t max_page_bytes);
 };
 
 } // namespace pp::messaging

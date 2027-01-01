@@ -666,3 +666,66 @@ TEST(ChatSyncTest, ASyncHoldingThePeerClientAcrossADetachAsksTheRelay) {
   EXPECT_EQ(messages->back().text, "via-relay");
   EXPECT_EQ(*messages->back().transport, MessageTransport::Relay);
 }
+
+namespace {
+
+/** A peer that answers at most `most` messages at a time and says that there are more. */
+class ShortPages : public MockChatHistoryPeerClient {
+public:
+  explicit ShortPages(size_t most) : most_(most) {}
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) override {
+    auto page = MockChatHistoryPeerClient::FetchChatHistory(request);
+    if (page && page->messages.size() > most_) {
+      page->messages.resize(most_);
+      page->has_more = true;
+    }
+    return page;
+  }
+
+private:
+  size_t most_;
+};
+
+} // namespace
+
+TEST(ChatSyncTest, OlderHistoryComesPageByPage) {
+  SyncTestHarness harness("older_pages");
+  const auto pages = std::make_shared<ShortPages>(5);
+  pages->SetPeerReachable("account:peer");
+  for (uint64_t seq = 1; seq <= 12; ++seq) {
+    pages->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text " + std::to_string(seq)));
+  }
+  harness.sync.SetPeerHistoryClient(pages);
+  harness.SeedPeerSeq(13, "last");
+
+  for (const uint64_t from : {8u, 3u, 1u}) {
+    ASSERT_TRUE(harness.sync.ScrollBackfill(harness.thread.id));
+    EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->loaded_min_seq, from);
+  }
+  EXPECT_EQ(harness.store.GetMessages(harness.thread.id)->size(), 13u);
+}
+
+TEST(ChatSyncTest, EachNextMessageRepairsOnFromWhereTheLastPageEnded) {
+  SyncTestHarness harness("next_message_pages");
+  const auto pages = std::make_shared<ShortPages>(5);
+  pages->SetPeerReachable("account:peer");
+  for (uint64_t seq = 2; seq <= 16; ++seq) {
+    pages->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text " + std::to_string(seq)));
+  }
+  harness.sync.SetPeerHistoryClient(pages);
+  harness.SeedPeerSeq(1, "one");
+
+  // As the hub asks when a message arrives past the contiguous run: from the run's end to just before the message.
+  for (const uint64_t seq : {14u, 15u, 16u}) {
+    ASSERT_TRUE(
+        harness.receive_pipeline
+            .ProcessEnvelope(harness.MakePeerEnvelope(seq, "text " + std::to_string(seq)), harness.local_account_id)
+            .persisted);
+    const uint64_t run = harness.store.GetPeerSyncState(harness.thread.id, 1)->contiguous_peer_seq;
+    ASSERT_TRUE(harness.sync.RepairGap(harness.thread.id, run + 1, seq - 1));
+  }
+  const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+  EXPECT_EQ(state.contiguous_peer_seq, 16u);
+  EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(harness.store.GetMessages(harness.thread.id)->size(), 16u);
+}

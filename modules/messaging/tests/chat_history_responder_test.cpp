@@ -9,13 +9,22 @@
 #include "delivery/EnvelopeSigner.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "messaging/testing/TestAccount.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "delivery/PeerRequestAuth.h"
+#include "delivery/types/MessagingJson.h"
+#include "delivery/types/MessagingLimits.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "common/Utilities.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <numeric>
+#include <optional>
+#include <string>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace {
@@ -92,7 +101,8 @@ public:
   }
 
   /** A history request from the requester, signed as it would send it (PeerRequestAuth). */
-  ChatHistoryRequest SignedRequest(int64_t now_ms = util::NowUnixMs()) {
+  ChatHistoryRequest SignedRequest(int64_t now_ms = util::NowUnixMs(), const std::string& order = "asc",
+                                   std::optional<uint64_t> min_seq = {}, std::optional<uint64_t> max_seq = {}) {
     ChatHistoryRequest request;
     request.requester_identity_kind = "account";
     request.requester_identity_value = requester_account;
@@ -101,7 +111,9 @@ public:
     request.channel = ThreadChannel::E2e;
     request.session_epoch = 1;
     request.limit = 10;
-    request.order = "asc";
+    request.order = order;
+    request.min_sender_seq = min_seq;
+    request.max_sender_seq = max_seq;
     auto signed_ok =
         PeerRequestAuth::Sign(request, requester_account, *DevicePeerIdFromKey(requester.DevicePublicB64()), now_ms,
                               [this](const std::vector<uint8_t>& bytes) { return requester.Sign(bytes); });
@@ -111,11 +123,12 @@ public:
     return request;
   }
 
-  Roe<ChatHistoryResponse> Serve(const ChatHistoryRequest& request, const std::string& remote_peer_id) {
+  Roe<ChatHistoryResponse> Serve(const ChatHistoryRequest& request, const std::string& remote_peer_id,
+                                 size_t max_page_bytes = 256 * 1024) {
     return ChatHistoryResponder::Serve(
         store, psk_store, request, local.account_id, local.device.peer_id,
         [this](const std::vector<uint8_t>& bytes) { return local.device.Sign(bytes); }, remote_peer_id, keys_resolver,
-        util::NowUnixMs());
+        util::NowUnixMs(), max_page_bytes);
   }
 
   std::filesystem::path data_dir;
@@ -145,6 +158,105 @@ TEST(ChatHistoryResponderTest, ServesSignedOutboundRows) {
   const SignedReceipt verified =
       EnvelopeSigner::Receive(response->messages[0], test::TypedSigningB64(harness.local.device.signing_public));
   EXPECT_TRUE(verified.accepted()) << verified.detail;
+}
+
+// A page ends before the message that would take it past what its channel takes, and the next one starts there: what a
+// requester asks from a page's end on brings every message, either way round.
+TEST(ChatHistoryResponderTest, APageStaysWithinItsBytesAndTheNextGoesOnFromIt) {
+  constexpr size_t kPageBytes = 256 * 1024;
+  constexpr uint64_t kMessages = 12;
+  ResponderHarness harness("pages");
+  for (uint64_t seq = 1; seq <= kMessages; ++seq) {
+    harness.SeedOutbound(seq, std::string(seq % 3 == 0 ? 40 : kMaxSentTextBytes, 'a'));
+  }
+  for (const std::string order : {"asc", "desc"}) {
+    SCOPED_TRACE(order);
+    std::vector<uint64_t> served;
+    std::optional<uint64_t> min_seq;
+    std::optional<uint64_t> max_seq;
+    bool more = true;
+    for (size_t pages = 0; more && pages < kMessages; ++pages) {
+      const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), order, min_seq, max_seq);
+      const auto page = harness.Serve(request, request.requester_peer_id, kPageBytes);
+      ASSERT_TRUE(page) << page.error().message;
+      ASSERT_FALSE(page->messages.empty());
+      EXPECT_LE(DumpJson(ChatHistoryResponseToJson(*page)).size(), kPageBytes);
+      for (const RelayEnvelope& envelope : page->messages) {
+        served.push_back(envelope.sender_seq);
+      }
+      min_seq = page->cursor.next_min_sender_seq;
+      max_seq = page->cursor.next_max_sender_seq;
+      more = page->has_more;
+    }
+    EXPECT_FALSE(more);
+    std::vector<uint64_t> all(kMessages);
+    std::iota(all.begin(), all.end(), 1);
+    if (order == "desc") {
+      std::reverse(all.begin(), all.end());
+    }
+    EXPECT_EQ(served, all);
+  }
+}
+
+// The bytes are counted as the page is sent: a page of exactly its size is whole, one byte less leaves its last out.
+TEST(ChatHistoryResponderTest, APageIsCountedAsItIsSent) {
+  ResponderHarness harness("exact");
+  for (uint64_t seq = 1; seq <= 4; ++seq) {
+    harness.SeedOutbound(seq, "text");
+  }
+  const ChatHistoryRequest request = harness.SignedRequest();
+  const auto whole = harness.Serve(request, request.requester_peer_id);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->messages.size(), 4u);
+  EXPECT_FALSE(whole->has_more);
+  const size_t sent = DumpJson(ChatHistoryResponseToJson(*whole)).size();
+  // The cursor is counted at its longest, so a page may end a little early, never late.
+  constexpr size_t kSlack = 64;
+  const auto fits = harness.Serve(request, request.requester_peer_id, sent + kSlack);
+  ASSERT_TRUE(fits);
+  EXPECT_EQ(fits->messages.size(), 4u);
+  const auto short_page = harness.Serve(request, request.requester_peer_id, sent - 1);
+  ASSERT_TRUE(short_page);
+  EXPECT_EQ(short_page->messages.size(), 3u);
+  EXPECT_TRUE(short_page->has_more);
+}
+
+// A page is never empty while there is more: one message goes at least, and one at its largest fits a page.
+TEST(ChatHistoryResponderTest, AMessageAtItsLargestFitsAPage) {
+  constexpr size_t kPageBytes = 256 * 1024;
+  ResponderHarness harness("largest");
+  const auto row = [&harness](uint64_t seq, size_t value_bytes) {
+    ThreadMessage message;
+    message.id = "out-" + std::to_string(seq);
+    message.thread_id = harness.thread.id;
+    message.sender_contact_id = kLocalSelfContactId;
+    message.content_type = ChatContentType::Annotation;
+    message.target_message_id = "out-0";
+    message.payload_json = BuildReactionPayloadJson(kAnnotationTypeEdit, "out-0", std::string(value_bytes, 'a'));
+    message.timestamp = 1;
+    message.sender_seq = seq;
+    message.session_epoch = 1;
+    return message;
+  };
+  // The most that is sealed for one message, whatever its kind.
+  const size_t around = ChatPayloadCodec::EncodeToRow(row(1, 1024)).value().size() - 1024;
+  for (const uint64_t seq : {1u, 2u}) {
+    const ThreadMessage largest = row(seq, kMaxE2ePlaintextBytes - around);
+    ASSERT_EQ(ChatPayloadCodec::EncodeToRow(largest).value().size(), kMaxE2ePlaintextBytes);
+    ASSERT_TRUE(harness.store.AppendMessage(largest));
+  }
+  const ChatHistoryRequest request = harness.SignedRequest();
+  const auto page = harness.Serve(request, request.requester_peer_id, kPageBytes);
+  ASSERT_TRUE(page) << page.error().message;
+  ASSERT_EQ(page->messages.size(), 1u);
+  EXPECT_TRUE(page->has_more);
+  EXPECT_LE(DumpJson(ChatHistoryResponseToJson(*page)).size(), kPageBytes);
+  EXPECT_GT(page->messages.front().body.e2e.payload_b64.size(), kMaxE2ePlaintextBytes);
+
+  const auto least = harness.Serve(request, request.requester_peer_id, 1);
+  ASSERT_TRUE(least);
+  EXPECT_EQ(least->messages.size(), 1u);
+  EXPECT_TRUE(least->has_more);
 }
 
 // A message deleted on this device is never served again: its seq carries a retract aimed at itself, so the
