@@ -251,7 +251,7 @@ protected:
 
   /**
    * The same while a transfer is held at the relay: `go_on` lets it go once the hub's Shutdown told the transfers to
-   * stop, and Shutdown comes back only after it ended.
+   * stop. One that waits for the relay's answer ends only then; one our side can break off ends at once.
    */
   void CloseUnderATransfer(Flag& go_on) {
     std::atomic<bool> told{false};
@@ -266,8 +266,8 @@ protected:
         go_on.Set();
       });
     }));
-    EXPECT_TRUE(told) << "Shutdown came back while the transfer ran, or never told it to stop";
-    relay.join();
+    relay.join(); // a transfer told to stop may end, and Shutdown come back, before that thread has looked
+    EXPECT_TRUE(told) << "Shutdown never told the transfer to stop";
   }
 
   struct Sent {
