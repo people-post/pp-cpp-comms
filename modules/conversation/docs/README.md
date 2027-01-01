@@ -116,9 +116,13 @@ message has two times: `timestamp`, its writer's, and `received_at`, when this d
   (`Thread::last_sent_at`): below whatever comes after the read. A chat never moves back.
 - **A message shows** its writer's time, never later than when this device got it (`MessageShownMs`).
 - **Inside a chat** a message is the newest row, unless its numbering has a later one stored that its sender did not
-  write before it: then it fills a gap, and goes to its number's place (`InsertMessageBefore`).
+  write before it, and that one and all after it came within ten minutes of this one, by our clock: then it fills a
+  gap, and goes to its number's place (`InsertMessageBefore`). So no sender has a place among messages of another day; a
+  message that comes later than that is new, and shows when it was sent. Older history this device asks for goes to its
+  place however long ago the rest came.
 - **What fills a gap is not news.** That is about the order and "recent": the chat keeps its preview, its time and its
   place in the list. It is still a message the person has not seen: it is counted unread, and they are told of it.
+- **A summary** that covers the place a message goes to is forgotten: it never had its words.
 - **Mentions** go by when their message came, then by when it was sent (`IThreadMentionsStore`).
 
 `received_at` stays on this device. Rows kept from before it have none and go by `timestamp`, held to now. A store runs

@@ -63,8 +63,8 @@ public:
   /**
    * AppendMessage for a received message whose numbering has a later one stored already, as row `next_id`: what fills a
    * gap, or an older message fetched from history. It goes right before that row, whose `display_order` it takes; that
-   * row and every later one move by one (and a summary's `compacted_through_display_order` at or after the place, so it
-   * still covers the same rows). It is not the chat's news: the chat's `updated_at`, `last_sent_at` and `preview` stay,
+   * row and every later one move by one. A summary that covers the place (`compacted_through_display_order` at or after
+   * it) never had this message's words: it is forgotten (ClearThreadMemory), to be made again. It is not the chat's news: the chat's `updated_at`, `last_sent_at` and `preview` stay,
    * unless the chat is not listed yet. `next_id` not held: as AppendMessage. One message at a time, also for a page of
    * history (at most a poll's batch).
    *

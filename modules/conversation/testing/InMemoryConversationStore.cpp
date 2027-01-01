@@ -94,7 +94,14 @@ std::optional<Thread> InMemoryConversationStore::FindDirectThreadLocked(const Di
 Thread InMemoryConversationStore::UpsertThreadLocked(const Thread& thread) {
   Thread stored = thread;
   if (auto existing = threads_.find(thread.id); existing != threads_.end()) {
-    stored.listed = existing->second.listed || thread.listed; // as SQLite: listed stays once set
+    const Thread& held = existing->second;
+    stored.listed = held.listed || thread.listed; // as SQLite: listed stays once set
+    if (held.listed &&
+        std::tie(thread.updated_at, thread.last_sent_at) < std::tie(held.updated_at, held.last_sent_at)) {
+      stored.updated_at = held.updated_at;
+      stored.last_sent_at = held.last_sent_at;
+      stored.preview = held.preview;
+    }
   }
   threads_[stored.id] = stored;
   return stored;
@@ -125,9 +132,9 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMe
       row.display_order += row.display_order >= stored.display_order ? 1 : 0;
     }
     if (auto memory = memory_.find(stored.thread_id); memory != memory_.end()) {
-      auto& through = memory->second.compacted_through_display_order;
+      const auto& through = memory->second.compacted_through_display_order;
       if (through && *through >= stored.display_order) {
-        ++*through;
+        memory_.erase(memory);
       }
     }
   } else if (stored.display_order <= 0) {

@@ -45,6 +45,8 @@ struct IngestClassifierResult {
   IngestDecision decision = IngestDecision::HardReject;
   PeerSyncState sync_state;
   bool persist_message = false;
+  /** Older history this device asked for: below everything it held of the numbering. */
+  bool asked_for = false;
   /** Why, when the message is not kept (for the receive log): a fixed string, never empty then. */
   const char* reason = "";
 };

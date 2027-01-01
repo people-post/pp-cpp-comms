@@ -10,6 +10,7 @@
 
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include "conversation/types/Names.h"
 
@@ -70,6 +71,7 @@ protected:
     row.sender_seq = copy.sender_seq;
     row.session_epoch = copy.session_epoch;
     row.timestamp = static_cast<int64_t>(copy.sender_seq);
+    row.received_at = 1'000'000'000;
     row.delivery = MessageDelivery::Relayed;
     row.relay_visible = true;
     return row;
@@ -91,10 +93,11 @@ protected:
 
   PeerSyncState State() const { return store_.GetPeerSyncState(thread_id_, 1).value(); }
 
-  /** Where `copy`, written at `sent`, is filed. */
+  /** Where `copy`, written at `sent`, is filed when it comes here at `got_`. */
   Filed File(const TimelineCopy& copy, const int64_t sent) {
     ThreadMessage row = Row(copy);
     row.timestamp = sent;
+    row.received_at = got_;
     return timeline_.Commit(copy, row, Classify(copy), std::nullopt);
   }
   /** A copy a device of the peer numbered itself. */
@@ -113,6 +116,7 @@ protected:
     return ids;
   }
 
+  int64_t got_ = 1'000'000'000;
   FailingAppendStore store_;
   ThreadTimelineIngest timeline_{store_};
   std::string thread_id_;
@@ -220,6 +224,80 @@ TEST_F(ThreadTimelineIngestTest, APlaceTheStoreFailedToWriteIsTakenWhenTheCopyCo
   ASSERT_TRUE(TakePrivate(2));
   EXPECT_EQ(Order(), (std::vector<std::string>{"m1", "m2", "m3"}));
   EXPECT_EQ(State().contiguous_peer_seq, 2u) << "a sync moves it through what is stored (AdvanceContiguous)";
+}
+
+// A place is only among messages that came about when this one did, by our clock: whether the number is a gap's or one
+// below the first this device held of the numbering.
+TEST_F(ThreadTimelineIngestTest, AMessageThatComesLaterIsTheNewestWhateverItsNumberAndTimeSay) {
+  ASSERT_EQ(File(Of("phone", 50), 500), Filed::Newest);
+  ASSERT_EQ(File(Of("phone", 52), 520), Filed::Newest);
+  got_ += ThreadTimelineIngest::kFillMs;
+  EXPECT_EQ(File(Of("phone", 51), 510), Filed::InPlace);
+  EXPECT_EQ(File(Of("phone", 40), 400), Filed::InPlace);
+  got_ += 1;
+  EXPECT_EQ(File(Of("phone", 49), 490), Filed::Newest) << "phone50 came longer ago";
+  EXPECT_EQ(File(Of("phone", 20), 200), Filed::Newest);
+  EXPECT_EQ(Order(), (std::vector<std::string>{"phone40", "phone50", "phone51", "phone52", "phone49", "phone20"}));
+}
+
+// Every row the place would move counts, not the next number's alone: no run of messages keeps an old place open.
+TEST_F(ThreadTimelineIngestTest, APlaceDoesNotStayOpenThroughTheMessagesPutThere) {
+  ASSERT_EQ(File(Of("phone", 50), 500), Filed::Newest);
+  got_ += ThreadTimelineIngest::kFillMs;
+  ASSERT_EQ(File(Of("phone", 49), 490), Filed::InPlace);
+  got_ += ThreadTimelineIngest::kFillMs;
+  EXPECT_EQ(File(Of("phone", 48), 480), Filed::Newest) << "phone49 just came, phone50 did not";
+}
+
+TEST_F(ThreadTimelineIngestTest, OurOwnRowsAfterTheGapCountByTheirTime) {
+  const auto ours = [&](const std::string& id, const int64_t at) {
+    ThreadMessage row;
+    row.id = id;
+    row.thread_id = thread_id_;
+    row.sender_contact_id = kLocalSelfContactId;
+    row.text = "ours";
+    row.timestamp = at;
+    ASSERT_TRUE(store_.AppendMessage(row));
+  };
+  ASSERT_EQ(File(Copy(3), 300), Filed::Newest);
+  ours("o1", got_ + 1);
+  EXPECT_EQ(File(Copy(2), 200), Filed::InPlace);
+  ours("o2", got_ - ThreadTimelineIngest::kFillMs - 1);
+  EXPECT_EQ(File(Copy(1), 100), Filed::Newest);
+}
+
+// A peer's row kept from before its time of receipt was: when it came is not known, and its sender's word is no answer.
+TEST_F(ThreadTimelineIngestTest, ARowWithNoTimeOfReceiptIsOld) {
+  const int64_t now = std::exchange(got_, 0);
+  ASSERT_EQ(File(Copy(2), now), Filed::Newest);
+  got_ = now;
+  EXPECT_EQ(File(Copy(1), 100), Filed::Newest);
+}
+
+TEST_F(ThreadTimelineIngestTest, APlaceMovesABoundedNumberOfRows) {
+  ASSERT_EQ(File(Of("phone", 5), 500), Filed::Newest);
+  for (uint64_t n = 1; n < ThreadTimelineIngest::kMostRowsMoved - 1; ++n) {
+    ASSERT_EQ(File(Of("mac", n), 600), Filed::Newest);
+  }
+  EXPECT_EQ(File(Of("phone", 4), 400), Filed::InPlace);
+  ASSERT_EQ(File(Of("tablet", 1), 700), Filed::Newest);
+  EXPECT_EQ(File(Of("phone", 3), 300), Filed::Newest);
+}
+
+// Older history this device asked for goes before what it holds, however long ago that came.
+TEST_F(ThreadTimelineIngestTest, HistoryAskedForGoesToItsPlace) {
+  ASSERT_EQ(File(Copy(5), 500), Filed::Newest);
+  got_ += 7 * 24 * 60 * 60 * 1000;
+  for (const uint64_t seq : {3u, 2u}) {
+    const TimelineCopy copy = Copy(seq);
+    ThreadMessage row = Row(copy);
+    row.received_at = got_;
+    const IngestClassifierResult classified = timeline_.Classify(copy, State(), 1, /*strict=*/true, true);
+    ASSERT_TRUE(classified.asked_for);
+    EXPECT_EQ(timeline_.Commit(copy, row, classified, std::nullopt), Filed::InPlace);
+  }
+  EXPECT_FALSE(timeline_.Classify(Copy(4), State(), 1, /*strict=*/false, true).asked_for) << "not below what is held";
+  EXPECT_EQ(Order(), (std::vector<std::string>{"m2", "m3", "m5"}));
 }
 
 TEST(ThreadTimelineTest, TheTailMovesThroughStoredSeqsAndStopsAtTheFirstMissing) {

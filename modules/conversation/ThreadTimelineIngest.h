@@ -63,6 +63,11 @@ bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>
  */
 class ThreadTimelineIngest : public Module {
 public:
+  /** How far apart, by when this device got them, a message that fills a gap and the ones after the gap may come. */
+  static constexpr int64_t kFillMs = 10 * 60 * 1000;
+  /** The most rows a message that fills a gap moves. */
+  static constexpr size_t kMostRowsMoved = 200;
+
   explicit ThreadTimelineIngest(IThreadStore& store);
 
   /**
@@ -113,7 +118,9 @@ public:
                         const IngestClassifierResult& classified);
   /**
    * The message stored, then the sync state it leaves. One whose numbering has a later message stored already, which its
-   * sender did not write before it, goes in its number's place (InsertMessageBefore); any other is the chat's newest. At
+   * sender did not write before it, goes in its number's place (InsertMessageBefore) when this device asked for it
+   * (older history) or when that later message and all after it came within kFillMs of it, at most kMostRowsMoved rows:
+   * so no sender has a place among messages of another day. Any other is the chat's newest. At
    * an epoch advance, the window at `advanced_from` (when given) goes. No when it was not stored: the state is left as
    * it was and the copy's window goes (it took the seq, which would refuse the copy when it comes again — in a private
    * chat, as a compromise).
@@ -162,7 +169,9 @@ private:
                                                 const std::string& sender_device) const;
   /** The stored row `persisted` goes before: the next higher number of its numbering; none: it is the newest. */
   std::optional<std::string> NextInNumbering(const TimelineCopy& copy, const ThreadMessage& persisted,
-                                             const PeerSyncState& state) const;
+                                             const IngestClassifierResult& classified) const;
+  /** `persisted` may go before `next`: what it would move, `next` and every row after it, just came too. */
+  bool MovesOnlyWhatJustCame(const ThreadMessage& persisted, const ThreadMessage& next) const;
   ReplayWindow& ReplayWindowFor(const std::string& thread_id, uint32_t session_epoch, const std::string& sender);
   /** A copy not stored: its window goes (rebuilt from the stored tail on the next copy). */
   void ForgetWindow(const TimelineCopy& copy);

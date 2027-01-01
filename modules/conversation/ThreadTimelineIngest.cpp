@@ -1,6 +1,7 @@
 #include "conversation/ThreadTimelineIngest.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -133,8 +134,8 @@ bool ThreadTimelineIngest::CommitEpochAdopt(const TimelineCopy& copy, const Thre
 
 std::optional<std::string> ThreadTimelineIngest::NextInNumbering(const TimelineCopy& copy,
                                                                  const ThreadMessage& persisted,
-                                                                 const PeerSyncState& state) const {
-  if (state.loaded_max_seq <= copy.sender_seq) {
+                                                                 const IngestClassifierResult& classified) const {
+  if (classified.sync_state.loaded_max_seq <= copy.sender_seq) {
     return std::nullopt; // the usual case: nothing after it is held
   }
   SeqRangeQuery query;
@@ -149,13 +150,35 @@ std::optional<std::string> ThreadTimelineIngest::NextInNumbering(const TimelineC
   if (!later || later->empty() || persisted.timestamp > later->front().timestamp) {
     return std::nullopt;
   }
+  if (!classified.asked_for && !MovesOnlyWhatJustCame(persisted, later->front())) {
+    return std::nullopt;
+  }
   return later->front().id;
+}
+
+bool ThreadTimelineIngest::MovesOnlyWhatJustCame(const ThreadMessage& persisted, const ThreadMessage& next) const {
+  const auto newest = store_.GetMessagesPage(persisted.thread_id, std::nullopt, kMostRowsMoved);
+  if (!newest || persisted.received_at <= 0) {
+    return false;
+  }
+  for (auto row = newest->rbegin(); row != newest->rend(); ++row) {
+    if (row->display_order < next.display_order) {
+      return true;
+    }
+    // A row of ours has our own time; one of a peer's from before `received_at` was kept came long ago.
+    const int64_t came =
+        row->sender_contact_id == kLocalSelfContactId && row->received_at == 0 ? row->timestamp : row->received_at;
+    if (std::abs(persisted.received_at - came) > kFillMs) {
+      return false;
+    }
+  }
+  return newest->size() < kMostRowsMoved; // the whole chat just came; else the place is further back than it may be
 }
 
 Filed ThreadTimelineIngest::Commit(const TimelineCopy& copy, const ThreadMessage& persisted,
                                    const IngestClassifierResult& classified,
                                    const std::optional<uint32_t> advanced_from) {
-  const std::optional<std::string> next = NextInNumbering(copy, persisted, classified.sync_state);
+  const std::optional<std::string> next = NextInNumbering(copy, persisted, classified);
   if (!(next ? store_.InsertMessageBefore(persisted, *next) : store_.AppendMessage(persisted))) {
     ForgetWindow(copy);
     return Filed::No;

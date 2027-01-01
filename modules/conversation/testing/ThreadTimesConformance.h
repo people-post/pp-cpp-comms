@@ -201,7 +201,7 @@ TEST_P(ThreadTimesConformance, AMessageHeldAlreadyIsNotPlacedAgain) {
   EXPECT_EQ(Row(chat, "m2").display_order, order) << "no row moved for it";
 }
 
-TEST_P(ThreadTimesConformance, ASummaryCoversTheSameRowsAfterAPlaceIsTaken) {
+TEST_P(ThreadTimesConformance, ASummaryThatCoversThePlaceIsForgotten) {
   const std::string chat = Chat("account:a");
   for (const char* id : {"m1", "m3", "m4"}) {
     ASSERT_TRUE(store_->AppendMessage(Message(chat, id, 800, 900)));
@@ -212,13 +212,38 @@ TEST_P(ThreadTimesConformance, ASummaryCoversTheSameRowsAfterAPlaceIsTaken) {
     summary.compacted_through_display_order = Row(chat, id).display_order;
     EXPECT_TRUE(store_->SetThreadMemory(chat, summary));
   };
-  const auto covered = [&] { return store_->GetThreadMemory(chat).value()->compacted_through_display_order.value(); };
-  through("m3");
-  ASSERT_TRUE(store_->InsertMessageBefore(Message(chat, "m2", 790, 950), "m3"));
-  EXPECT_EQ(covered(), Row(chat, "m3").display_order);
+  const auto summary = [&] { return store_->GetThreadMemory(chat).value(); };
   through("m1");
+  ASSERT_TRUE(store_->InsertMessageBefore(Message(chat, "m2", 790, 950), "m3"));
+  ASSERT_TRUE(summary()) << "it ends before the place";
+  EXPECT_EQ(summary()->compacted_through_display_order.value(), Row(chat, "m1").display_order);
+  through("m3");
   ASSERT_TRUE(store_->InsertMessageBefore(Message(chat, "m2b", 790, 950), "m3"));
-  EXPECT_EQ(covered(), Row(chat, "m1").display_order);
+  EXPECT_FALSE(summary()) << "it ends at the row after the place";
+  through("m4");
+  ASSERT_TRUE(store_->InsertMessageBefore(Message(chat, "m0", 700, 950), "m1"));
+  EXPECT_FALSE(summary());
+}
+
+// A chat's row read before a message came and written after it does not take the chat back.
+TEST_P(ThreadTimesConformance, AnOlderRowWrittenBackLeavesTheChatsTimesAndPreview) {
+  const std::string chat = Chat("account:a");
+  ASSERT_TRUE(store_->AppendMessage(Message(chat, "m1", 800, 900)));
+  Thread before = ThreadOf(chat);
+  ASSERT_TRUE(store_->AppendMessage(Message(chat, "m2", 850, 950)));
+  before.unread_count = 3;
+  ASSERT_TRUE(store_->UpsertThread(before));
+  EXPECT_EQ(ThreadOf(chat).updated_at, 950);
+  EXPECT_EQ(ThreadOf(chat).last_sent_at, 850);
+  EXPECT_EQ(ThreadOf(chat).preview, "m2");
+  EXPECT_EQ(ThreadOf(chat).unread_count, 3) << "the rest is written";
+
+  Thread now = ThreadOf(chat);
+  now.updated_at = 1000;
+  now.preview = "later";
+  ASSERT_TRUE(store_->UpsertThread(now));
+  EXPECT_EQ(ThreadOf(chat).updated_at, 1000);
+  EXPECT_EQ(ThreadOf(chat).preview, "later");
 }
 
 TEST_P(ThreadTimesConformance, ARewrittenRowKeepsWhenItCameAndItsPlace) {
