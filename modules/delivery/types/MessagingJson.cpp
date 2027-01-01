@@ -2,6 +2,7 @@
 
 #include "delivery/types/ThreadChannel.h"
 #include "delivery/types/RelayStreamKey.h"
+#include "delivery/types/StatedTime.h"
 #include "common/ValueJson.h"
 #include "crypto/SodiumUtil.h"
 
@@ -48,12 +49,6 @@ bool IsSafeMessageId(const std::string& id) {
     }
   }
   return true;
-}
-
-/** A time somebody else states (Unix ms), as it is read: delivery/StatedTime.h's StatedMs, which types/ may not include. */
-int64_t StatedMs(const int64_t stated) {
-  constexpr int64_t kLatestMs = 253'402'300'799'999; // the end of the year 9999
-  return std::clamp<int64_t>(stated, 0, kLatestMs);
 }
 
 /**

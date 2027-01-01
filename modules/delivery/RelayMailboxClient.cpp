@@ -1,5 +1,5 @@
 #include "delivery/RelayMailboxClient.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 #include "core/people/RelayGrantSigner.h"
 
 #include "common/Diag.h"

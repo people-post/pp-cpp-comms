@@ -1,6 +1,6 @@
 #include "messaging/EditMessage.h"
 
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/ReactionTypes.h"
 
