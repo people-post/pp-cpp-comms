@@ -229,14 +229,23 @@ std::string PeerTargets::Pick(const std::optional<pp::amp::AmpGuest>& guest, con
     }
   }
   for (const std::string& peer_id : peer_ids) {
-    if (ReachOf(key, peer_id) == PeerReach::ExistingLinkOnly) {
-      continue;
-    }
-    if (guest->GetLinkSnapshot(peer_id).has_own_endpoint || (keeps_addresses && keeps_addresses(peer_id))) {
+    if (HasWay(guest, key, peer_id)) {
       return peer_id;
     }
   }
   return {};
+}
+
+bool PeerTargets::HasWay(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key,
+                         const std::string& peer_id) const {
+  if (!guest || peer_id.empty()) {
+    return false;
+  }
+  if (Linked(*guest, peer_id)) {
+    return true;
+  }
+  return ReachOf(key, peer_id) != PeerReach::ExistingLinkOnly &&
+         (guest->GetLinkSnapshot(peer_id).has_own_endpoint || (keeps_addresses && keeps_addresses(peer_id)));
 }
 
 std::string PeerTargets::PickToOpen(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const {

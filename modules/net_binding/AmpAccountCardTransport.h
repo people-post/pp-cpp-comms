@@ -39,13 +39,17 @@ public:
   /** Serving stops and the port and targets go: an empty shell from here on (idempotent; any thread). */
   void Stop();
   void SetAnswer(Answer answer) override;
-  /** How a device is reached (set before Start; none: fully). */
+  /** How a device is reached (set before Start; none: only over a link that is up). */
   void SetTargets(PeerTargets targets);
 
   /** The wire (kept as released peers see it): what the port opens with, and what a peer's channel is bound with. */
   static pp::amp::ChannelPolicy OpenPolicy();
   static pp::amp::ChannelPolicy InboundPolicy();
-  /** Ask device `peer_id` for a card; `on_done` once, on a worker thread (none given: the io lane). */
+  /**
+   * Ask device `peer_id` for a card; `on_done` once, on a worker thread (none given: the io lane). It opens over a link
+   * that is up, or to an address of the device's own (PeerTargets::HasWay); with neither it fails and dials nothing:
+   * the caller reaches the device first (AccountCardService).
+   */
   void FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
                   std::function<void(Roe<AccountCardReply>)> on_done) override;
 

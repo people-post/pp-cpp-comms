@@ -271,6 +271,9 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
   if (snap.phase != mesh::MeshPeerLinkPhase::Connected && ReachOf(key, shown) != PeerReach::Full) {
     snap.has_endpoint = false; // there is an address, but not one we may dial
   }
+  if (snap.phase != mesh::MeshPeerLinkPhase::Connected) {
+    snap.has_own_endpoint = snap.has_endpoint; // only an address of its own is shown
+  }
   return {std::move(shown), std::move(snap)};
 }
 

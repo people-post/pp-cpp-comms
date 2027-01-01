@@ -166,24 +166,40 @@ void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const Accou
     finish(Error("account card service not started"));
     return;
   }
-  wire.targets.BookAgain(peer_id);
-  PeerRpcRequest ask{.peer_id = peer_id,
-                     .reach = wire.targets.ReachOf(peer_id, peer_id),
-                     .frames = {Body(EncodeAccountCardRequest(request))},
-                     .timeout = kFetchTimeout};
-  std::weak_ptr<Impl> weak = impl_;
-  AskPeer(wire.port, std::move(ask), [weak, finish](PeerRpcRoe answer) {
-    auto impl = weak.lock();
-    if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-      finish(Error("account card service stopped"));
-      return;
-    }
-    if (!answer) {
-      finish(Error("account card: " + answer.error().message));
-      return;
-    }
-    finish(DecodeAccountCardReply(std::string(answer.value().begin(), answer.value().end())));
-  });
+  const std::optional<pp::amp::AmpGuest> guest = wire.port->Guest();
+  if (!guest) {
+    finish(Error("account card: no node"));
+    return;
+  }
+  // Asked on the lane: a link that has just come up is seen there before it is published.
+  guest->PostToIo(
+      [weak = std::weak_ptr<Impl>(impl_), wire, peer_id, body = EncodeAccountCardRequest(request), finish]() {
+        if (auto impl = weak.lock(); !impl || impl->stopped.load(std::memory_order_acquire)) {
+          finish(Error("account card service stopped"));
+          return;
+        }
+        if (!wire.targets.HasWay(wire.port->Guest(), peer_id, peer_id)) {
+          finish(Error("account card: no link up and no address of its own")); // the caller reaches it, then asks again
+          return;
+        }
+        wire.targets.BookAgain(peer_id);
+        PeerRpcRequest ask{.peer_id = peer_id,
+                           .reach = wire.targets.ReachOf(peer_id, peer_id),
+                           .frames = {Body(body)},
+                           .timeout = kFetchTimeout};
+        AskPeer(wire.port, std::move(ask), [weak, finish](PeerRpcRoe answer) {
+          auto impl = weak.lock();
+          if (!impl || impl->stopped.load(std::memory_order_acquire)) {
+            finish(Error("account card service stopped"));
+            return;
+          }
+          if (!answer) {
+            finish(Error("account card: " + answer.error().message));
+            return;
+          }
+          finish(DecodeAccountCardReply(std::string(answer.value().begin(), answer.value().end())));
+        });
+      });
 }
 
 } // namespace pp::net_binding

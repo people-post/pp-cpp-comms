@@ -448,6 +448,7 @@ TEST_F(PeerAccessTest, AContactTheFullDialBookLetGoIsBookedAgainForAnOpen) {
   EXPECT_EQ(targets.Pick(node_->Guest(), "account:bob"), bob_);
   EXPECT_TRUE(reach_.Reaches("account:bob"));
   EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_own_endpoint);
   EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Idle);
   EXPECT_FALSE(Booked(bob_)) << "a read books nothing";
 
@@ -490,12 +491,14 @@ TEST_F(PeerAccessTest, AnAddressOnAnothersWordIsNoWayOfAChat) {
   EXPECT_EQ(targets.PickToOpen(node_->Guest(), bob_), "");
   EXPECT_FALSE(reach_.Reaches(bob_));
   EXPECT_FALSE(reach_.LinkSnapshot(bob_).has_endpoint);
+  EXPECT_FALSE(reach_.LinkSnapshot(bob_).has_own_endpoint);
   EXPECT_EQ(reach_.LinkOf(bob_).phase, PeerLinkPhase::Unavailable);
 
   reach_.RegisterEndpoints(bob_, {public_});
   EXPECT_EQ(targets.Pick(node_->Guest(), bob_), bob_);
   EXPECT_TRUE(reach_.Reaches(bob_));
   EXPECT_TRUE(reach_.LinkSnapshot(bob_).has_endpoint);
+  EXPECT_TRUE(reach_.LinkSnapshot(bob_).has_own_endpoint);
   EXPECT_EQ(reach_.LinkOf(bob_).phase, PeerLinkPhase::Idle);
 }
 
@@ -525,6 +528,7 @@ TEST_F(PeerAccessTest, AContactsKeptAddressesAreBookedBesideABookedOne) {
   ASSERT_TRUE(mesh_->runtime_a->AppendEndpoint(bob_, public2_));
   ASSERT_EQ(Preferred(bob_), public2_);
   EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint) << "the kept one";
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_own_endpoint);
   EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Idle);
 
   EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), "account:bob"), bob_);
@@ -549,6 +553,7 @@ TEST_F(PeerAccessTest, KeptAddressesAreAContactsAndAskTheGate) {
   reach_.SetAddressDisclosure(&gate);
   EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), "account:bob"), "");
   EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_own_endpoint);
   reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_FALSE(Booked(bob_));
   reach_.Detach();
@@ -606,11 +611,13 @@ TEST_F(PeerAccessTest, AnAddressOutsideTheAudienceShowsAsNone) {
   ASSERT_TRUE(reach_.Attach(node_.get()));
   reach_.RegisterEndpoints("account:bob", {public_});
   EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_endpoint) << "an address we may not dial";
+  EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_own_endpoint);
   EXPECT_FALSE(reach_.Reaches("account:bob"));
   mesh::AddressDisclosurePolicy policy;
   policy.contacts = {"account:bob"};
   gate.Publish(policy);
   EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_own_endpoint);
   EXPECT_TRUE(reach_.Reaches("account:bob"));
 }
 

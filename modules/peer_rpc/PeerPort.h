@@ -93,8 +93,9 @@ public:
   /** The node's guest view (none while it is down). Any thread. */
   virtual std::optional<pp::amp::AmpGuest> Guest() const = 0;
   /**
-   * Dial `peer_id` now, opening nothing (a chat opened, a call's prefetch): its registered addresses only, the warm
-   * prefetch a send's full reach then finds up. Any thread: on the io lane, never waiting for its turn.
+   * Dial `peer_id` now, opening nothing (a chat opened, a call's prefetch): only a peer with an address of its own
+   * (registered; not one booked on another peer's word alone), the warm prefetch a send's full reach then finds up. Any
+   * thread: on the io lane, never waiting for its turn.
    */
   virtual void Prefetch(const std::string& peer_id) = 0;
   /**
@@ -107,9 +108,10 @@ public:
 /** The product's: ports of `connectivity`'s wired mesh (MeshConnectivity::Port). It outlives the result. */
 std::unique_ptr<PeerPorts> MeshPeerPorts(mesh::MeshConnectivity& connectivity);
 /**
- * Amp's ports on `runtime`, with no reach: an open by PeerId takes the peer's Connected link or dials its registered
- * addresses (ExistingLinkOnly: a link up now, else NoAddress). For hosts with no mesh (the in-memory harnesses, tools).
- * `runtime` outlives the result and every port it makes.
+ * Amp's ports on `runtime`, with no reach: an open by PeerId takes the peer's Connected link or dials the addresses the
+ * dial book has for it, one booked on another peer's word too (ExistingLinkOnly: a link up now, else NoAddress): who
+ * opens asks PeerTargets first. For hosts with no mesh (the in-memory harnesses, tools). `runtime` outlives the result
+ * and every port it makes.
  */
 std::unique_ptr<PeerPorts> AmpPeerPorts(pp::amp::AmpRuntime& runtime);
 
@@ -128,17 +130,22 @@ struct PeerTargets {
   std::function<PeerReach(const std::string& key, const std::string& peer_id)> reach_of;
   /** Whether addresses are kept for `peer_id` beside the node's bounded dial book (empty: none are). */
   std::function<bool(const std::string& peer_id)> keeps_addresses;
-  /** Give the dial book the addresses kept for `peer_id`, if it has none for it now (empty: nothing is kept). */
+  /** Give the dial book the addresses kept for `peer_id`, if it has none of the peer's own (empty: none are kept). */
   std::function<void(const std::string& peer_id)> book_again;
 
   std::vector<std::string> PeerIdsOf(const std::string& key) const;
   PeerReach ReachOf(const std::string& key, const std::string& peer_id) const;
   /**
-   * The PeerId an open for `key` would use now: one with a link up first, else one this node may dial (an address is
-   * registered or kept, and the reach is not ExistingLinkOnly); "" when none. Reads `guest` as its io lane last
-   * published, and changes nothing: an open asks PickToOpen.
+   * The PeerId an open for `key` would use now: one with a link up first, else the first with a way (HasWay); "" when
+   * none. Reads `guest` as its io lane last published, and changes nothing: an open asks PickToOpen.
    */
   std::string Pick(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
+  /**
+   * Whether an open to `peer_id` (one of `key`'s) has a way now: a link up, else an address of the peer's own this node
+   * may dial (registered or kept, and the reach is not ExistingLinkOnly). An address booked on another peer's word
+   * alone (mesh::IDialRegistry::BookBehind) is none. Reads as Pick does.
+   */
+  bool HasWay(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key, const std::string& peer_id) const;
   /** Pick, for an open that follows: the dial book has the picked PeerId's addresses when this returns. */
   std::string PickToOpen(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
   /** Before an open by PeerId: the dial book has the addresses kept for it (book_again). */
