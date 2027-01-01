@@ -1,6 +1,7 @@
 // The envelope's signed entry that names the sender's newest card: its bytes, its range, and where signing puts it.
 #include "delivery/SenderCardEntry.h"
 
+#include "delivery/ControlLaneEnvelope.h"
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/types/MessagingJson.h"
 #include "core/people/tests/TestAccount.h"
@@ -94,6 +95,37 @@ TEST(SenderCardEntryTest, SigningAnEnvelopeThatSaysItsCardSignsThatToo) {
   RelayEnvelope changed = *read;
   changed.ext = WithSenderCard(changed.ext, kCardAt + 1).value();
   EXPECT_EQ(EnvelopeSigner::Receive(changed, key).verdict, SignedVerdict::Forged);
+}
+
+// A lane message names the card whether the card itself goes with it or not.
+TEST(SenderCardEntryTest, ALaneMessageWithoutTheCardNamesIt) {
+  const test::TestDevice device = test::NamedDevice("sender-card-entry-test");
+  ThreadMessage control;
+  control.id = "sender-card-entry-test-2";
+  control.content_type = ChatContentType::System;
+  control.text = "signal";
+  control.payload_json = R"({"control_type":"test_signal","detail":"{}"})";
+  control.timestamp = kCardAt + 5;
+  ControlLaneSendParams params;
+  params.sender_account_id = "account:someone";
+  params.peer_account_id = "account:another";
+  params.copies = {ControlLaneCopy{.master_psk = ByteVector(32, 0x5a)}};
+  params.sender_device = device.peer_id;
+  params.order_key = 1;
+  const auto build = [&] {
+    return BuildControlLaneEnvelope(params, control,
+                                    [&](const std::vector<uint8_t>& bytes) { return device.Sign(bytes); });
+  };
+  const auto none = build();
+  ASSERT_TRUE(none) << none.error().message;
+  EXPECT_TRUE(none->ext.empty()) << "no card held, none named";
+
+  params.sender_card_at = kCardAt;
+  const auto named = build();
+  ASSERT_TRUE(named) << named.error().message;
+  EXPECT_FALSE(named->body.e2e.sender_card);
+  EXPECT_EQ(SenderCardOf(named->ext), std::optional<int64_t>(kCardAt));
+  EXPECT_TRUE(EnvelopeSigner::Receive(*named, device.Entry().signing_public_key_b64).accepted());
 }
 
 } // namespace
