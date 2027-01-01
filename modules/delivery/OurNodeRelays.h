@@ -75,9 +75,9 @@ struct OurNodeRelay {
    */
   bool owner_confirmed = false;
   /**
-   * Another account's relay: which of its owner's invites we are in by, as the newest one's `issued_at` when the relay
-   * last took our registration; 0: it took none since we added it. None: a relay kept before this was noted. Kept on
-   * this device alone (RevokedThrough).
+   * Another account's relay: which of its owner's invites we are in by, as the `issued_at` of the newest one a
+   * registration it took went with (NoteJoinedBy); 0: it took none since we added it. None: a relay kept before this
+   * was noted. Kept on this device alone (RevokedThrough).
    */
   std::optional<int64_t> joined_by;
   /** Its certificate (standard base64) as accepted when the relay was added; it is not read again later. */
@@ -170,6 +170,8 @@ public:
   Roe<void> Replace(const OurNodeRelaysList& list);
   /** Keeps what the relay of `key` (NodeRelayKey) answered our registration with; nothing when it is not ours. */
   void Record(const std::string& key, const RelayRegistrationRecord& record);
+  /** The relay `relay_id` took our registration, which went with the invite issued at `issued_at` (`joined_by`). */
+  void NoteJoinedBy(const RelayId& relay_id, int64_t issued_at);
 
 private:
   Roe<void> SaveLocked() const;

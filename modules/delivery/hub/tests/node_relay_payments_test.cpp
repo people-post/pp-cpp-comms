@@ -604,9 +604,7 @@ TEST_F(NodeRelayPaymentsTest, ARegistrationTakenWhileAStatusIsAskedIsNotWhatItSa
   node_->offers = {OwnersOffer()};
   node_->quotes = {Pending(1)};
   node_->membership = RelayMembership::kRevoked;
-  node_->meanwhile = [this] {
-    store_.Record(NodeRelayKey(relay_id_), {.state = RelayRegistrationRecord::State::Registered});
-  };
+  node_->meanwhile = [this] { store_.NoteJoinedBy(relay_id_, Invited().invite.issued_at); };
   auto status = payments.Status(relay_id_);
   ASSERT_TRUE(status) << status.error().message;
   EXPECT_FALSE(status->revoked);

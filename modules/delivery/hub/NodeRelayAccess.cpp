@@ -45,14 +45,20 @@ private:
  */
 class InviteCarryingTransport : public IRelayTransport {
 public:
-  InviteCarryingTransport(std::shared_ptr<IRelayTransport> inner, std::function<std::optional<Object>()> invite)
-      : inner_(std::move(inner)), invite_(std::move(invite)) {}
+  /** `taken`: the relay took a registration that went with the invite issued at that time. */
+  InviteCarryingTransport(std::shared_ptr<IRelayTransport> inner, std::function<std::optional<RelayInvite>()> invite,
+                          std::function<void(int64_t issued_at)> taken)
+      : inner_(std::move(inner)), invite_(std::move(invite)), taken_(std::move(taken)) {}
   Roe<RelayAnswer> Call(const std::string_view op, const Object& body) override {
     if (op == relay_op::kRegister) {
       if (auto invite = invite_ ? invite_() : std::nullopt) {
         Object with = body;
-        with.set("invite", *invite);
-        return inner_->Call(op, with);
+        with.set("invite", RelayInviteToJson(*invite));
+        auto answer = inner_->Call(op, with);
+        if (answer && answer->status >= 200 && answer->status < 300) {
+          taken_(invite->issued_at);
+        }
+        return answer;
       }
     }
     return inner_->Call(op, body);
@@ -60,7 +66,8 @@ public:
 
 private:
   std::shared_ptr<IRelayTransport> inner_;
-  std::function<std::optional<Object>()> invite_;
+  std::function<std::optional<RelayInvite>()> invite_;
+  std::function<void(int64_t issued_at)> taken_;
 };
 
 } // namespace
@@ -133,9 +140,15 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     if (!payments_) {
       return Error("node relay: closed");
     }
+    const auto through = store_->List().RevokedThrough(relay_id); // as the relay is asked
     auto status = payments_->Status(relay_id); // the invite goes with it: the relay says whether it still takes it
     if (!status) {
       return status.error();
+    }
+    if (status->revoked && invites_) {
+      // The first word that we were removed: the relay goes here, before the Join adds it again. A newer invite is left.
+      invites_->Revoked(relay_id, through);
+      return store_->List().InviteTo(relay_id) != nullptr;
     }
     return status->outcome != RelayPayQuoteOutcome::kInviteRequired;
   };
@@ -521,10 +534,14 @@ void NodeRelayAccess::Rebuild(const OwnerKey&) {
       if (relay.owner != ours) {
         // Another account's relay: we are admitted by its owner's invite, the newest we hold.
         registering = std::make_shared<InviteCarryingTransport>(
-            clients.transport, [store = store_.get(), relay_id = relay.relay_id]() -> std::optional<Object> {
+            clients.transport,
+            [store = store_.get(), relay_id = relay.relay_id]() -> std::optional<RelayInvite> {
               const OurNodeRelaysList now = store->List();
               const ReceivedInvite* invite = now.InviteTo(relay_id);
-              return invite ? std::optional<Object>(RelayInviteToJson(invite->invite)) : std::nullopt;
+              return invite ? std::optional<RelayInvite>(invite->invite) : std::nullopt;
+            },
+            [store = store_.get(), relay_id = relay.relay_id](const int64_t issued_at) {
+              store->NoteJoinedBy(relay_id, issued_at);
             });
       }
       clients.registration = std::make_shared<RelayRegistrationClient>(registering);

@@ -386,16 +386,26 @@ Roe<void> OurNodeRelaysStore::Replace(const OurNodeRelaysList& list) {
   return set ? Roe<void>() : Roe<void>(set.error());
 }
 
+void OurNodeRelaysStore::NoteJoinedBy(const RelayId& relay_id, const int64_t issued_at) {
+  auto noted = Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+    const auto relay = std::find_if(list.relays.begin(), list.relays.end(),
+                                    [&relay_id](const OurNodeRelay& r) { return r.relay_id == relay_id; });
+    if (relay == list.relays.end() || relay->joined_by.value_or(0) >= issued_at) {
+      return false;
+    }
+    relay->joined_by = issued_at;
+    return true;
+  });
+  if (!noted) {
+    logging::getLogger("OurNodeRelays").warning << "the invite we are in by not kept: " << noted.error().message;
+  }
+}
+
 void OurNodeRelaysStore::Record(const std::string& key, const RelayRegistrationRecord& record) {
   std::lock_guard lock(mutex_);
   for (OurNodeRelay& relay : list_.relays) {
     if (NodeRelayKey(relay.relay_id) == key) {
       relay.registration = record;
-      if (record.state == RelayRegistrationRecord::State::Registered) {
-        if (const ReceivedInvite* const invite = list_.InviteTo(relay.relay_id)) {
-          relay.joined_by = invite->invite.issued_at;
-        }
-      }
       if (auto saved = SaveLocked(); !saved) {
         logging::getLogger("OurNodeRelays").warning << "registration not kept: " << saved.error().message;
       }

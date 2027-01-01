@@ -14,9 +14,11 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <set>
 #include <random>
@@ -201,6 +203,11 @@ protected:
 };
 
 using relay_invite::LineState;
+
+/** The relay took `side`'s registration, which went with the invite it holds. */
+void Registers(Side& side) {
+  side.store.NoteJoinedBy(IdOf(0x21), side.store.List().InviteTo(IdOf(0x21))->invite.issued_at);
+}
 
 /** The relay, asked now, says to `side` that its membership was revoked. */
 void HearRevoked(RelayInvites& invites, const Side& side) {
@@ -577,7 +584,7 @@ TEST_F(RelayInvitesTest, WhoWasRemovedAndInvitedAgainJoinsWithTheNewInvite) {
   HearRevoked(bob, bob_); // an earlier registration's: this one is not made yet
   EXPECT_TRUE(bob_.dropped.empty());
   ASSERT_NE(bob_.store.List().InviteTo(IdOf(0x21)), nullptr);
-  bob_.store.Record(NodeRelayKey(IdOf(0x21)), {.state = RelayRegistrationRecord::State::Registered});
+  Registers(bob_);
   ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
   HearRevoked(bob, bob_);
   ASSERT_EQ(bob_.dropped.size(), 1u);
@@ -599,7 +606,7 @@ TEST_F(RelayInvitesTest, WhoWasRemovedAndInvitedAgainJoinsWithTheNewInvite) {
   EXPECT_EQ((*relay_invite::Parse(bob_.rows[1]))->state, LineState::Joined);
 
   const std::optional<int64_t> asked_before = bob_.store.List().RevokedThrough(IdOf(0x21));
-  bob_.store.Record(NodeRelayKey(IdOf(0x21)), {.state = RelayRegistrationRecord::State::Registered});
+  Registers(bob_);
   bob.Revoked(IdOf(0x21), asked_before);
   bob.Revoked(IdOf(0x21), kNow); // asked while we were in by the invite before
   EXPECT_EQ(bob_.dropped.size(), 1u) << "asked before the relay took this registration: not of it";
@@ -608,8 +615,8 @@ TEST_F(RelayInvitesTest, WhoWasRemovedAndInvitedAgainJoinsWithTheNewInvite) {
   EXPECT_EQ((*relay_invite::Parse(bob_.rows[1]))->state, LineState::Ended);
 }
 
-// The new invite came before the relay's word on the registration we use: the relay goes, the new invite stays. So too
-// when the relay could not take a later registration. For a relay kept before the invite it is joined by was noted,
+// The new invite came before the relay's word on the registration we use: the relay goes, the new invite stays. For a
+// relay kept before the invite it is joined by was noted,
 // every invite ends with it, and the next one stands.
 TEST_F(RelayInvitesTest, AnInviteNewerThanTheOneWeAreInByStaysWhenTheRelayGoes) {
   for (const bool noted : {true, false}) {
@@ -624,19 +631,19 @@ TEST_F(RelayInvitesTest, AnInviteNewerThanTheOneWeAreInByStaysWhenTheRelayGoes) 
     list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x21), .peer_id = "QmAnnsRelay", .owner = ann_.me.id});
     ASSERT_TRUE(carol.store.Replace(list));
     if (noted) {
-      carol.store.Record(NodeRelayKey(IdOf(0x21)), {.state = RelayRegistrationRecord::State::Registered});
+      Registers(carol);
     }
     ann_.now += kDayMs;
     carol.now = ann_.now;
     ASSERT_TRUE(ann.Invite(carol.me.id, IdOf(0x21)));
     Deliver(ann_, theirs, carol);
-    carol.store.Record(NodeRelayKey(IdOf(0x21)), {.state = RelayRegistrationRecord::State::Failed});
     HearRevoked(theirs, carol);
     EXPECT_EQ(carol.dropped.size(), 1u) << "the relay goes";
     list = carol.store.List();
     list.relays.clear();
     ASSERT_TRUE(carol.store.Replace(list));
     EXPECT_EQ(theirs.Pending().size(), noted ? 1u : 0u);
+    EXPECT_EQ((*relay_invite::Parse(carol.rows.at(0)))->state, LineState::Ended) << "the one we were in by";
     EXPECT_EQ((*relay_invite::Parse(carol.rows.at(1)))->state, noted ? LineState::Waiting : LineState::Ended);
     if (!noted) {
       ann_.now += kDayMs;
@@ -647,6 +654,34 @@ TEST_F(RelayInvitesTest, AnInviteNewerThanTheOneWeAreInByStaysWhenTheRelayGoes) 
       EXPECT_EQ(theirs.Pending().size(), 1u);
     }
   }
+}
+
+// Two words of the same removal (a poll's, a status's) drop the relay once: the second waits for the first, and when it
+// returns the relay is gone, so that a Join may add it again.
+TEST_F(RelayInvitesTest, TheSameWordFromTwoThreadsDropsTheRelayOnce) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  RelayInvites::Ports ports = bob_.Ports(&known_);
+  RelayInvites* invites = nullptr;
+  std::future<bool> second;
+  int drops = 0;
+  ports.drop_relay = [&](const RelayId&) {
+    if (++drops == 1) {
+      second = std::async(std::launch::async, [&] {
+        invites->Revoked(IdOf(0x21), kNow);
+        return bob_.store.List().relays.empty();
+      });
+      EXPECT_EQ(second.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+    }
+    BobRemoves();
+  };
+  RelayInvites bob(bob_.store, std::move(ports));
+  invites = &bob;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  Deliver(ann_, bob, bob_);
+  BobAdds(kNow);
+  bob.Revoked(IdOf(0x21), kNow);
+  EXPECT_TRUE(second.get());
+  EXPECT_EQ(drops, 1);
 }
 
 // What a Join asked about is the invite it held: a newer one that came meanwhile is not ended with it.

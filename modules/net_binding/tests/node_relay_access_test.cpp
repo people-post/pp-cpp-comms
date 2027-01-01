@@ -519,11 +519,10 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayThatSaysWeWereRevokedGoesAtOnce) {
 TEST_F(NodeRelayAccessTest, ARegistrationTakenWhileAPollIsAskedIsNotWhatItSaysWasRevoked) {
   std::mutex mu;
   std::vector<Object> calls;
-  const std::string key = NodeRelayKey(IdOf(0x21));
   std::atomic<bool> registers{true};
   ServeRelay(mu, calls, [&](const Object&) -> std::string {
     if (registers.exchange(false)) {
-      access_.Store(kOwner)->Record(key, {.state = RelayRegistrationRecord::State::Registered});
+      access_.Store(kOwner)->NoteJoinedBy(IdOf(0x21), 1);
     }
     return R"({"status":200,"body":{"messages":[],"next_cursor":"c9","membership":"revoked"}})";
   });

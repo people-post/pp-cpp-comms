@@ -354,23 +354,27 @@ Roe<void> RelayInvites::OnOpening(const relay_invite::Opening& opening, const st
 }
 
 void RelayInvites::Ended(const RelayId& relay_id, const int64_t through) {
-  std::optional<RelayInvite> ended;
+  std::optional<RelayInvite> held;
   {
     std::lock_guard lock(mu_);
     (void)store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
-      const ReceivedInvite* held = list.InviteTo(relay_id);
-      if (held == nullptr || held->invite.issued_at > through) {
+      const ReceivedInvite* kept = list.InviteTo(relay_id);
+      if (kept == nullptr) {
         return false;
       }
-      ended = held->invite;
+      held = kept->invite;
+      if (held->issued_at > through) {
+        return false;
+      }
       std::erase_if(list.received, [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
       return true;
     });
   }
-  if (!ended) {
+  if (!held) {
     return;
   }
-  Mark(ended->provider, relay_id, ended->invitee_account_id, ended->issued_at, relay_invite::LineState::Ended);
+  Mark(held->provider, relay_id, held->invitee_account_id, std::min(through, held->issued_at),
+       relay_invite::LineState::Ended);
   Changed();
 }
 
@@ -428,6 +432,7 @@ Roe<void> RelayInvites::NotNow(const RelayId& relay_id) {
 }
 
 void RelayInvites::Revoked(const RelayId& relay_id, const std::optional<int64_t> through) {
+  std::lock_guard one(revoked_mu_);
   const OurNodeRelaysList list = store_.List();
   const OurNodeRelay* const relay = list.Find(relay_id);
   const std::string ours = Ours();

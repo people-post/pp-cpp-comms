@@ -128,7 +128,8 @@ public:
    * as for a provider's `receipt_revoked`, and the line of the invite we are in by says ended. Only for a relay that
    * took our registration since we added it, and no word on a newer invite: `through` is
    * OurNodeRelaysList::RevokedThrough when the relay was asked, and nothing goes when it is another by now (the relay
-   * took a registration of ours since; asked again, it says what it holds). Applied again to the same effect.
+   * took a registration of ours since; asked again, it says what it holds). Applied again to the same effect; when it
+   * returns, a word being applied by another thread is applied too. Not from `drop_relay`.
    */
   void Revoked(const RelayId& relay_id, std::optional<int64_t> through);
   /** Invites we hold to relays we have not added, not run out, and not put off here ("Not now"). */
@@ -152,8 +153,8 @@ private:
   /** Reads the relays of the invites `which` picks (`throttled`: not one read within kReadAgainMs). */
   void ReadAt(const std::function<bool(const IssuedInvite&)>& which, bool throttled);
   /**
-   * The invite we hold to `relay_id` ended, when it was issued at `through` or before: dropped, and its line reads
-   * ended. A newer one was not what was judged: it stays.
+   * Its owner's invites to `relay_id` issued at `through` or before ended: their lines read ended, and the one we hold
+   * is dropped. A newer one we hold was not what was judged: it stays.
    */
   void Ended(const RelayId& relay_id, int64_t through);
   void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
@@ -163,6 +164,8 @@ private:
   OurNodeRelaysStore& store_;
   Ports ports_;
   std::mutex mu_;
+  /** One Revoked at a time, from its look at the list until the relay went: taken before mu_ and the list's own. */
+  std::mutex revoked_mu_;
   /** When each relay (its id hex) was last read (Unix ms): in memory. */
   std::map<std::string, int64_t> read_at_;
 };

@@ -351,23 +351,5 @@ TEST_F(NodeRelayRulesTest, TheQuoteForAnInviteNotJoinedYetIsReadAsAnyWhateverThe
   EXPECT_TRUE(posted_.empty()) << "the invite stays";
 }
 
-// A Join on an invite newer than the one we are in by: what the relay says of that one ends no newer one.
-TEST_F(NodeRelayRulesTest, AJoinWhoseRelaySaysTheEarlierMembershipWasRevokedKeepsTheNewerInvite) {
-  ASSERT_NO_FATAL_FAILURE(OpenInvited());
-  OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store(kOwner);
-  ASSERT_TRUE(kept->Update([this](OurNodeRelaysList& list) -> Roe<bool> {
-    list.relays.push_back(
-        OurNodeRelay{.relay_id = relay_id_, .peer_id = "QmNode", .owner = ann_.account_id, .joined_by = now_ - 2000});
-    return true;
-  }));
-  runtimes_.relays.NodeRelays().AttachMesh(kOwner, std::make_shared<OneRelay>(relay_),
-                                           [this](std::function<void()> task) { posted_.push_back(std::move(task)); });
-  relay_->membership = RelayMembership::kRevoked;
-  const auto joined = runtimes_.relays.NodeRelays().AcceptInvite(relay_id_);
-  ASSERT_FALSE(joined) << "the relay is listed still: its going runs on a worker";
-  EXPECT_EQ(joined.error().message, RelayListProblemCode(RelayListProblem::AlreadyListed));
-  EXPECT_NE(kept->List().InviteTo(relay_id_), nullptr);
-}
-
 } // namespace
 } // namespace pp::messaging

@@ -120,47 +120,30 @@ TEST(OurNodeRelaysTest, TheOwnersWordIsKeptAndItsAbsenceReadsAsNotSaid) {
       << "no owner named: nothing to confirm";
 }
 
-// Which invite we are in by: the newest one held when the relay took our registration. A file without the field reads
-// as not noted, in the same schema.
-TEST(OurNodeRelaysTest, TheInviteWeAreInByIsKeptWithARegistrationTheRelayTook) {
+// Which invite we are in by: the newest one a registration the relay took went with. A file without the field reads as
+// not noted, in the same schema.
+TEST(OurNodeRelaysTest, TheInviteWeAreInByIsKeptWithTheRelay) {
   const fs::path dir = fs::temp_directory_path() / ("node_relays_joined_" + std::to_string(std::random_device{}()));
   fs::remove_all(dir);
-  const auto record = [](const RelayRegistrationRecord::State state) {
-    return RelayRegistrationRecord{.state = state};
-  };
-  const auto invite = [](const int64_t issued_at) {
-    return ReceivedInvite{
-        .invite = RelayInvite{.relay_id = IdOf(1), .provider = "account:friend", .issued_at = issued_at},
-        .link = NodeRelayLink{.peer_id = "QmPeer1", .relay_id = IdOf(1)}};
-  };
-  const std::string key = NodeRelayKey(IdOf(1));
   {
     OurNodeRelaysStore store(dir.string());
     store.Load();
     EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "no such relay listed";
-    OurNodeRelay friends = RelayOf(1);
-    friends.owner = "account:friend";
-    OurNodeRelaysList list = WithNodeRelayAdded({}, friends).value();
-    list.received = {invite(100)};
+    store.NoteJoinedBy(IdOf(1), 100);
+    EXPECT_TRUE(store.List().relays.empty());
+    OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
     EXPECT_EQ(OurNodeRelaysToJson(list).find("joined_by"), std::string::npos);
     EXPECT_EQ(list.RevokedThrough(IdOf(1)), std::numeric_limits<int64_t>::max()) << "not noted: every invite to it";
 
     list.relays[0].joined_by = 0;
     ASSERT_TRUE(store.Replace(list));
     EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "it took no registration of ours yet";
-    store.Record(key, record(RelayRegistrationRecord::State::Failed));
+    store.Record(NodeRelayKey(IdOf(1)), {.state = RelayRegistrationRecord::State::Failed});
     EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "nor now";
-
-    store.Record(key, record(RelayRegistrationRecord::State::Registered));
-    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 100);
-
-    OurNodeRelaysList newer = store.List();
-    newer.received = {invite(200)};
-    ASSERT_TRUE(store.Replace(newer));
-    store.Record(key, record(RelayRegistrationRecord::State::Failed));
-    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 100) << "a registration it did not take changes nothing";
-    store.Record(key, record(RelayRegistrationRecord::State::Registered));
+    store.NoteJoinedBy(IdOf(1), 200);
     EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 200);
+    store.NoteJoinedBy(IdOf(1), 100);
+    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 200) << "an earlier registration's answer, late";
   }
   OurNodeRelaysStore again(dir.string());
   again.Load();
