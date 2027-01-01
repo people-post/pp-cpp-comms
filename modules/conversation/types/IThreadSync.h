@@ -29,9 +29,12 @@ public:
    * In a private chat (ThreadChannel::E2e) `history_floor_seq` is the chat target's: one per peer and epoch, whichever
    * device wrote. ClearMessages and DeleteThread raise it to the highest number seen of the peer (the floor there was,
    * the state's, and every row's) and leave the rest of the state as a chat's with nothing read. Within an epoch it is
-   * never lowered, and it is answered also in a chat opened again after a delete, before anything is read there. A new
-   * epoch of the target begins at 0. What is numbered at or below it is not taken again. Any other chat has the floor
-   * its state was given. testing/ClearedFloorConformance.h has the cases.
+   * never lowered, and it is answered also in a chat opened again after a delete, before anything is read there. What
+   * is numbered at or below it is not taken again. Any other chat has the floor its state was given.
+   *
+   * It begins at 0 when the target's epoch or its key changes (IPeerSessionStore::Save with another master key, at the
+   * same epoch too): what was seen before is refused by its epoch, or cannot be read. The same key does not go back to
+   * an earlier epoch (PskSessionCoordinator). testing/ClearedFloorConformance.h has the cases.
    */
   virtual Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                               const std::string& sender_device = {}) const = 0;

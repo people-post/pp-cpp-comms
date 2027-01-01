@@ -11,7 +11,11 @@ namespace {
 
 INSTANTIATE_TEST_SUITE_P(Memory, ClearedFloorConformance,
                          ::testing::Values(ClearedFloorKind{
-                             "Memory", [] { return std::make_shared<InMemoryConversationStore>(); }}),
+                             "Memory", [] { return std::make_shared<InMemoryConversationStore>(); },
+                             [](IThreadStore& store) {
+                               return std::make_shared<InMemoryPeerSessions>(
+                                   dynamic_cast<InMemoryConversationStore&>(store));
+                             }}),
                          ClearedFloorKindName);
 
 } // namespace

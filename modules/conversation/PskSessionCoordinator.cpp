@@ -115,10 +115,19 @@ Roe<std::string> PskSessionCoordinator::ExportBundleJson(const std::string& thre
 }
 
 Roe<void> PskSessionCoordinator::ApplyBundleToThread(const std::string& thread_id, const PeerSessionKey& key,
-                                                     const PskBundleV1& bundle) {
+                                                     PskBundleV1 bundle) {
   auto current_epoch = targets_.GetChatTargetSessionEpoch(thread_id);
   if (!current_epoch) {
     return current_epoch.error();
+  }
+  if (bundle.active_epoch < *current_epoch) {
+    auto held = psk_store_.Load(key);
+    if (!held) {
+      return held.error();
+    }
+    if (held->has_value() && (*held)->master_psk_b64 == bundle.master_psk_b64) {
+      bundle.active_epoch = *current_epoch; // the chat's own key, as it was given at an earlier epoch
+    }
   }
   if (bundle.active_epoch > *current_epoch) {
     for (uint32_t epoch = *current_epoch; epoch < bundle.active_epoch; ++epoch) {

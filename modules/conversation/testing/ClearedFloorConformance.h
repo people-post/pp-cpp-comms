@@ -7,6 +7,9 @@
 //                            ClearedFloorKindName);
 // A store that is kept on disk also answers the floor after it was closed and opened again: `reopen`.
 #include "conversation/types/IThreadStore.h"
+#include "core/crypto/CryptoUtil.h"
+#include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "delivery/types/ThreadChannel.h"
 
 #include <gtest/gtest.h>
@@ -26,6 +29,8 @@ struct ClearedFloorKind {
   std::string name;
   /** An empty store; what it needs beside itself goes with it. */
   std::function<std::shared_ptr<IThreadStore>()> make;
+  /** The peer sessions kept beside it: a chat's key is stored through them. */
+  std::function<std::shared_ptr<IPeerSessionStore>(IThreadStore&)> sessions;
   /** The same store, closed and opened again. Empty: it is kept in memory only. */
   std::function<std::shared_ptr<IThreadStore>(std::shared_ptr<IThreadStore>)> reopen = {};
 };
@@ -82,6 +87,19 @@ protected:
     const auto epoch = store_->GetChatTargetSessionEpoch(chat);
     EXPECT_TRUE(epoch);
     return State(chat, epoch.valueOr(1)).history_floor_seq;
+  }
+  /** `master` typed in as the key of the chat with `peer`, at `epoch`. */
+  void Key(const std::string& peer, const uint32_t epoch, const uint8_t master) {
+    const auto sessions = GetParam().sessions(*store_);
+    ASSERT_TRUE(sessions);
+    const auto held = sessions->Load(E2eRelayPayloadCodec::ChatTargetFromThread(With(peer)));
+    ASSERT_TRUE(held);
+    PeerSessionRecord record = held->value_or(PeerSessionRecord{});
+    record.key = E2eRelayPayloadCodec::ChatTargetFromThread(With(peer));
+    record.session_epoch = epoch;
+    record.master_psk_b64 = Base64Encode(ByteVector(32, master));
+    record.psk_verified_at = ++rows_; // what else the record says changes each time
+    ASSERT_TRUE(sessions->Save(record));
   }
   void Clear(const std::string& chat) { ASSERT_TRUE(store_->ClearMessages(chat, ClearMessagesOptions{})); }
   void Reopen() {
@@ -214,6 +232,27 @@ TEST_P(ClearedFloorConformance, ANewEpochBeginsWithNone) {
   ASSERT_TRUE(store_->AppendMessageWithPassiveEpochAdopt(Row(followed, 2, 2), 1, 2, first));
   EXPECT_EQ(Floor(followed), 0u);
   EXPECT_EQ(State(followed, 2).contiguous_peer_seq, 2u);
+}
+
+TEST_P(ClearedFloorConformance, ItIsOfTheKeyItWasSeenUnder) {
+  const std::string chat = Chat(With("bob"));
+  Key("bob", 1, 1);
+  Take(chat, 1, 4);
+  Clear(chat);
+  Key("bob", 1, 1);
+  EXPECT_EQ(Floor(chat), 4u) << "the same key stored again";
+  ASSERT_TRUE(store_->DeleteThread(chat));
+  Reopen();
+  const std::string again = Chat(With("bob"));
+  Key("bob", 1, 1);
+  EXPECT_EQ(Floor(again), 4u) << "and in the chat opened again";
+  Key("bob", 1, 2);
+  EXPECT_EQ(Floor(again), 0u) << "another key, whose numbering has not begun";
+  Take(again, 1, 1);
+  Clear(again);
+  EXPECT_EQ(Floor(again), 1u);
+  Key("bob", 2, 2);
+  EXPECT_EQ(Floor(again), 0u) << "a new epoch of it";
 }
 
 TEST_P(ClearedFloorConformance, WhatIsLeftOfAnEarlierEpochDoesNotCount) {

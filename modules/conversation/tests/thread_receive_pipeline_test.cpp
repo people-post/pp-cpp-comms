@@ -11,7 +11,10 @@
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/OutboundMessage.h"
+#include "delivery/PskBundleCodec.h"
+#include "core/crypto/CryptoUtil.h"
 #include "core/people/tests/TestAccount.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/types/RelayStreamKey.h"
 #include "core/directory/DirectoryCodecs.h"
@@ -578,6 +581,15 @@ protected:
     EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
     EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
   }
+  void ExpectNothingOfTheEpochLeftComesBack() {
+    bob_.store.ForgetRemovedIds();
+    const std::vector<std::string> texts = TextsOf(bob_, bobs_chat_);
+    for (const RelayEnvelope& envelope : seen_) {
+      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::HardReject);
+    }
+    EXPECT_EQ(TextsOf(bob_, bobs_chat_), texts);
+    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  }
 
   std::vector<RelayEnvelope> seen_;
 };
@@ -603,6 +615,68 @@ TEST_F(ClearedPrivateChatTest, AnEpochStartedOverBeginsWithoutAFloor) {
   StartOver(alice_, alices_chat_);
   ExpectBobReads("first of the new epoch"); // numbered 1, below the floor of the epoch left
   ExpectBobReads("and on");
+}
+
+// The floor of an epoch the chat left is let go: what was seen there is refused by its epoch.
+TEST_F(ClearedPrivateChatTest, WhatWasSeenInAnEpochLeftDoesNotComeBack) {
+  ClearBobs();
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  ExpectNothingOfTheEpochLeftComesBack();
+}
+
+// The code as it was first given, pasted again into the chat deleted at a later epoch: the chat stays there.
+TEST_F(ClearedPrivateChatTest, TheSameCodeFromAnEarlierEpochLeavesTheChatWhereItIs) {
+  const auto first_code = PskSessionCoordinator(alice_.store, *alice_.psk).ExportBundleJson(alices_chat_.id);
+  ASSERT_TRUE(first_code);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+  DeleteBobsAndOpenItAgain();
+  ASSERT_TRUE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportBundleJson(bobs_chat_.id, *first_code));
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+  ExpectNothingOfTheEpochLeftComesBack();
+  ExpectBobReads("new");
+}
+
+// A new code made at an earlier epoch than the chat's takes it there, as on the side that made it.
+TEST_F(ClearedPrivateChatTest, ANewCodeFromAnEarlierEpochIsFollowed) {
+  const auto master = GenerateMasterPsk();
+  ASSERT_TRUE(master);
+  const auto code = PskBundleCodec::SerializeBundle(PskBundleV1{
+      .active_epoch = EpochOf(alice_, alices_chat_), .master_psk_b64 = Base64Encode(*master), .retired_epochs = {}});
+  ASSERT_TRUE(code);
+  const uint32_t epoch = EpochOf(alice_, alices_chat_);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  ASSERT_GT(EpochOf(bob_, bobs_chat_), epoch);
+  DeleteBobsAndOpenItAgain();
+  ASSERT_TRUE(PskSessionCoordinator(alice_.store, *alice_.psk).ImportBundleJson(alices_chat_.id, *code));
+  ASSERT_TRUE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportBundleJson(bobs_chat_.id, *code));
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+  ExpectBobReads("under the new code");
+  ExpectBobReads("and on");
+}
+
+// The peer begins again with a new code at the same epoch, numbering from 1: nothing of it is taken for cleared.
+TEST_F(ClearedPrivateChatTest, ANewCodeAtTheSameEpochBeginsWithoutAFloor) {
+  for (const bool deleted : {false, true}) {
+    SCOPED_TRACE(deleted ? "deleted" : "cleared");
+    deleted ? DeleteBobsAndOpenItAgain() : ClearBobs();
+    const auto code = GenerateMasterPsk();
+    ASSERT_TRUE(code);
+    for (auto* side : {&alice_, &bob_}) {
+      const Thread& chat = side == &alice_ ? alices_chat_ : bobs_chat_;
+      ASSERT_TRUE(PskSessionCoordinator(side->store, *side->psk).ImportRawBase64(chat.id, Base64Encode(*code)));
+    }
+    ASSERT_TRUE(alice_.store.AdoptChatTargetEpoch(alices_chat_.id, EpochOf(alice_, alices_chat_))); // numbers from 1
+    ExpectBobReads("first under the new code");
+    ExpectBobReads("and on");
+    bob_.store.ForgetRemovedIds();
+    for (const RelayEnvelope& envelope : seen_) { // under the code before: not read
+      EXPECT_FALSE(bob_.ReceiveDirect(envelope).persisted);
+    }
+  }
 }
 
 } // namespace
