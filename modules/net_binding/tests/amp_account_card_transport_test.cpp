@@ -212,6 +212,54 @@ TEST_F(CardAskTest, AWayIsSeenBeforeTheLaneHasPublishedIt) {
   EXPECT_TRUE(got->value_or(false));
 }
 
+// Whatever becomes of the node under an ask, it is answered, once: whoever asked goes on.
+TEST_F(CardAskTest, AnAskIsAnsweredOnceWhenTheNodeStopsUnderIt) {
+  struct Way {
+    const char* name;
+    std::function<void()> then;
+  };
+  const std::vector<Way> ways = {
+      {"the node stops before the lane comes to it", [this] { mesh_->runtime_a->Stop(); }},
+      {"the node stops while it is opened",
+       [this] {
+         mesh_->runtime_a->Pump();
+         mesh_->runtime_a->Stop();
+       }},
+      {"the card exchange stops",
+       [this] {
+         a_->Stop();
+         mesh_->PumpBoth();
+       }},
+      {"the card exchange goes",
+       [this] {
+         a_.reset();
+         mesh_->PumpBoth();
+       }},
+      {"asked of a node that has stopped, which then goes",
+       [this] {
+         a_.reset();
+         ports_a_.reset();
+         mesh_->runtime_a = nullptr;
+         mesh_->stack_a.reset();
+       }},
+  };
+  for (const Way& way : ways) {
+    SCOPED_TRACE(way.name);
+    TearDown();
+    SetUp();
+    ASSERT_TRUE(static_cast<bool>(mesh_->runtime_a->RegisterEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
+    if (&way == &ways.back()) {
+      mesh_->runtime_a->Stop();
+    }
+    auto answers = std::make_shared<std::vector<bool>>();
+    a_->FetchAsync(mesh_->peer_id_b, AccountCardRequest{.account_id = "account:bob"},
+                   [answers](const Roe<AccountCardReply>& reply) { answers->push_back(static_cast<bool>(reply)); });
+    EXPECT_TRUE(answers->empty());
+    way.then();
+    EXPECT_EQ(*answers, std::vector<bool>{false});
+  }
+}
+
 TEST_F(CardAskTest, AnAddressKeptForTheDeviceIsBookedAndDialled) {
   PeerTargets targets = PeerTargets::Itself(PeerReach::Full);
   targets.keeps_addresses = [this](const std::string& peer_id) { return peer_id == mesh_->peer_id_b; };

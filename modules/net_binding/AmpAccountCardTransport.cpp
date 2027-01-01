@@ -23,6 +23,38 @@ std::vector<uint8_t> Body(const std::string& json) {
   return std::vector<uint8_t>(json.begin(), json.end());
 }
 
+/**
+ * A fetch's answer, told once and on a worker, never on the io lane: what hears it verifies the card and writes the
+ * card store and contacts.json. Let go of untold (a node that stops drops what its lane has not come to), it tells that.
+ */
+class FetchAnswer {
+public:
+  FetchAnswer(std::function<void(Roe<AccountCardReply>)> on_done, AmpAccountCardTransport::WorkerPost post_worker)
+      : on_done_(std::move(on_done)), post_worker_(std::move(post_worker)) {}
+  ~FetchAnswer() { Tell(Error("account card: the node stopped")); }
+  FetchAnswer(const FetchAnswer&) = delete;
+  FetchAnswer& operator=(const FetchAnswer&) = delete;
+
+  void Tell(Roe<AccountCardReply> value) {
+    std::function<void(Roe<AccountCardReply>)> on_done;
+    {
+      std::lock_guard lock(mu_);
+      on_done = std::exchange(on_done_, nullptr);
+    }
+    if (!on_done) {
+      return;
+    }
+    auto deliver = [on_done = std::move(on_done), value = std::make_shared<Roe<AccountCardReply>>(
+                                                      std::move(value))]() mutable { on_done(std::move(*value)); };
+    post_worker_ ? post_worker_(std::move(deliver)) : deliver();
+  }
+
+private:
+  std::mutex mu_;
+  std::function<void(Roe<AccountCardReply>)> on_done_; // mu_: none once told
+  const AmpAccountCardTransport::WorkerPost post_worker_;
+};
+
 } // namespace
 
 struct AmpAccountCardTransport::Impl {
@@ -146,40 +178,31 @@ void AmpAccountCardTransport::SetTargets(PeerTargets targets) {
 
 void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
                                          std::function<void(Roe<AccountCardReply>)> on_done) {
-  // A reply, a timeout or a failed open completes on the io lane: the caller's continuation goes to a worker, never
-  // runs there. It verifies the card and writes the card store and contacts.json.
-  auto finish = [on_done = std::move(on_done), post_worker = impl_->post_worker](Roe<AccountCardReply> value) {
-    if (!on_done) {
-      return;
-    }
-    auto deliver = [on_done, value = std::make_shared<Roe<AccountCardReply>>(std::move(value))]() mutable {
-      on_done(std::move(*value));
-    };
-    post_worker ? post_worker(std::move(deliver)) : deliver();
-  };
+  auto answer = std::make_shared<FetchAnswer>(std::move(on_done), impl_->post_worker);
   const Wire wire = CopyWire();
   if (wire.phase == Phase::Stopped) {
-    finish(Error("account card: detached")); // a shell answers at once, touching nothing
+    answer->Tell(Error("account card: detached")); // a shell answers at once, touching nothing
     return;
   }
   if (wire.phase != Phase::Started) {
-    finish(Error("account card service not started"));
+    answer->Tell(Error("account card service not started"));
     return;
   }
   const std::optional<pp::amp::AmpGuest> guest = wire.port->Guest();
   if (!guest) {
-    finish(Error("account card: no node"));
+    answer->Tell(Error("account card: no node"));
     return;
   }
   // Asked on the lane: a link that has just come up is seen there before it is published.
   guest->PostToIo(
-      [weak = std::weak_ptr<Impl>(impl_), wire, peer_id, body = EncodeAccountCardRequest(request), finish]() {
+      [weak = std::weak_ptr<Impl>(impl_), wire, peer_id, body = EncodeAccountCardRequest(request), answer]() {
         if (auto impl = weak.lock(); !impl || impl->stopped.load(std::memory_order_acquire)) {
-          finish(Error("account card service stopped"));
+          answer->Tell(Error("account card service stopped"));
           return;
         }
         if (!wire.targets.HasWay(wire.port->Guest(), peer_id, peer_id)) {
-          finish(Error("account card: no link up and no address of its own")); // the caller reaches it, then asks again
+          // The caller reaches it, then asks again.
+          answer->Tell(Error("account card: no link up and no address of its own"));
           return;
         }
         wire.targets.BookAgain(peer_id);
@@ -187,17 +210,17 @@ void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const Accou
                            .reach = wire.targets.ReachOf(peer_id, peer_id),
                            .frames = {Body(body)},
                            .timeout = kFetchTimeout};
-        AskPeer(wire.port, std::move(ask), [weak, finish](PeerRpcRoe answer) {
+        AskPeer(wire.port, std::move(ask), [weak, answer](PeerRpcRoe got) {
           auto impl = weak.lock();
           if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-            finish(Error("account card service stopped"));
+            answer->Tell(Error("account card service stopped"));
             return;
           }
-          if (!answer) {
-            finish(Error("account card: " + answer.error().message));
+          if (!got) {
+            answer->Tell(Error("account card: " + got.error().message));
             return;
           }
-          finish(DecodeAccountCardReply(std::string(answer.value().begin(), answer.value().end())));
+          answer->Tell(DecodeAccountCardReply(std::string(got.value().begin(), got.value().end())));
         });
       });
 }

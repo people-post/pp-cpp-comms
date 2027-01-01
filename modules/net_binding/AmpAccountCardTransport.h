@@ -46,9 +46,10 @@ public:
   static pp::amp::ChannelPolicy OpenPolicy();
   static pp::amp::ChannelPolicy InboundPolicy();
   /**
-   * Ask device `peer_id` for a card; `on_done` once, on a worker thread (none given: the io lane). It opens over a link
-   * that is up, or to an address of the device's own (PeerTargets::HasWay); with neither it fails and dials nothing:
-   * the caller reaches the device first (AccountCardService).
+   * Ask device `peer_id` for a card; `on_done` once, on a worker thread (none given: the io lane, or whoever stops the
+   * node), and with a failure when the node stops under it. It opens over a link that is up, or to an address of the
+   * device's own (PeerTargets::HasWay); with neither it fails and dials nothing: the caller reaches the device first
+   * (AccountCardService).
    */
   void FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
                   std::function<void(Roe<AccountCardReply>)> on_done) override;
