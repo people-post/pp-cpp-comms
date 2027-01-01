@@ -21,6 +21,7 @@
 #include "mesh/testing/host_testing.h"
 #include "mesh/reach/MeshReachPorts.h"
 #include "mesh/testing/mesh_harness_support.h"
+#include "messaging/testing/TestAccount.h"
 #include "peer_rpc/PeerPort.h"
 
 #include <gtest/gtest.h>
@@ -30,6 +31,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -303,6 +305,34 @@ TEST_F(HubMeshReachTest, ADeviceOutsideTheAudienceIsReachedWithoutAPunch) {
   mesh_.PublishAudience(mesh::DirectAudience::Contacts);
   EXPECT_EQ(punches_reaching(outside), std::vector<std::string>{});
   mesh_.Connectivity().SetSignalingPunch({});
+  Close();
+}
+
+// Through the whole hub and the mesh's own dial book: a contact's device is dialed at the address its contact gives once
+// the device is proven its account's.
+TEST_F(HubMeshReachTest, AContactsAddressIsBookedOnceItsDeviceIsProven) {
+  constexpr int64_t kCardAt = 1'000;
+  ASSERT_TRUE(hub_->AttachToMesh());
+  const test::TestAccount bo = test::TestAccount::Make();
+  const std::string& device = bo.device.peer_id;
+  ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bo.DeviceCard(kCardAt), util::NowUnixMs(), "directory"));
+  Contact contact;
+  contact.id = "bo";
+  contact.ids = {core::ContactId{.kind = core::ContactIdKind::Account, .value = bo.account_id, .primary = true}};
+  contact.remote.endpoints = {
+      core::DirectoryDevice{.peer_id = device, .multiaddrs = {"/ip4/203.0.113.7/udp/443/adp/2/p2p/" + device}}};
+  const std::unique_ptr<PeerPorts> ports = MeshPeerPorts(mesh_.Connectivity());
+  const auto booked = [&] {
+    hub_->MeshMessaging().RegisterContactDirectEndpoints(contact);
+    const std::optional<pp::amp::AmpGuest> guest = ports->Guest();
+    return guest && guest->GetLinkSnapshot(device).has_endpoint;
+  };
+  EXPECT_FALSE(booked());
+  ASSERT_TRUE(profile_->peer_cards->NoteDeviceProven(bo.account_id, device, kCardAt));
+  for (int i = 0; i < 1000 && !booked(); ++i) { // the lane tells what the book holds
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(booked());
   Close();
 }
 
