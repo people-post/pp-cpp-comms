@@ -24,6 +24,15 @@ public:
   using SignBytesFn = std::function<Roe<std::string>(const std::vector<uint8_t>& sign_bytes)>;
 
   /**
+   * A page of our messages in the chat, in an order its requester can take one by one:
+   * - what follows a number (a lower bound alone) goes out from that number on, whatever order is asked;
+   * - the newest page (no bound, newest first) goes out oldest first;
+   * - what is older than a number (an upper bound alone, newest first) goes out newest first: it joins on to the oldest
+   *   message the requester has;
+   * - a range (both bounds), or a page asked oldest first, goes out as asked.
+   * The cursor says where the next page starts: after the newest number served when the page went up from a number,
+   * before the oldest when it went down.
+   *
    * @param local_account_id Our Account ID: the stream the request must target, the E2E AAD and envelope sender.
    * @param local_device This device's PeerId: the served envelopes are its account copies.
    * @param sign_bytes Signs EnvelopeSigner::BuildSignBytes output with this device's key (raw; EnvelopeSigner::Sign

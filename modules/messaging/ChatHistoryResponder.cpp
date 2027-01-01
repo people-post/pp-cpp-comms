@@ -148,7 +148,9 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
   query.min_sender_seq = request.min_sender_seq;
   query.max_sender_seq = request.max_sender_seq;
   query.limit = limit + 1;
-  query.ascending = request.order != "desc";
+  // What follows a number goes out from that number on, whatever order is asked; else the order asked.
+  const bool follows_a_number = request.min_sender_seq && !request.max_sender_seq;
+  query.ascending = request.order != "desc" || follows_a_number;
 
   auto rows = store.GetMessagesBySeqRange(thread->id, query);
   if (!rows) {
@@ -206,6 +208,9 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
         response.cursor.next_max_sender_seq = response.messages.back().sender_seq - 1;
       }
     }
+  }
+  if (!query.ascending && !request.max_sender_seq) {
+    std::ranges::reverse(response.messages); // the newest page: its rows oldest first, so that the first starts a run
   }
 
   return response;

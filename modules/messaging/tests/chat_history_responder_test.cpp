@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -142,6 +143,15 @@ public:
   Thread thread;
 };
 
+/** The numbers of a page's messages, as they go out. */
+std::vector<uint64_t> SeqsOf(const ChatHistoryResponse& page) {
+  std::vector<uint64_t> seqs;
+  for (const RelayEnvelope& envelope : page.messages) {
+    seqs.push_back(envelope.sender_seq);
+  }
+  return seqs;
+}
+
 } // namespace
 
 TEST(ChatHistoryResponderTest, ServesSignedOutboundRows) {
@@ -160,8 +170,56 @@ TEST(ChatHistoryResponderTest, ServesSignedOutboundRows) {
   EXPECT_TRUE(verified.accepted()) << verified.detail;
 }
 
+// What a page holds and in which order: what follows a number from that number on, the newest page oldest first, what is
+// older than a number newest first, a range as asked. The cursor goes on from there.
+TEST(ChatHistoryResponderTest, APageGoesOutInTheOrderItIsTaken) {
+  ResponderHarness harness("order");
+  for (uint64_t seq = 1; seq <= 14; ++seq) {
+    harness.SeedOutbound(seq, "text");
+  }
+  using Seq = std::optional<uint64_t>;
+  constexpr uint64_t kMost = std::numeric_limits<uint64_t>::max();
+  struct Case {
+    std::string asked;
+    std::string order;
+    Seq min;
+    Seq max;
+    std::vector<uint64_t> served; // ten a page at the most
+    bool has_more;
+    Seq next_min;
+    Seq next_max;
+  };
+  const std::vector<uint64_t> up = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+  const std::vector<uint64_t> down(up.rbegin(), up.rend());
+  const std::vector<uint64_t> first = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+  const std::vector<uint64_t> newest = {5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+  const std::vector<Case> cases = {
+      {"after a number", "desc", 3, {}, up, true, 13, {}},
+      {"after a number, oldest first", "asc", 3, {}, up, true, 13, {}},
+      {"the last after a number", "desc", 13, {}, {13, 14}, false, 15, {}},
+      {"after the last", "desc", 15, {}, {}, false, {}, {}},
+      {"from number 0", "desc", 0, {}, first, true, 11, {}},
+      {"from the type's most", "desc", kMost, {}, {}, false, {}, {}},
+      {"the newest", "desc", {}, {}, newest, true, {}, 4},
+      {"from the start", "asc", {}, {}, first, true, 11, {}},
+      {"older than a number", "desc", {}, 12, down, true, {}, 2},
+      {"a range, newest first", "desc", 3, 12, down, false, {}, 2},
+      {"a range, oldest first", "asc", 3, 12, up, false, 13, {}},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.asked);
+    const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), c.order, c.min, c.max);
+    const auto page = harness.Serve(request, request.requester_peer_id);
+    ASSERT_TRUE(page) << page.error().message;
+    EXPECT_EQ(SeqsOf(*page), c.served);
+    EXPECT_EQ(page->has_more, c.has_more);
+    EXPECT_EQ(page->cursor.next_min_sender_seq, c.next_min);
+    EXPECT_EQ(page->cursor.next_max_sender_seq, c.next_max);
+  }
+}
+
 // A page ends before the message that would take it past what its channel takes, and the next one starts there: what a
-// requester asks from a page's end on brings every message, either way round.
+// requester asks from a page's end on brings every message, whichever way it asks.
 TEST(ChatHistoryResponderTest, APageStaysWithinItsBytesAndTheNextGoesOnFromIt) {
   constexpr size_t kPageBytes = 256 * 1024;
   constexpr uint64_t kMessages = 12;
@@ -169,30 +227,46 @@ TEST(ChatHistoryResponderTest, APageStaysWithinItsBytesAndTheNextGoesOnFromIt) {
   for (uint64_t seq = 1; seq <= kMessages; ++seq) {
     harness.SeedOutbound(seq, std::string(seq % 3 == 0 ? 40 : kMaxSentTextBytes, 'a'));
   }
-  for (const std::string order : {"asc", "desc"}) {
-    SCOPED_TRACE(order);
+  struct Case {
+    std::string asked;
+    std::string order;
+    std::optional<uint64_t> min;
+    std::optional<uint64_t> max;
+    bool goes_up;
+  };
+  const std::vector<Case> cases = {{"from the start", "asc", {}, {}, true},
+                                   {"after a number", "desc", 1, {}, true},
+                                   {"the newest, then older", "desc", {}, {}, false},
+                                   {"older than a number", "desc", {}, kMessages, false}};
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.asked);
     std::vector<uint64_t> served;
-    std::optional<uint64_t> min_seq;
-    std::optional<uint64_t> max_seq;
+    std::optional<uint64_t> min_seq = c.min;
+    std::optional<uint64_t> max_seq = c.max;
     bool more = true;
-    for (size_t pages = 0; more && pages < kMessages; ++pages) {
-      const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), order, min_seq, max_seq);
+    size_t pages = 0;
+    for (; more && pages < kMessages; ++pages) {
+      const bool newest = !c.goes_up && !max_seq;
+      const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), c.order, min_seq, max_seq);
       const auto page = harness.Serve(request, request.requester_peer_id, kPageBytes);
       ASSERT_TRUE(page) << page.error().message;
       ASSERT_FALSE(page->messages.empty());
       EXPECT_LE(DumpJson(ChatHistoryResponseToJson(*page)).size(), kPageBytes);
-      for (const RelayEnvelope& envelope : page->messages) {
-        served.push_back(envelope.sender_seq);
+      std::vector<uint64_t> seqs = SeqsOf(*page);
+      if (newest) {
+        std::ranges::reverse(seqs); // it goes out oldest first
       }
+      served.insert(served.end(), seqs.begin(), seqs.end());
       min_seq = page->cursor.next_min_sender_seq;
       max_seq = page->cursor.next_max_sender_seq;
       more = page->has_more;
     }
     EXPECT_FALSE(more);
+    EXPECT_GT(pages, 1u);
     std::vector<uint64_t> all(kMessages);
     std::iota(all.begin(), all.end(), 1);
-    if (order == "desc") {
-      std::reverse(all.begin(), all.end());
+    if (!c.goes_up) {
+      std::ranges::reverse(all);
     }
     EXPECT_EQ(served, all);
   }
