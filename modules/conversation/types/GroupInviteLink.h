@@ -36,7 +36,7 @@ namespace group_invite_link {
 
 inline constexpr size_t kLinkIdBytes = 16;
 inline constexpr size_t kSecretBytes = 16;
-/** A link lives 7 days unless its maker says otherwise. */
+/** A link lives 7 days, or less when its maker says so: this is also the longest one lives. */
 inline constexpr int64_t kDefaultLifetimeMs = 7LL * 24 * 60 * 60 * 1000;
 /** A maker's account id in a link, at most (an account id is ~50 bytes). */
 inline constexpr size_t kMaxMakerBytes = 128;

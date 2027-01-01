@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <limits>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -244,6 +245,20 @@ TEST_F(GroupChangesLostTest, ALinkPastItsTimeIsNotLost) {
   EXPECT_TRUE(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).empty());
   link.expires_at = kNowMs + 1;
   EXPECT_EQ(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).size(), 1u);
+}
+
+// A link that states more than a week is over a week after its change came: its loss is told until then.
+TEST_F(GroupChangesLostTest, ALinkHeldToItsLongestLifeIsNotLostAfterIt) {
+  constexpr int64_t kLast = kNowMs + 7 * 86'400'000LL + 300'000;
+  const GroupChange over = carol.LinkAdd("link-1", std::numeric_limits<int64_t>::max());
+  const GroupChange runs = carol.LinkAdd("link-2", std::numeric_limits<int64_t>::max());
+  ASSERT_TRUE(grs::HoldChange(roster, over, book.Lookup(), kNowMs, true));
+  ASSERT_TRUE(grs::HoldChange(roster, runs, book.Lookup(), kNowMs + 1, true));
+  ASSERT_TRUE(grs::ApplyView(roster, kGroupId, book.Lookup(), kNowMs + 1));
+  grs::GroupViewApplied applied;
+  ASSERT_TRUE(grs::KeepAndCatchUp(roster, Statement(6), book.Lookup(), kLast, &applied));
+  ASSERT_EQ(applied.lost.size(), 1u);
+  EXPECT_EQ(applied.lost[0].link_id, "link-2");
 }
 
 TEST_F(GroupChangesLostTest, SomeoneWhoIsOutLosesNothing) {

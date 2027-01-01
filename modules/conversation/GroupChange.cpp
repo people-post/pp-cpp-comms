@@ -6,7 +6,9 @@
 #include "core/crypto/TypedBlob.h"
 #include "core/error/AppError.h"
 #include "core/people/CardKeys.h"
+#include "conversation/types/GroupInviteLink.h"
 #include "conversation/types/GroupTypes.h"
+#include "delivery/StatedTime.h"
 #include "common/ValueJson.h"
 
 #include <algorithm>
@@ -291,6 +293,12 @@ Roe<void> BodyFromJson(const Object& body, GroupChange& c) {
 }
 
 } // namespace
+
+int64_t LinkEnd(const GroupChange& link_add, const int64_t now_ms) {
+  // A time of ours from before our clock was set back counts as now.
+  const int64_t taken_at = link_add.taken_at > 0 ? std::min(link_add.taken_at, now_ms) : now_ms;
+  return delivery::HeldEndMs(link_add.expires_at, taken_at, group_invite_link::kDefaultLifetimeMs);
+}
 
 std::string KindToString(const GroupChangeKind kind) {
   switch (kind) {
