@@ -105,6 +105,13 @@ TEST(FileOffersTest, APlaceIsKeptNoLongerThanItsKindLives) {
       (void)book.Take(Placed(kind.relay, kind.url, stated), last - 1); // the lane brought it again
       EXPECT_TRUE(book.Places(kFile, last).empty());
     }
+    for (const int64_t none : {std::numeric_limits<int64_t>::min(), int64_t{-1}, int64_t{0}}) {
+      SCOPED_TRACE(kind.url + " " + std::to_string(none));
+      FileOfferBook book;
+      (void)book.Take(Placed(kind.relay, kind.url, none), kNow);
+      EXPECT_EQ(book.Places(kFile, kNow + 7 * kDay - 1).size(), 1u) << "no end stated: a week";
+      EXPECT_TRUE(book.Places(kFile, kNow + 7 * kDay).empty());
+    }
   }
 }
 

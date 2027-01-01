@@ -161,7 +161,8 @@ A reader who cannot get a file asks the sender's device to put it where the read
 - **The answer** goes back as an account copy sealed to the asker's account, so all its devices learn it: a relay id for
   a node, a share link for HTTPS. The asker keeps the place beside the message, never in its row, until the offer's
   `expires_at` and no longer than such a place lives: 30 days for a node, 7 days for a share link, and 5 minutes for a
-  clock that differs, from when it took the offer (pp-specs programs/outside-time, rule 2b).
+  clock that differs, from when it took the offer (pp-specs programs/outside-time, rule 2b). An offer that states no
+  end, or one of 0 or less, is kept 7 days.
 - **Groups.** Each member asks for itself; the answerer keeps one re-share per message and answers later askers with it.
 - **Limits.** An asker asks once per message a day, unless the last offered place failed. An answering device makes at
   most 20 re-shares and 500 MB a day; past that it answers `busy` with a `retry_after`. Answers that reuse a re-share

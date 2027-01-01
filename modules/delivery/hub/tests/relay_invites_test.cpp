@@ -575,7 +575,7 @@ constexpr int64_t kSkew = 5LL * 60 * 1000;
 // Which invite is the newest is its owner's count, and a date further ahead of this device's clock than the skew holds
 // the owner to nothing: the next invite takes its place, at the invitee and at the owner's other device.
 TEST_F(RelayInvitesTest, AnInviteDatedAheadGivesWayToTheNextOne) {
-  for (const int64_t ahead : {int64_t{0}, kSkew, kSkew + 1, 1000 * kSkew}) {
+  for (const int64_t ahead : {int64_t{0}, kSkew, kSkew + 1, std::numeric_limits<int64_t>::max() - kNow}) {
     SCOPED_TRACE(ahead);
     const int64_t first_at = kNow + ahead;
     ASSERT_TRUE(bob_.store.Replace(OurNodeRelaysList{}));
@@ -630,6 +630,27 @@ TEST_F(RelayInvitesTest, AnInviteIsHeldNoLongerThanAnInviteLives) {
     ann_phone.now = end - 1;
     EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21)).size(), 1u);
     ann_phone.now = end;
+    EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21)).empty());
+  }
+}
+
+// One whose end has passed when it comes, by however much, is never open, at the invitee or at the owner's other device.
+TEST_F(RelayInvitesTest, AnInviteOverWhenItComesIsNeverOpen) {
+  for (const int64_t stated : {std::numeric_limits<int64_t>::min(), int64_t{-1}, int64_t{0}, int64_t{1}, kNow}) {
+    SCOPED_TRACE(stated);
+    ASSERT_TRUE(bob_.store.Replace(OurNodeRelaysList{}));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ThreadMessage message = AnnsOpening(kNow, stated);
+    const auto opening = relay_invite::Parse(message);
+    ASSERT_TRUE(opening && *opening);
+    ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, message));
+    EXPECT_TRUE(bob.Pending().empty());
+    EXPECT_EQ(bob.Join(IdOf(0x21)).error().message, RelayInvites::kInviteEnded);
+    EXPECT_TRUE(bob_.joined.empty());
+
+    Side ann_phone(ann_.me, (dir_ / ("ann_phone_" + std::to_string(stated))).string());
+    RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+    ann_other.OnOwnOpening(**opening);
     EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21)).empty());
   }
 }

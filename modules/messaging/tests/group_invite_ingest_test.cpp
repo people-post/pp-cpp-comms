@@ -351,6 +351,29 @@ TEST(GroupInviteIngestTest, AnInviteIsOpenNoLongerThanADayFromWhenItCame) {
   }
   EXPECT_TRUE(invitee.gate.InvitesInSession("call:live", util::NowUnixMs() + kDay + kSkew + 1).empty())
       << "the call shows none of them any longer either";
+
+  const uint64_t open = seq;
+  for (const int64_t over : {std::numeric_limits<int64_t>::min(), int64_t{-1}, int64_t{0}, int64_t{1}}) {
+    SCOPED_TRACE(over);
+    GroupInvitePayload invite;
+    invite.group_id = "group:hike-" + std::to_string(++seq);
+    invite.group_title = "Weekend hike";
+    invite.inviter_identity = "account:alice";
+    invite.invitee_identity = "account:bob";
+    invite.invite_nonce = "nonce-" + std::to_string(seq);
+    invite.roster_epoch = 1;
+    invite.expires_at = over;
+    invite.context = kGroupInviteContextLiveSession;
+    invite.call_id = "call:live";
+    auto detail = GroupMembershipCodec::EncodeInvite(invite);
+    ASSERT_TRUE(detail);
+    (void)invitee.pipeline.ProcessEnvelope(
+        invitee.MakeSystemEnvelope("group_invite", *detail, "Group invitation: Weekend hike", seq), "account:bob");
+    auto pending = invitee.roster.LoadPendingInvite(invite.invite_nonce);
+    ASSERT_TRUE(pending);
+    EXPECT_FALSE(pending->has_value()) << "over when it came: not kept";
+    EXPECT_EQ(invitee.gate.InvitesInSession("call:live", util::NowUnixMs()).size(), open);
+  }
 }
 
 // Someone met in a call (not a contact) invites us from it: kept, and shown in that call, only while we are in the call
