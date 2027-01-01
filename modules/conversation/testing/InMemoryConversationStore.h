@@ -132,6 +132,7 @@ private:
   struct Numbering {
     uint32_t session_epoch = 1;
     uint64_t next_outgoing_seq = 1;
+    uint64_t history_floor_seq = 0; // a private chat's (IThreadSync::GetPeerSyncState)
   };
   /** A direct thread's target and the account-level session with that peer: one row, as in SQLite. */
   struct ChatTargetRow {
@@ -150,6 +151,11 @@ private:
   ChatTargetRow* TargetForThreadLocked(const std::string& thread_id);
   const ChatTargetRow* TargetForThreadLocked(const std::string& thread_id) const;
   Numbering* NumberingLocked(const std::string& thread_id);
+  /** The thread's numbering when it is a private chat's (ThreadChannel::E2e); else none. */
+  Numbering* PrivateNumberingLocked(const std::string& thread_id);
+  static void MoveToEpoch(Numbering& numbering, uint32_t session_epoch);
+  /** Before a private chat's rows go: its floor rises to the highest number seen, and the state begins again. */
+  void RaiseFloorLocked(const std::string& thread_id);
   void CancelOldEpochPendingLocked(const std::string& thread_id, uint32_t old_session_epoch);
   const Numbering* NumberingLocked(const std::string& thread_id) const;
   std::optional<Thread> FindDirectThreadLocked(const DirectChatTarget& target) const;

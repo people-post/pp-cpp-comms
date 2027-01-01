@@ -20,6 +20,7 @@ struct PeerSyncState {
   uint64_t contiguous_peer_seq = 0;
   uint64_t loaded_min_seq = 0;
   uint64_t loaded_max_seq = 0;
+  /** Nothing numbered at or below it is taken: what was seen before the chat was cleared (IThreadSync). */
   uint64_t history_floor_seq = 0;
   PeerSyncPhase phase = PeerSyncPhase::Ok;
   std::optional<std::string> user_resolution;

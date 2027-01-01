@@ -220,7 +220,7 @@ public:
   }
   /**
    * Clears the chat's rows. A store that answers WasMessageRemoved remembers their ids first (a chat with a peer or a
-   * group); it refuses to store a remembered id again.
+   * group); it refuses to store a remembered id again. A private chat's floor rises (IThreadSync::GetPeerSyncState).
    */
   virtual Roe<void> ClearMessages(const std::string& thread_id, const ClearMessagesOptions& options) = 0;
   virtual Roe<std::vector<ThreadMessage>> ExportMessagesUpTo(

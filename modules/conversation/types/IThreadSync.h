@@ -23,9 +23,19 @@ public:
 
   virtual Roe<std::vector<ThreadMessage>> GetMessagesBySeqRange(const std::string& thread_id,
                                                                 const SeqRangeQuery& query) const = 0;
-  /** The receive state of the peer's numbering at `session_epoch` — of one of its devices with `sender_device`. */
+  /**
+   * The receive state of the peer's numbering at `session_epoch` — of one of its devices with `sender_device`.
+   *
+   * In a private chat (ThreadChannel::E2e) `history_floor_seq` is the chat target's: one per peer and epoch, whichever
+   * device wrote. ClearMessages and DeleteThread raise it to the highest number seen of the peer (the floor there was,
+   * the state's, and every row's) and leave the rest of the state as a chat's with nothing read. Within an epoch it is
+   * never lowered, and it is answered also in a chat opened again after a delete, before anything is read there. A new
+   * epoch of the target begins at 0. What is numbered at or below it is not taken again. Any other chat has the floor
+   * its state was given. testing/ClearedFloorConformance.h has the cases.
+   */
   virtual Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                               const std::string& sender_device = {}) const = 0;
+  /** Stores `state`. In a private chat a floor above the target's raises that, and one below it is passed over. */
   virtual Roe<void> SetPeerSyncState(const std::string& thread_id, uint32_t session_epoch, const PeerSyncState& state,
                                      const std::string& sender_device = {}) = 0;
   virtual Roe<ThreadMessage> AppendMessageWithPassiveEpochAdopt(const ThreadMessage& message,

@@ -555,5 +555,55 @@ TEST_F(StartedOverChatTest, APublicChatTriesNoKeyOfAnEarlierEpoch) {
   EXPECT_EQ(EpochOf(bob_, bobs), 1u);
 }
 
+/** A private chat cleared or deleted here, once its removed ids are no longer remembered. */
+class ClearedPrivateChatTest : public StartedOverChatTest {
+protected:
+  void SetUp() override {
+    StartedOverChatTest::SetUp();
+    for (const char* text : {"two", "three"}) {
+      seen_.push_back(alice_.Send(alices_chat_, bob_, text));
+      ASSERT_TRUE(bob_.ReceiveDirect(seen_.back()).persisted);
+    }
+  }
+  void ClearBobs() { ASSERT_TRUE(bob_.store.ClearMessages(bobs_chat_.id, ClearMessagesOptions{})); }
+  void DeleteBobsAndOpenItAgain() {
+    ASSERT_TRUE(bob_.store.DeleteThread(bobs_chat_.id));
+    bobs_chat_ = bob_.DirectThreadTo(alice_, ThreadChannel::E2e);
+  }
+  void ExpectNothingSeenComesBack() {
+    bob_.store.ForgetRemovedIds();
+    for (const RelayEnvelope& envelope : seen_) {
+      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::SilentDiscard);
+    }
+    EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
+    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  }
+
+  std::vector<RelayEnvelope> seen_;
+};
+
+TEST_F(ClearedPrivateChatTest, WhatWasSeenDoesNotComeBackHoweverOftenItIsCleared) {
+  for (int n = 0; n < 3; ++n) {
+    ClearBobs();
+    ExpectNothingSeenComesBack();
+  }
+  ExpectBobReads("new");
+}
+
+TEST_F(ClearedPrivateChatTest, WhatWasSeenDoesNotComeBackInAChatOpenedAgain) {
+  DeleteBobsAndOpenItAgain();
+  ExpectNothingSeenComesBack();
+  DeleteBobsAndOpenItAgain(); // with nothing new in it
+  ExpectNothingSeenComesBack();
+  ExpectBobReads("new");
+}
+
+TEST_F(ClearedPrivateChatTest, AnEpochStartedOverBeginsWithoutAFloor) {
+  ClearBobs();
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch"); // numbered 1, below the floor of the epoch left
+  ExpectBobReads("and on");
+}
+
 } // namespace
 } // namespace pp::conversation
