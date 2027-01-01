@@ -46,6 +46,7 @@ struct StoredGroupChange {
   /** group_change::Id. */
   std::string change_id;
   std::string change_json;
+  /** When this device first held it: a copy that replaces this one keeps it. */
   int64_t received_at = 0;
   /** The group's chat has its line for it (written once, when it first counted). */
   bool line_shown = false;

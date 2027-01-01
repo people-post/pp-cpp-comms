@@ -2,6 +2,9 @@
 // bytes on each device, a relay in memory between them, and the messages carried by the test.
 #include "conversation/hub/tests/GroupFlowKit.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace pp::conversation {
 namespace {
 
@@ -232,6 +235,26 @@ TEST_F(GroupPictureFlowTest, AMemberHasTwoLinksAndMakesRoomByRevokingOne) {
   EXPECT_EQ(bob.links.MakeLink(kGroup).error().message, kGroupLinkPlaceSoonError);
   fold();
   EXPECT_TRUE(bob.links.MakeLink(kGroup)) << "the owner's statement no longer lists it";
+}
+
+TEST_F(GroupPictureFlowTest, ALinkIsMadeForAWeekAtMost) {
+  constexpr int64_t kDay = 24LL * 60 * 60 * 1000;
+  for (const int64_t asked : {std::numeric_limits<int64_t>::min(), int64_t{0}, kDay, 7 * kDay, 7 * kDay + 1, 30 * kDay,
+                              std::numeric_limits<int64_t>::max()}) {
+    SCOPED_TRACE(asked);
+    const int64_t lives = asked > 0 ? std::min(asked, 7 * kDay) : 7 * kDay;
+    const int64_t before = util::NowUnixMs();
+    const auto made = bob.links.MakeLink(kGroup, 0, asked);
+    const int64_t after = util::NowUnixMs();
+    ASSERT_TRUE(made) << made.error().message;
+    EXPECT_GE(made->expires_at, before + lives);
+    EXPECT_LE(made->expires_at, after + lives);
+    const auto text = group_invite_link::Find(made->text);
+    ASSERT_TRUE(text);
+    EXPECT_EQ(text->expires_at, made->expires_at);
+    ASSERT_TRUE(bob.links.RevokeLink(kGroup, made->link_id));
+    Carry();
+  }
 }
 
 TEST_F(GroupPictureFlowTest, ExpiredLinksOfOursAreRevokedWhenANewOneNeedsTheirPlace) {

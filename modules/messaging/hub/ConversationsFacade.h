@@ -287,7 +287,7 @@ public:
   /** Invite by account (someone not a contact, e.g. met in the group), per the preset. */
   Roe<void> InviteIdentity(const std::string& group_id, const std::string& account);
   // Invite links (GroupInviteLinkWorkflow).
-  /** A new link to the group (per the preset); `lifetime_ms` 0: 7 days; `max_uses` 0: no limit. Blocking. */
+  /** A new link to the group (per the preset); `lifetime_ms` 0, or more than 7 days: 7 days; `max_uses` 0: no limit. Blocking. */
   Roe<GroupInviteLinkWorkflow::MadeLink> MakeInviteLink(const std::string& group_id, uint64_t max_uses = 0,
                                                         int64_t lifetime_ms = 0);
   Roe<void> RevokeInviteLink(const std::string& group_id, const std::string& link_id);

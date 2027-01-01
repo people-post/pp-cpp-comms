@@ -3,6 +3,8 @@
 #include "conversation/GroupPermissions.h"
 #include "conversation/GroupTitle.h"
 #include "conversation/ProvedChanges.h"
+#include "conversation/types/GroupInviteLink.h"
+#include "delivery/StatedTime.h"
 
 #include <algorithm>
 #include <map>
@@ -608,7 +610,9 @@ private:
 
   void JudgeLinkAdds() {
     for (const GroupInviteLink& link : s_.links) {
-      links_[link.link_id] = link;
+      GroupInviteLink& kept = links_[link.link_id] = link;
+      // When the statement came is not kept: held from now, which the owner's next fold writes down.
+      kept.expires_at = HeldEndMs(link.expires_at, now_, group_invite_link::kDefaultLifetimeMs);
     }
     for (const CheckedGroupChange* c : link_adds_) {
       const Reason reason = Entitlement(*c, GroupAction::MakeInviteLink, MemberRole::Member,
@@ -630,11 +634,11 @@ private:
     }
   }
 
-  static GroupInviteLink LinkOf(const GroupChange& ch) {
+  GroupInviteLink LinkOf(const GroupChange& ch) const {
     return {.link_id = ch.link_id,
             .secret_hash = ch.secret_hash,
             .maker = ch.signer,
-            .expires_at = ch.expires_at,
+            .expires_at = group_change::LinkEnd(ch, now_),
             .max_uses = ch.max_uses};
   }
 
