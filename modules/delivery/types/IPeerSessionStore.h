@@ -55,7 +55,8 @@ struct PeerSessionRecord {
   /**
    * The latest signed timestamp (the peer's clock) of an envelope the peer sent under this session.
    * A different session's key_init is adopted only from a newer envelope, so a late or replayed
-   * opener cannot roll the pair back to a session one side has left.
+   * opener cannot roll the pair back to a session one side has left. One further ahead of our clock than the skew
+   * between two clocks gives way to one that is not.
    */
   std::optional<int64_t> auto_key_peer_heard_ms;
   /**

@@ -59,6 +59,7 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
   if (!change || change->group_id != stored.group_id) {
     return std::nullopt;
   }
+  change->taken_at = stored.received_at;
   return std::move(*change);
 }
 
@@ -472,7 +473,7 @@ Roe<void> Keep(IGroupRosterStore& roster, const GroupChange& change, const std::
   StoredGroupChange row{.group_id = change.group_id,
                         .change_id = id,
                         .change_json = DumpJson(group_change::ToJson(change)),
-                        .received_at = now_ms,
+                        .received_at = had && had->received_at > 0 ? had->received_at : now_ms,
                         .line_shown = line_shown || (had && had->line_shown)};
   if (auto kept = roster.UpsertGroupChange(row); !kept) {
     return kept.error();
@@ -1733,8 +1734,7 @@ Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& s
   return group_roster_statement::Verify(statement, owner, since);
 }
 
-Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement,
-                        std::vector<GroupChange>* settled) {
+Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement, SettledChanges* settled) {
   if (statement.dissolved) {
     return Error("roster statement: a dissolve is not a roster"); // never held as the group's roster
   }
@@ -1765,19 +1765,22 @@ Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& s
     return saved.error();
   }
   if (settled) {
+    if (before) {
+      settled->members_before = before->members;
+    }
     for (GroupChange& change : HeldChanges(roster, statement.group_id)) {
       const std::string id = group_change::Id(change);
       if (Settles(statement, id, change.base_epoch) && !(before && Settles(*before, id, change.base_epoch))) {
-        settled->push_back(std::move(change));
+        settled->changes.push_back(std::move(change));
       }
     }
   }
   return true;
 }
 
-void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const std::vector<GroupChange>& settled,
+void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const SettledChanges& settled,
               const int64_t now_ms, GroupViewApplied& applied) {
-  if (settled.empty() || !applied.view) {
+  if (settled.changes.empty() || !applied.view) {
     return;
   }
   if (auto metadata = MetadataOf(roster, group_id)) {
@@ -1789,7 +1792,7 @@ void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const std:
 Roe<bool> KeepAndCatchUp(IGroupRosterStore& roster, const GroupRosterStatement& statement, const GroupCardLookup& cards,
                          const int64_t now_ms, GroupViewApplied* applied) {
   auto lock = IGroupRosterStore::LockForUpdate();
-  std::vector<GroupChange> settled;
+  SettledChanges settled;
   auto kept = KeepStatement(roster, statement, &settled);
   if (!kept || !*kept) {
     return kept;
@@ -1879,7 +1882,7 @@ namespace {
 Roe<bool> TakeReply(IGroupRosterStore& roster, const group_roster_sync_codec::RosterReply& reply,
                     const std::string& local_identity, const GroupCardLookup& cards, const int64_t now_ms,
                     GroupViewApplied* applied) {
-  std::vector<GroupChange> settled;
+  SettledChanges settled;
   if (auto kept = KeepStatement(roster, *reply.statement, &settled); !kept) {
     return kept.error();
   }

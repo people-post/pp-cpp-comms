@@ -52,6 +52,13 @@ struct ReceivedInvite {
   NodeRelayLink link;
   /** "Not now" on this device: hidden here, nobody told. */
   bool not_now = false;
+  /**
+   * Until when it may be taken up here (Unix ms, our clock): its own end, held when it came to the longest an invite
+   * lives. 0: kept before this was noted; its own end holds.
+   */
+  int64_t ends_at = 0;
+
+  bool LiveAt(const int64_t now_ms) const { return (ends_at > 0 ? ends_at : invite.expires_at) > now_ms; }
 
   bool operator==(const ReceivedInvite&) const = default;
 };
