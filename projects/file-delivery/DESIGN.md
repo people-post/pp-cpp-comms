@@ -93,8 +93,8 @@ For a message with a file, to recipients `R` (the 1:1 peer, or the group's membe
    `active`; it is `serving` on our link; no `ends_at` is set; and it has room (`blob_length` ≤ `max_blob_bytes`, and
    within our `quota_bytes`). None: version 2 with the HTTPS copy alone (`holders` empty).
 3. **Node alone** when also, for every account in `R`: feature 1 (it can ask, so a lost copy has a way back); `delivery`
-   is `first`; and the holder's usage says `reach` = `direct`, checked within the last hour (`unknown` reads as
-   `punch_only`). Otherwise **node and HTTPS**.
+   is `first`; and the holder's usage says `reach` = `direct`, checked within the last hour and no more than 5 minutes
+   ahead of our clock (`unknown` reads as `punch_only`). Otherwise **node and HTTPS**.
 4. **A sender with no HTTPS file store** sends the node alone whenever 2 found a holder.
 
 The one case worse than today: node alone, the node off (or unreachable from the reader's network) when a reader
@@ -159,7 +159,10 @@ A reader who cannot get a file asks the sender's device to put it where the read
 - **Where.** A node relay in the ask's `can` that the answerer holds a registration on and that serves: a hold of ours
   on the blob, uploading only if the node does not have it. Else the answerer's HTTPS relay. Neither: `cannot_place`.
 - **The answer** goes back as an account copy sealed to the asker's account, so all its devices learn it: a relay id for
-  a node, a share link for HTTPS. The asker keeps the place beside the message, never in its row.
+  a node, a share link for HTTPS. The asker keeps the place beside the message, never in its row, until the offer's
+  `expires_at` and no longer than such a place lives: 30 days for a node, 7 days for a share link, and 5 minutes for a
+  clock that differs, from when it took the offer (pp-specs programs/outside-time, rule 2b). An offer that states no
+  end, or one of 0 or less, is kept 7 days.
 - **Groups.** Each member asks for itself; the answerer keeps one re-share per message and answers later askers with it.
 - **Limits.** An asker asks once per message a day, unless the last offered place failed. An answering device makes at
   most 20 re-shares and 500 MB a day; past that it answers `busy` with a `retry_after`. Answers that reuse a re-share

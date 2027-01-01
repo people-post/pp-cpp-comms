@@ -228,6 +228,9 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
       if (invite.not_now) {
         entry.set("not_now", true);
       }
+      if (invite.ends_at > 0) {
+        entry.set("ends_at", invite.ends_at);
+      }
       received.push_back(ObjectValue(std::move(entry)));
     }
     root.set("received_invites", ArrayValue(std::move(received)));
@@ -308,7 +311,8 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       if (invite && link && link->relay_id == invite->relay_id && list.InviteTo(invite->relay_id) == nullptr) {
         list.received.push_back(ReceivedInvite{.invite = std::move(*invite),
                                                .link = std::move(*link),
-                                               .not_now = entry->getIf<bool>("not_now").value_or(false)});
+                                               .not_now = entry->getIf<bool>("not_now").value_or(false),
+                                               .ends_at = entry->getIf<int64_t>("ends_at").value_or(0)});
       }
     }
   }
