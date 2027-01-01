@@ -122,6 +122,19 @@ TEST_F(RelayMailboxClientTest, NoAnswerIsTheTransportsErrorAndNotSentAgain) {
   EXPECT_EQ(transport_->calls.size(), 1u);
 }
 
+// The clock a relay states with a poll, at the ends of the number's range: what is counted with it stays in range.
+TEST_F(RelayMailboxClientTest, AServerTimeAtTheLeastOrTheMostIsHeldToARealTime) {
+  for (const char* stated : {"-9223372036854775808", "9223372036854775807", "1761235200000"}) {
+    transport_->answers.push_back(
+        RelayAnswer{.status = 200, .body = std::string(R"({"messages":[],"server_time":)") + stated + "}"});
+    auto polled = client_.PollInbox(kMe, "");
+    ASSERT_TRUE(polled && polled->server_time_ms) << stated;
+    EXPECT_GE(*polled->server_time_ms, 0) << stated;
+    EXPECT_LE(*polled->server_time_ms, 253'402'300'799'999) << stated;
+  }
+  EXPECT_EQ(client_.PollInbox(kMe, "")->server_time_ms, std::nullopt) << "none stated";
+}
+
 TEST_F(RelayMailboxClientTest, ARefusalIsReadFromTheAnswerWhicheverBindingCarriedIt) {
   transport_->answers.push_back(RelayAnswer{.status = 401, .body = R"({"error":"x","code":"sender_key_required"})"});
   ASSERT_TRUE(client_.Send(EnvelopeTo(kBob)));

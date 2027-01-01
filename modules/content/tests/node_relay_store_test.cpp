@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +81,10 @@ TEST(NodeRelayStoreTest, AHoldLasts30DaysOrTheRelaysLongest) {
   EXPECT_EQ(FileHoldUntil(usage, kNowMs), kNowMs + 7LL * 86400 * 1000);
   usage.max_hold_s = 90 * 86400;
   EXPECT_EQ(FileHoldUntil(usage, kNowMs), kNowMs + kFileHoldMs);
+  for (const uint64_t most : {std::numeric_limits<uint64_t>::max() / 1000 + 1, std::numeric_limits<uint64_t>::max()}) {
+    usage.max_hold_s = most;
+    EXPECT_EQ(FileHoldUntil(usage, kNowMs), kNowMs + kFileHoldMs) << most;
+  }
 }
 
 TEST(NodeRelayStoreTest, APutHoldsThenSendsAndAGetChecksItBack) {

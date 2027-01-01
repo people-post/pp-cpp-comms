@@ -4,9 +4,13 @@
 
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/ReactionTypes.h"
+#include "delivery/testing/TypedBlobFakes.h"
+#include "delivery/types/MessagingJson.h"
 #include "delivery/TextSpans.h"
 
 #include <gtest/gtest.h>
+
+#include <limits>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -184,6 +188,43 @@ TEST(EditSendTimeTest, NeverBeforeTheMessageItself) {
   const int64_t at = EditSendTime(kSentAt - 3 * kMinute, Sent());
   EXPECT_EQ(at, kSentAt);
   EXPECT_EQ(CheckEdit(Edit("e1", "nine", at, kLocalSelfContactId), Sent()), EditRefusal::None);
+}
+
+// What a message and its edit say of their times, read from the wire at the least and the most a number holds.
+TEST(CheckEditTest, TimesAtTheLeastAndTheMostAreJudged) {
+  const auto as_read = [](const int64_t stated, const int version = kRelayEnvelopeVersion) {
+    RelayEnvelope sent;
+    sent.envelope_version = version;
+    sent.message_id = "m1";
+    sent.sender_contact_id = "account:peer";
+    sent.sender_device = "QmPeer";
+    sent.route.kind = kRelayRouteDirect;
+    sent.route.channel = ThreadChannel::E2ePublic;
+    sent.body.e2e.payload_b64 = test::FakePayloadB64();
+    sent.signature = test::FakeSignatureB64();
+    sent.timestamp = stated;
+    auto read = ParseRelayEnvelope(RelayEnvelopeToJson(sent));
+    EXPECT_TRUE(read) << read.error().message;
+    return read->timestamp;
+  };
+  const int64_t least = as_read(std::numeric_limits<int64_t>::min());
+  const int64_t most = as_read(std::numeric_limits<int64_t>::max());
+  EXPECT_EQ(as_read(std::numeric_limits<int64_t>::min(), kRelayEnvelopeVersion + 1), least) << "a newer app's too";
+  EXPECT_EQ(as_read(std::numeric_limits<int64_t>::max(), kRelayEnvelopeVersion + 1), most);
+  ThreadMessage target = Received();
+  target.timestamp = least;
+  EXPECT_EQ(CheckEdit(Edit("e1", "nine", most), target), EditRefusal::TooLate);
+  EXPECT_EQ(CheckEdit(Edit("e1", "nine", least), target), EditRefusal::None);
+  target.timestamp = most;
+  EXPECT_EQ(CheckEdit(Edit("e1", "nine", least), target), EditRefusal::TooEarly);
+}
+
+TEST(EditSendTimeTest, AMarkAtTheLeastOrTheMostIsCountedOnFrom) {
+  for (const char* at : {"-9223372036854775808", "9223372036854775807"}) {
+    ThreadMessage target = Sent();
+    target.payload_json = std::string("{\"edited_at\":") + at + ",\"edited_by\":\"e1\"}";
+    EXPECT_GE(EditSendTime(kSentAt + kMinute, target), kSentAt + kMinute) << at;
+  }
 }
 
 TEST(WithEditTest, TheRowKeepsItsPlaceAndGetsTheNewTextAndTheMark) {

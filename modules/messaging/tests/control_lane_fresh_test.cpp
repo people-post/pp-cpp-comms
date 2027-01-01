@@ -3,10 +3,18 @@
 #include "messaging/RelayReceivePipeline.h"
 
 #include "delivery/types/SystemControl.h"
+#include "delivery/testing/TypedBlobFakes.h"
+#include "delivery/types/MessagingJson.h"
+
+#include "common/ValueJson.h"
+#include "crypto/SodiumUtil.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -29,6 +37,43 @@ TEST(ControlLaneFreshTest, AnHoursFamilyRefusesWhatWaitedOrWasSignedLonger) {
   EXPECT_TRUE(ControlLaneFresh(SignedAt(kNow - kHourMs / 2, kHourMs / 2), age, kNow));
   EXPECT_FALSE(ControlLaneFresh(SignedAt(kNow - 2 * kHourMs, kHourMs / 2), age, kNow)) << "signed two hours ago";
   EXPECT_FALSE(ControlLaneFresh(SignedAt(kNow - kHourMs / 2, age + 1), age, kNow)) << "waited past its age";
+}
+
+// The times a sender and a relay state, read from the wire at the least and the most a number holds.
+TEST(ControlLaneFreshTest, AStatedTimeAtTheLeastOrTheMostIsNotFresh) {
+  constexpr int64_t kLeast = std::numeric_limits<int64_t>::min();
+  constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
+  const auto read = [](const int64_t signed_at, const int64_t created_at, const int64_t server_time) {
+    RelayEnvelope sent;
+    sent.envelope_version = kRelayEnvelopeVersion;
+    sent.message_id = "11111111-2222-3333-4444-555555555555";
+    sent.sender_contact_id = "account:peer";
+    sent.sender_device = "QmPeer";
+    sent.route.kind = kRelayRouteDirect;
+    sent.route.channel = ThreadChannel::E2ePublic;
+    sent.body.e2e.payload_b64 = test::FakePayloadB64();
+    sent.signature = test::FakeSignatureB64();
+    sent.timestamp = signed_at;
+    const std::string blob = DumpJson(RelayEnvelopeToApplicationJson(sent));
+    Object message;
+    message.set("sender_account_id", "account:peer");
+    message.set("stream_id", "s");
+    message.set("index_key", int64_t{1});
+    message.set("created_at", created_at);
+    message.set("blob_b64", ::pp::crypto::Base64Encode(std::vector<uint8_t>(blob.begin(), blob.end())));
+    auto record = ParseRelayInboundRecord(message);
+    EXPECT_TRUE(record);
+    auto envelope = RelayEnvelopeFromInboundRecord(*record);
+    EXPECT_TRUE(envelope) << envelope.error().message;
+    envelope->relay_server_time_ms = server_time;
+    return *envelope;
+  };
+  EXPECT_TRUE(ControlLaneFresh(read(kNow, kNow, kNow), kControlLaneRelayTtlMs, kNow));
+  for (const int64_t stated : {kLeast, kMost}) {
+    EXPECT_FALSE(ControlLaneFresh(read(stated, kNow, kNow), kControlLaneRelayTtlMs, kNow)) << "signed at " << stated;
+    EXPECT_EQ(ControlLaneFresh(read(kNow, stated, kNow), kControlLaneRelayTtlMs, kNow), stated == kMost)
+        << "the relay took it at " << stated;
+  }
 }
 
 TEST(ControlLaneFreshTest, AWeekLaneFamilyTakesWhatWaitedDaysAndNoMoreThanAWeek) {
