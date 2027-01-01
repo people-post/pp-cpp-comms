@@ -229,11 +229,26 @@ std::string PeerTargets::Pick(const std::optional<pp::amp::AmpGuest>& guest, con
     }
   }
   for (const std::string& peer_id : peer_ids) {
-    if (ReachOf(key, peer_id) != PeerReach::ExistingLinkOnly && guest->GetLinkSnapshot(peer_id).has_endpoint) {
+    if (ReachOf(key, peer_id) == PeerReach::ExistingLinkOnly) {
+      continue;
+    }
+    if (guest->GetLinkSnapshot(peer_id).has_endpoint || (keeps_addresses && keeps_addresses(peer_id))) {
       return peer_id;
     }
   }
   return {};
+}
+
+std::string PeerTargets::PickToOpen(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const {
+  std::string peer_id = Pick(guest, key);
+  BookAgain(peer_id);
+  return peer_id;
+}
+
+void PeerTargets::BookAgain(const std::string& peer_id) const {
+  if (book_again && !peer_id.empty()) {
+    book_again(peer_id);
+  }
 }
 
 std::function<void(std::chrono::milliseconds, std::function<void()>)> PostAfterOf(

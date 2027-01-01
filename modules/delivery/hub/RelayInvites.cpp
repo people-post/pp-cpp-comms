@@ -2,6 +2,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "delivery/types/StatedTime.h"
 
 #include <algorithm>
 #include <utility>
@@ -24,6 +25,14 @@ NodeRelayLink LinkOf(const OurNodeRelay& relay) {
 /** Nobody is known to have joined with it, and it can be joined with no more. */
 bool RanOut(const IssuedInvite& issued, const int64_t now) {
   return !issued.joined && issued.expires_at <= now;
+}
+
+/**
+ * The invite held, issued at `held`, stays when one issued at `came` comes: it is the newer, or the same. One dated
+ * further ahead of our clock than the skew holds its owner to nothing: the next one takes its place.
+ */
+bool HeldStays(const int64_t held, const int64_t came, const int64_t now) {
+  return held == came || (held > came && held <= now + kStatedSkewMs);
 }
 
 } // namespace
@@ -396,14 +405,19 @@ Roe<void> RelayInvites::OnOpening(const relay_invite::Opening& opening, const st
   relay_invite::TakeIn(message); // the invitee's line: Join / Not now
   {
     std::lock_guard lock(mu_);
+    const int64_t now = Now();
     auto kept = store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
       const ReceivedInvite* held = list.InviteTo(checked->relay_id);
-      if (held != nullptr && held->invite.provider == sender && held->invite.issued_at >= checked->issued_at) {
+      if (held != nullptr && held->invite.provider == sender &&
+          HeldStays(held->invite.issued_at, checked->issued_at, now)) {
         return false; // the one kept, or an older one: applied again to the same effect
       }
       std::erase_if(list.received,
                     [&checked](const ReceivedInvite& r) { return r.invite.relay_id == checked->relay_id; });
-      list.received.push_back(ReceivedInvite{.invite = *checked, .link = opening.link});
+      list.received.push_back(
+          ReceivedInvite{.invite = *checked,
+                         .link = opening.link,
+                         .ends_at = HeldEndMs(checked->expires_at, now, kMaxRelayInviteLifetimeMs)});
       return true;
     });
     if (!kept) {
@@ -449,7 +463,7 @@ Roe<void> RelayInvites::Join(const RelayId& relay_id) {
   if (!held) {
     return Error(kNoInvite);
   }
-  bool stale = held->invite.expires_at <= Now();
+  bool stale = !held->LiveAt(Now());
   if (!stale && ports_.still_admitted) {
     auto admitted = ports_.still_admitted(relay_id);
     stale = admitted && !*admitted; // not reached: the Join goes on, and meets the relay there
@@ -524,7 +538,7 @@ std::vector<ReceivedInvite> RelayInvites::Pending() const {
   const int64_t now = Now();
   std::vector<ReceivedInvite> pending;
   for (const ReceivedInvite& received : list.received) {
-    if (list.Find(received.invite.relay_id) == nullptr && !received.not_now && received.invite.expires_at > now) {
+    if (list.Find(received.invite.relay_id) == nullptr && !received.not_now && received.LiveAt(now)) {
       pending.push_back(received);
     }
   }
@@ -550,7 +564,8 @@ void RelayInvites::OnOwnOpening(const relay_invite::Opening& opening) {
     return; // not an invite of ours (the opening's own checks: Parse)
   }
   const RelayInvite& invite = *opening.invite;
-  if (invite.expires_at <= Now()) {
+  const int64_t now = Now();
+  if (invite.expires_at <= now) {
     return; // ran out: an ended invite is not kept
   }
   {
@@ -560,14 +575,14 @@ void RelayInvites::OnOwnOpening(const relay_invite::Opening& opening) {
         return i.relay_id == invite.relay_id && i.invitee_account_id == invite.invitee_account_id;
       };
       const auto kept = std::find_if(list.issued.begin(), list.issued.end(), same);
-      if (kept != list.issued.end() && kept->issued_at >= invite.issued_at) {
+      if (kept != list.issued.end() && HeldStays(kept->issued_at, invite.issued_at, now)) {
         return false; // the one kept, or a newer one
       }
       std::erase_if(list.issued, same);
       list.issued.push_back(IssuedInvite{.relay_id = invite.relay_id,
                                          .invitee_account_id = invite.invitee_account_id,
                                          .issued_at = invite.issued_at,
-                                         .expires_at = invite.expires_at,
+                                         .expires_at = HeldEndMs(invite.expires_at, now, kMaxRelayInviteLifetimeMs),
                                          .link = opening.link});
       return true;
     });

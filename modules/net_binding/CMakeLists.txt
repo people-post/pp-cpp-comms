@@ -13,6 +13,7 @@ if(NOT PP_HEADLESS)
       AmpStoreChannel.cpp
       AmpRelayWatch.cpp
       AmpAccountCardTransport.cpp
+      KeptAddresses.cpp
       PeerAccess.cpp
       PeerWarmMarks.cpp
       AmpChatBlobTransport.cpp

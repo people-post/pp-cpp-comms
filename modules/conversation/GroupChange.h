@@ -67,6 +67,8 @@ struct GroupChange {
   std::string signature_b64;
   /** The signed extension area (`ext_b64`): none is defined at release 1; a received change keeps its entries. */
   pp::ExtArea ext;
+  /** Not on the wire: when this device first held it (Unix ms, our clock). 0: it is not held yet. */
+  int64_t taken_at = 0;
 
   bool operator==(const GroupChange&) const = default;
 };
@@ -94,6 +96,12 @@ inline constexpr size_t kMaxSignedBytes = 40 * 1024;
 inline constexpr size_t kMaxCarriedCardBytes = 48 * 1024;
 /** A change's signature as base64 of a typed one: ML-DSA-65's takes 4,416. */
 inline constexpr size_t kMaxSignatureChars = 8 * 1024;
+
+/**
+ * When the link of a `link_add` ends here: the end its maker stated, and no later than the longest a link lives after
+ * this device first held the change (7 days) and the skew; one not held yet is taken at `now_ms`.
+ */
+int64_t LinkEnd(const GroupChange& link_add, int64_t now_ms);
 
 std::string KindToString(GroupChangeKind kind);
 std::optional<GroupChangeKind> KindFromString(const std::string& value);

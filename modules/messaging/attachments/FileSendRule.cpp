@@ -1,6 +1,7 @@
 #include "messaging/attachments/FileSendRule.h"
 
 #include "content/NodeRelayStore.h"
+#include "delivery/types/StatedTime.h"
 
 #include <algorithm>
 #include "messaging/types/Names.h"
@@ -45,7 +46,8 @@ FileSendPlan PlanFileSend(const FileSendFacts& facts) {
   // 3. Node alone: a lost copy has a way back (the ask), readers take one relay, and the node answers from outside.
   // 4. With no HTTPS store, the node alone whenever there is a holder.
   const bool reach_direct = holder_usage->reach == "direct" && holder_usage->reach_checked_at > 0 &&
-                            facts.now_ms - holder_usage->reach_checked_at <= kStoreReachFreshMs;
+                            facts.now_ms - holder_usage->reach_checked_at <= kStoreReachFreshMs &&
+                            holder_usage->reach_checked_at <= facts.now_ms + kStatedSkewMs;
   const bool alone = reach_direct && EveryReader(facts.readers, [](const FileReader& r) {
                        return r.asks && r.delivery == DeliveryMode::First;
                      });

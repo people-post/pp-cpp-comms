@@ -183,7 +183,14 @@ Filed ThreadTimelineIngest::Commit(const TimelineCopy& copy, const ThreadMessage
     ForgetWindow(copy);
     return Filed::No;
   }
-  (void)store_.SetPeerSyncState(copy.thread_id, copy.session_epoch, classified.sync_state, copy.numbering);
+  PeerSyncState state = classified.sync_state;
+  if (state.phase == PeerSyncPhase::Gap) {
+    // The run goes on through what was stored past it, also before a restart: the replay window knows only its own time.
+    (void)thread_timeline::AdvanceContiguous(state, [&](const uint64_t seq) {
+      return FindMessageIdAtSeq(copy.thread_id, copy.session_epoch, copy.seq_owner, seq, copy.numbering).has_value();
+    });
+  }
+  (void)store_.SetPeerSyncState(copy.thread_id, copy.session_epoch, state, copy.numbering);
   if (advanced_from && classified.decision == IngestDecision::AcceptEpochAdvance) {
     replay_windows_.erase(ReplayKey{copy.thread_id, *advanced_from, ReplayOwner(copy)});
   }

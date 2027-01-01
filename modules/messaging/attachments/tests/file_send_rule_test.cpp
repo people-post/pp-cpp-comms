@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <cstdint>
 #include <map>
 #include <vector>
@@ -102,6 +104,17 @@ TEST(FileSendRuleTest, TheNodeAloneNeedsAskingReadersFirstDeliveryAndADirectReac
   EXPECT_TRUE(f.Plan().https) << "unknown reads as punch_only";
   f.usages[Relay(1)] = Room("direct", kNow - 2 * 60 * 60 * 1000);
   EXPECT_TRUE(f.Plan().https) << "checked two hours ago";
+  constexpr int64_t kSkew = 5 * 60 * 1000;
+  f.usages[Relay(1)] = Room("direct", kNow + kSkew);
+  EXPECT_FALSE(f.Plan().https) << "a clock a little ahead of ours";
+  for (const int64_t ahead : {kSkew + 1, std::numeric_limits<int64_t>::max() - kNow}) {
+    f.usages[Relay(1)] = Room("direct", kNow + ahead);
+    EXPECT_TRUE(f.Plan().https) << "checked " << ahead << " ms from now is no check this hour";
+  }
+  for (const int64_t none : {std::numeric_limits<int64_t>::min(), int64_t{-1}, int64_t{0}}) {
+    f.usages[Relay(1)] = Room("direct", none);
+    EXPECT_TRUE(f.Plan().https) << "no time of a check: " << none;
+  }
 
   f.facts.has_https_store = false;
   const FileSendPlan no_https = f.Plan();

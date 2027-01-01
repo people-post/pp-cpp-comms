@@ -53,7 +53,8 @@ void E2eIngestClassifier::ApplyContiguousAdvance(PeerSyncState& state, const uin
 void E2eIngestClassifier::ApplyPersistedMessage(PeerSyncState& state, const uint64_t sender_seq) {
   ApplyContiguousAdvance(state, sender_seq);
   RemoveLateFillSeq(state, sender_seq);
-  if (state.phase == PeerSyncPhase::Gap && sender_seq == state.contiguous_peer_seq) {
+  // The gap is over when nothing is missing up to the newest loaded message, not at its first filled part.
+  if (state.phase == PeerSyncPhase::Gap && state.contiguous_peer_seq >= state.loaded_max_seq) {
     state.phase = PeerSyncPhase::Ok;
   }
 }

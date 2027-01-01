@@ -2,6 +2,9 @@
 #include "core/crypto/CryptoConstants.h"
 
 #include <gtest/gtest.h>
+
+#include <limits>
+#include <string>
 #include "conversation/types/Names.h"
 
 TEST(E2eIngestClassifierTest, ContiguousTailAccepted) {
@@ -258,6 +261,34 @@ TEST(E2eIngestClassifierTest, AGapStaysAGapWhileMessagesAboveTheTailAreMissing) 
   EXPECT_EQ(result.sync_state.contiguous_peer_seq, 5u);
   EXPECT_EQ(result.sync_state.loaded_max_seq, 8u);
   EXPECT_EQ(result.sync_state.phase, PeerSyncPhase::Gap) << "6 and 7 are still missing";
+}
+
+// The next message in order does not end a gap that goes on past it, however far the newest one is: in a relaxed chat
+// that can be any number, and the tail still goes on message by message.
+TEST(E2eIngestClassifierTest, TheNextInOrderDoesNotEndAGapThatGoesOn) {
+  using namespace pp::conversation;
+
+  for (const uint64_t newest : {uint64_t{6}, std::numeric_limits<uint64_t>::max()}) {
+    IngestClassifierInput input;
+    input.session_epoch = 1;
+    input.chat_target_epoch = 1;
+    input.strict_mode = false;
+    input.sync_state = DefaultPeerSyncState();
+    input.sync_state.contiguous_peer_seq = 3;
+    input.sync_state.loaded_min_seq = 1;
+    input.sync_state.loaded_max_seq = newest;
+    input.sync_state.phase = PeerSyncPhase::Gap;
+    ReplayWindow window(32);
+    for (const uint64_t seq : {4u, 5u}) {
+      input.sender_seq = seq;
+      input.message_id = "msg-" + std::to_string(seq);
+      const IngestClassifierResult result = E2eIngestClassifier::Classify(input, window);
+      EXPECT_EQ(result.decision, IngestDecision::AcceptContiguous);
+      EXPECT_EQ(result.sync_state.contiguous_peer_seq, seq);
+      EXPECT_EQ(result.sync_state.phase, PeerSyncPhase::Gap);
+      input.sync_state = result.sync_state;
+    }
+  }
 }
 
 // The same branch with nothing left missing: the window holds 1..5 and 7, the thread says 3 and has 7 stored; 6

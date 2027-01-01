@@ -1,6 +1,9 @@
 #include "messaging/attachments/FileOffers.h"
 
 #include "messaging/AttachmentCache.h"
+#include "content/NodeRelayStore.h"
+#include "content/RelayFile.h"
+#include "delivery/types/StatedTime.h"
 #include "core/crypto/blob/BlobId.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/MessageRecordTypes.h"
@@ -70,9 +73,12 @@ std::optional<AskedMessage> FileOfferBook::Take(const FileOffer& offer, const in
 std::optional<AskedMessage> FileOfferBook::TakeLocked(const FileOffer& offer, const int64_t now_ms, bool& refused) {
   Entry& entry = entries_[Key(offer.file)];
   if (offer.result == FileOfferResult::Node || offer.result == FileOfferResult::Url) {
-    OfferedPlace place{.relay_id = offer.result == FileOfferResult::Node ? offer.relay_id : "",
-                       .url = offer.result == FileOfferResult::Url ? offer.url : "",
-                       .expires_at = offer.expires_at > 0 ? offer.expires_at : now_ms + kDefaultPlaceMs};
+    const bool node = offer.result == FileOfferResult::Node;
+    const int64_t longest_ms = node ? content::kFileHoldMs : content::kRelayFileLifetimeMs;
+    OfferedPlace place{.relay_id = node ? offer.relay_id : "",
+                       .url = node ? "" : offer.url,
+                       .expires_at = offer.expires_at > 0 ? HeldEndMs(offer.expires_at, now_ms, longest_ms)
+                                                          : now_ms + kDefaultPlaceMs};
     const bool known = std::any_of(entry.places.begin(), entry.places.end(), [&](const OfferedPlace& kept) {
       return kept.relay_id == place.relay_id && kept.url == place.url;
     });

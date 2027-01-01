@@ -29,6 +29,25 @@ void AppendOnce(std::vector<std::string>& into, const std::string& value) {
   }
 }
 
+/** The addresses that name a PeerId and a host one can dial, grouped by that PeerId; the order stays, best first. */
+std::vector<std::pair<std::string, std::vector<std::string>>> ByPeerIdNamed(
+    const std::vector<std::string>& multiaddrs) {
+  std::vector<std::pair<std::string, std::vector<std::string>>> named;
+  for (const std::string& ma : multiaddrs) {
+    const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
+    if (!peer_id || !mesh::IsUsableAdpListen(ma)) {
+      continue; // names none, or a host nobody can dial (0.0.0.0 / :: / link-local)
+    }
+    auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
+    if (group == named.end()) {
+      named.emplace_back(*peer_id, std::vector<std::string>{ma});
+    } else {
+      group->second.push_back(ma);
+    }
+  }
+  return named;
+}
+
 } // namespace
 
 PeerAccess::PeerAccess() {
@@ -116,7 +135,7 @@ void PeerAccess::Detach() {
   node_ = nullptr;
 }
 
-PeerTargets PeerAccess::Targets() const {
+PeerTargets PeerAccess::Targets() {
   PeerTargets targets;
   // Bound to this attach (hooks_): a bound call returns nothing, so the answer comes back through `out`.
   targets.peer_ids_of = [ids = hooks_.Bind([this](const std::string& key, std::vector<std::string>* out) {
@@ -133,6 +152,14 @@ PeerTargets PeerAccess::Targets() const {
     reach(key, peer_id, &out);
     return out;
   };
+  targets.keeps_addresses = [keeps = hooks_.Bind([this](const std::string& peer_id, bool* out) {
+    *out = kept_.Has(peer_id);
+  })](const std::string& peer_id) {
+    bool out = false;
+    keeps(peer_id, &out);
+    return out;
+  };
+  targets.book_again = hooks_.Bind([this](const std::string& peer_id) { BookAgain(peer_id); });
   return targets;
 }
 
@@ -219,7 +246,7 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
   }
   if (shown.empty()) {
     for (const std::string& peer_id : peer_ids) {
-      if (guest->GetLinkSnapshot(peer_id).has_endpoint) {
+      if (guest->GetLinkSnapshot(peer_id).has_endpoint || kept_.Has(peer_id)) {
         shown = peer_id;
         break;
       }
@@ -229,6 +256,10 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
     shown = peer_ids.front();
   }
   mesh::MeshPeerLinkSnapshot snap = mesh::ToMeshPeerLinkSnapshot(guest->GetLinkSnapshot(shown));
+  if (!snap.has_endpoint && snap.phase == mesh::MeshPeerLinkPhase::Unavailable && kept_.Has(shown)) {
+    snap.has_endpoint = true; // the dial book is given them again at the next dial (BookAgain)
+    snap.phase = mesh::MeshPeerLinkPhase::Idle;
+  }
   if (snap.phase != mesh::MeshPeerLinkPhase::Connected && ReachOf(key, shown) != PeerReach::Full) {
     snap.has_endpoint = false; // there is an address, but not one we may dial
   }
@@ -251,6 +282,14 @@ void PeerAccess::Book(const std::string& peer_id, const std::vector<std::string>
   (void)guest->RegisterEndpoints(peer_id, multiaddrs); // B28: atomic best-first candidate list
 }
 
+void PeerAccess::BookAgain(const std::string& peer_id) {
+  const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
+  if (!guest || guest->GetLinkSnapshot(peer_id).has_endpoint) {
+    return; // what the book has for it may be newer than what is kept (as the lane last published it)
+  }
+  Book(peer_id, kept_.ForDial(peer_id));
+}
+
 void PeerAccess::RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr) {
   RegisterEndpoints(peer_key, {multiaddr});
 }
@@ -259,21 +298,16 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
   if (peer_key.empty() || multiaddrs.empty()) {
     return;
   }
-  // Best first, grouped by the PeerId each names: a port opens by PeerId, and the dial book takes no address without one.
-  std::vector<std::pair<std::string, std::vector<std::string>>> named;
-  for (const std::string& ma : multiaddrs) {
-    const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
-    if (!peer_id || !mesh::IsUsableAdpListen(ma)) {
-      continue; // names none, or a host nobody can dial (0.0.0.0 / :: / link-local)
-    }
-    auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
-    if (group == named.end()) {
-      named.emplace_back(*peer_id, std::vector<std::string>{ma});
-    } else {
-      group->second.push_back(ma);
-    }
+  // A port opens by PeerId, and the dial book takes no address without one.
+  // The PeerIds the key stands for: itself, or the devices of the account's kept card; none kept: whatever is named.
+  std::vector<std::string> own{peer_key};
+  if (IsAccountIdentityValue(peer_key)) {
+    own = ports_.devices_of ? ports_.devices_of(peer_key) : std::vector<std::string>{};
   }
-  for (const auto& [peer_id, addrs] : named) {
+  for (const auto& [peer_id, addrs] : ByPeerIdNamed(multiaddrs)) {
+    if (!own.empty() && std::find(own.begin(), own.end(), peer_id) == own.end()) {
+      continue;
+    }
     NoteAlias(peer_key, peer_id);
     Book(peer_id, addrs);
   }
@@ -291,19 +325,27 @@ void PeerAccess::NoteContact(const Contact& contact) {
   for (const std::string& peer_id : PeerIdsFromContact(contact)) {
     NoteAlias(target.peer_identity_value, peer_id);
   }
+  // What a contact says of a PeerId is its own word: its addresses are for the devices proven its account's alone.
+  const std::vector<std::string> proven =
+      ports_.proven_devices_of ? ports_.proven_devices_of(target.peer_identity_value) : std::vector<std::string>{};
+  if (proven.empty()) {
+    return;
+  }
   const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
-  if (!contact.remote.endpoints.empty()) {
-    for (const core::DirectoryDevice& endpoint : contact.remote.endpoints) {
-      const auto ranked = mesh::RankAmpDialMultiaddrs(endpoint.multiaddrs, local_ctx);
-      if (!endpoint.peer_id.empty()) {
-        NoteAlias(target.peer_identity_value, endpoint.peer_id);
-        RegisterEndpoints(endpoint.peer_id, ranked);
-      } else {
-        RegisterEndpoints(target.peer_identity_value, ranked);
+  const auto book = [&](const std::string& stated, const std::vector<std::string>& multiaddrs) {
+    for (const auto& [peer_id, addrs] : ByPeerIdNamed(mesh::RankAmpDialMultiaddrs(multiaddrs, local_ctx))) {
+      const bool its_own = std::find(proven.begin(), proven.end(), peer_id) != proven.end();
+      if (its_own && (stated.empty() || stated == peer_id)) {
+        kept_.Keep(peer_id, addrs);
+        Book(peer_id, addrs);
       }
     }
-  } else if (!contact.multiaddrs.empty()) {
-    RegisterEndpoints(target.peer_identity_value, mesh::RankAmpDialMultiaddrs(contact.multiaddrs, local_ctx));
+  };
+  for (const core::DirectoryDevice& endpoint : contact.remote.endpoints) {
+    book(endpoint.peer_id, endpoint.multiaddrs);
+  }
+  if (contact.remote.endpoints.empty()) {
+    book({}, contact.multiaddrs);
   }
 }
 
@@ -353,6 +395,7 @@ void PeerAccess::WarmByKey(const std::string& peer_key, bool try_now) {
     if (!may_reach) {
       continue;
     }
+    BookAgain(peer_id);
     // On the lane: opening a chat (or its retry) runs on the UI thread, which must not wait for it.
     if (try_now) {
       node_->TryNow(peer_id);

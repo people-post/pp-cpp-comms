@@ -88,7 +88,7 @@ struct AmpChatHistoryTransport::Impl {
     auto response = ChatHistoryResponder::Serve(
         store, psk_store, *request, local_account_id, *local_device,
         [this](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); }, remote_peer_id,
-        signing_keys, util::NowUnixMs());
+        signing_keys, util::NowUnixMs(), InboundPolicy().max_message_bytes);
     if (!response) {
       // A request this app cannot read (a newer auth version or critical extension) is told so; any other refusal
       // or failure gets no answer.
@@ -262,7 +262,7 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     return;
   }
   const std::string request_json = DumpJson(ChatHistoryRequestToJson(signed_request));
-  const std::string target = wire.targets.Pick(wire.port->Guest(), peer_key);
+  const std::string target = wire.targets.PickToOpen(wire.port->Guest(), peer_key);
   if (target.empty()) {
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;

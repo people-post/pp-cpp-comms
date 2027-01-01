@@ -223,7 +223,7 @@ TEST_F(ThreadTimelineIngestTest, APlaceTheStoreFailedToWriteIsTakenWhenTheCopyCo
   EXPECT_EQ(State().contiguous_peer_seq, 1u);
   ASSERT_TRUE(TakePrivate(2));
   EXPECT_EQ(Order(), (std::vector<std::string>{"m1", "m2", "m3"}));
-  EXPECT_EQ(State().contiguous_peer_seq, 2u) << "a sync moves it through what is stored (AdvanceContiguous)";
+  EXPECT_EQ(State().contiguous_peer_seq, 3u);
 }
 
 // A place is only among messages that came about when this one did, by our clock: whether the number is a gap's or one
@@ -298,6 +298,31 @@ TEST_F(ThreadTimelineIngestTest, HistoryAskedForGoesToItsPlace) {
   }
   EXPECT_FALSE(timeline_.Classify(Copy(4), State(), 1, /*strict=*/false, true).asked_for) << "not below what is held";
   EXPECT_EQ(Order(), (std::vector<std::string>{"m2", "m3", "m5"}));
+}
+
+// A gap held over a restart (the replay windows are gone, the rows are not): it lasts until its last missing message,
+// and the tail then goes on through what was stored past it.
+TEST_F(ThreadTimelineIngestTest, AGapHeldOverARestartEndsWithItsLastMissingMessage) {
+  ASSERT_TRUE(TakePrivate(1));
+  ASSERT_TRUE(TakePrivate(4));
+  ASSERT_TRUE(TakePrivate(5));
+  ASSERT_EQ(State().phase, PeerSyncPhase::Gap);
+  ThreadTimelineIngest restarted{store_};
+  const auto take = [&](const uint64_t seq) {
+    const TimelineCopy copy = Copy(seq);
+    const auto start = restarted.DirectSyncState(copy, false, false, std::nullopt);
+    const IngestClassifierResult classified =
+        restarted.Classify(copy, start ? start->sync_state : PeerSyncState{}, 1, /*strict=*/true, false);
+    return classified.persist_message && restarted.Commit(copy, Row(copy), classified, std::nullopt) != Filed::No;
+  };
+  ASSERT_TRUE(take(2));
+  EXPECT_EQ(State().phase, PeerSyncPhase::Gap) << "3 is still missing";
+  EXPECT_EQ(State().contiguous_peer_seq, 2u);
+  ASSERT_TRUE(take(3));
+  EXPECT_EQ(State().phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(State().contiguous_peer_seq, 5u);
+  ASSERT_TRUE(take(6));
+  EXPECT_EQ(State().contiguous_peer_seq, 6u);
 }
 
 TEST(ThreadTimelineTest, TheTailMovesThroughStoredSeqsAndStopsAtTheFirstMissing) {

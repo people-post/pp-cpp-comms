@@ -237,6 +237,10 @@ void MeshDeliveryOrchestrator::WireOutbox() {
   };
   // Chat reaches an account over a live link to one of the devices its card lists.
   reach.devices_of = [this](const std::string& key) { return card_service_.DevicesOf(key); };
+  reach.proven_devices_of = [this](const std::string& key) {
+    auto kept = card_service_.Kept(key);
+    return kept && *kept ? std::move((*kept)->proven_devices) : std::vector<std::string>{};
+  };
   network_->SetPorts(std::move(reach));
   // Who may have our card unasked: as the network's audience says now (the setting may change at any time).
   card_service_.SetAudience([this]() { return network_->CardAudience(); });
@@ -1014,21 +1018,32 @@ void MeshDeliveryOrchestrator::SetDeviceProofs(PeerCards* cards) {
     receive_pipeline_->SetDeviceProofs({});
     return;
   }
+  const auto proven = [cards](const std::string& account, const std::string& device) {
+    auto kept = cards->Get(account);
+    return kept && kept->has_value() &&
+           std::binary_search((*kept)->proven_devices.begin(), (*kept)->proven_devices.end(), device);
+  };
   receive_pipeline_->SetDeviceProofs(DeviceProofs{
-      .proven =
-          [cards](const std::string& account, const std::string& device) {
-            auto kept = cards->Get(account);
-            return kept && kept->has_value() &&
-                   std::binary_search((*kept)->proven_devices.begin(), (*kept)->proven_devices.end(), device);
-          },
+      .proven = proven,
       .prove =
-          [this, cards](const std::string& account, const std::string& device, const int64_t signed_at) {
+          [this, cards, proven](const std::string& account, const std::string& device, const int64_t signed_at) {
+            if (proven(account, device)) {
+              return;
+            }
             // Refused is ordinary: an envelope signed before the card kept now proves nothing under it.
             if (auto kept = cards->NoteDeviceProven(account, device, signed_at); !kept) {
               log().debug << "device not proven: " << kept.error().message;
+              return;
             }
+            AppRuntime::PostUI(copies_lifetime_.Bind([this, account]() { NoteContactOf(account); }));
           },
   });
+}
+
+void MeshDeliveryOrchestrator::NoteContactOf(const std::string& account_id) {
+  if (auto contact = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account); contact && *contact) {
+    RegisterContactDirectEndpoints(**contact);
+  }
 }
 
 void MeshDeliveryOrchestrator::SetControlLaneSeen(IControlLaneSeenStore* seen) {
