@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <limits>
 #include <thread>
 #include <vector>
 #include <gtest/gtest.h>
@@ -356,6 +357,18 @@ TEST_F(GroupRosterInviteApplyTest, AnExpiredInviteIsNotAccepted) {
   auto loaded = roster_->LoadPendingInvite("nonce-1");
   ASSERT_TRUE(loaded && loaded->has_value());
   EXPECT_EQ((*loaded)->status, InviteStatus::Expired);
+}
+
+TEST_F(GroupRosterInviteApplyTest, AnInvitesEndAtTheLeastOrTheMostIsJudged) {
+  for (const int64_t ends : {std::numeric_limits<int64_t>::max(), std::numeric_limits<int64_t>::min()}) {
+    SCOPED_TRACE(ends);
+    SeedOwnedGroup();
+    PendingGroupInvite pending = MakePending();
+    pending.invite_nonce = ends < 0 ? "nonce-least" : "nonce-most";
+    pending.expires_at = ends;
+    ASSERT_TRUE(roster_->UpsertPendingInvite(pending));
+    EXPECT_EQ(bool(Accept(pending.invite_nonce, "account:bob")), ends > 0);
+  }
 }
 
 // Accepted in time, but the owner was offline when it was sent: it still counts.

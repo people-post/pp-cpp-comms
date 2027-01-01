@@ -21,11 +21,8 @@ RelayStoreTransfer TransferOf(const NodeRelayStore::Parts& parts) {
 
 int64_t FileHoldUntil(const StoreUsage& usage, const int64_t now_ms) {
   int64_t keep_ms = kFileHoldMs;
-  if (usage.max_hold_s > 0) {
-    const uint64_t cap_ms = usage.max_hold_s * 1000;
-    if (cap_ms < static_cast<uint64_t>(keep_ms)) {
-      keep_ms = static_cast<int64_t>(cap_ms);
-    }
+  if (usage.max_hold_s > 0 && usage.max_hold_s < static_cast<uint64_t>(kFileHoldMs) / 1000) {
+    keep_ms = static_cast<int64_t>(usage.max_hold_s) * 1000;
   }
   return now_ms + keep_ms;
 }

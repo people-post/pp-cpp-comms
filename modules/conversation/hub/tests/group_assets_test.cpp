@@ -11,6 +11,7 @@
 
 #include <deque>
 #include <future>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -366,6 +367,18 @@ TEST_F(GroupAssetsTest, AHoldWithAnEndIsRenewedHalfWayAndPutAgainWhenTheRelayLos
   world.relays[Relay(1)]->Register("account:us");
   world.Pass(16 * kDayMs);
   EXPECT_TRUE(world.relays[Relay(1)]->HasWhole(first.blob_id));
+}
+
+// A relay's longest hold at the most a number holds: the hold ends later than now, and is not renewed at once.
+TEST_F(GroupAssetsTest, ALongestHoldAtTheMostIsAHoldWithAnEndFarOff) {
+  app_relay->limits.max_hold_s = std::numeric_limits<int64_t>::max(); // the most its JSON holds
+  Device us(world, group, "account:us", {{Relay(1), true}});
+  us.assets->Start();
+  ASSERT_TRUE(us.assets->SetPicture(kGroup, Png(1)));
+  const GroupAssetHold first = us.Holds().at(0);
+  EXPECT_GT(first.until, kStart + 365 * kDayMs);
+  world.Pass(30 * kDayMs);
+  EXPECT_EQ(us.Holds().at(0), first);
 }
 
 TEST_F(GroupAssetsTest, OutOfTheGroupThePictureStaysAWhileForTheOthersAndOnThisDevice) {
