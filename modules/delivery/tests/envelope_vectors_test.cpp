@@ -5,6 +5,7 @@
 // seeds; ML-DSA signatures are randomized, so only they differ between runs).
 
 #include "delivery/EnvelopeSigner.h"
+#include "delivery/SenderCardEntry.h"
 
 #include "delivery/types/MessagingJson.h"
 #include "core/base/testing/VectorFile.h"
@@ -150,17 +151,42 @@ Object WithFirstCopyField(Object json, const std::string& key, const std::string
   return json;
 }
 
+/** An area whose sender_card entry has `value`. */
+pp::ExtArea SenderCardArea(std::vector<uint8_t> value) {
+  return pp::ExtArea::FromEntries({{.type = kExtSenderCard, .value = std::move(value)}}).value();
+}
+
+/** What a reader takes from an area with that entry: the card's `issued_at` (decimal), or nothing. */
+Object SenderCardCase(const std::string& name, const std::vector<uint8_t>& value) {
+  const pp::ExtArea ext = SenderCardArea(value);
+  Object row;
+  row.set("name", name);
+  row.set(kExtB64Key, Base64Encode(ext.EncodeEntries()));
+  if (const auto issued_at = SenderCardOf(ext)) {
+    row.set("issued_at", std::to_string(*issued_at));
+  }
+  return row;
+}
+
 Object BuildVectors() {
   const RelayEnvelope fixed = FixedEnvelope();
   RelayEnvelope with_entry = fixed;
   with_entry.ext = Area(kUnknownNonCritical);
   RelayEnvelope with_critical = fixed;
   with_critical.ext = Area(kUnknownCritical);
+  RelayEnvelope with_card = fixed; // signing puts the entry in
+  with_card.body.e2e.sender_card_at = 1'762'646'300'000;
+  with_card = SignedBy(with_card, Sender());
+  RelayEnvelope with_card_bytes = with_card;
+  with_card_bytes.signature.clear();
+  RelayEnvelope with_short_card = fixed;
+  with_short_card.ext = SenderCardArea({0x01, 0x02, 0x03});
   const Object accepted = Json(SignedBy(fixed, Sender()));
 
   std::vector<Value> sign_bytes{
       pp::common::ObjectValue(SignBytesCase("empty_area", fixed)),
       pp::common::ObjectValue(SignBytesCase("one_unknown_non_critical_entry", with_entry)),
+      pp::common::ObjectValue(SignBytesCase("sender_card_entry", with_card_bytes)),
   };
   std::vector<Value> receive{
       pp::common::ObjectValue(ReceiveCase("signed", accepted, SignedVerdict::Accepted)),
@@ -192,6 +218,20 @@ Object BuildVectors() {
       pp::common::ObjectValue(ReceiveCase("malformed_extension_area",
                                           WithField(accepted, kExtB64Key, Value(std::string("AAAA"))),
                                           SignedVerdict::Malformed)),
+      pp::common::ObjectValue(ReceiveCase("signed_with_a_sender_card_entry", Json(with_card), SignedVerdict::Accepted)),
+      pp::common::ObjectValue(ReceiveCase("signed_with_a_sender_card_entry_of_another_length",
+                                          Json(SignedBy(with_short_card, Sender())), SignedVerdict::Accepted)),
+  };
+  std::vector<Value> sender_card{
+      pp::common::ObjectValue(SenderCardCase("a_card", {0x00, 0x00, 0x01, 0x9a, 0x65, 0xe8, 0x15, 0x60})),
+      pp::common::ObjectValue(SenderCardCase("zero_says_nothing", {0, 0, 0, 0, 0, 0, 0, 0})),
+      pp::common::ObjectValue(SenderCardCase("the_least", {0, 0, 0, 0, 0, 0, 0, 1})),
+      pp::common::ObjectValue(SenderCardCase("the_most", {0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})),
+      pp::common::ObjectValue(SenderCardCase("one_over_the_most_says_nothing", {0x80, 0, 0, 0, 0, 0, 0, 0})),
+      pp::common::ObjectValue(SenderCardCase("all_ones_say_nothing", {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})),
+      pp::common::ObjectValue(SenderCardCase("seven_bytes_say_nothing", {0, 0, 0, 0, 0, 0, 1})),
+      pp::common::ObjectValue(SenderCardCase("nine_bytes_say_nothing", {0, 0, 0, 0, 0, 0, 0, 0, 1})),
+      pp::common::ObjectValue(SenderCardCase("no_bytes_say_nothing", {})),
   };
 
   Object vectors;
@@ -206,6 +246,7 @@ Object BuildVectors() {
               Base64Encode(TypedSigningPublicKey(Sender().public_key).value())); // typed, as a v5 card carries it
   vectors.set("sign_bytes", pp::common::ArrayValue(std::move(sign_bytes)));
   vectors.set("receive", pp::common::ArrayValue(std::move(receive)));
+  vectors.set("sender_card", pp::common::ArrayValue(std::move(sender_card)));
   return vectors;
 }
 
@@ -241,7 +282,7 @@ TEST(EnvelopeVectorsTest, TheCommittedSignBytesRebuildFromTheirJson) {
   const Object file = kFile.Read();
   const Array* cases = file.getArray("sign_bytes");
   ASSERT_TRUE(cases != nullptr);
-  ASSERT_EQ(cases->elements.size(), 2u);
+  ASSERT_EQ(cases->elements.size(), 3u);
   for (const Value& item : cases->elements) {
     const Object& row = *pp::common::asObject(item);
     const std::string name = row.getString("name").value_or("");
@@ -263,13 +304,28 @@ TEST(EnvelopeVectorsTest, EachCommittedFixtureGetsItsVerdict) {
       file.getString("sending_device_public_key_b64").value_or(""); // held typed, as the card holds it
   const Array* cases = file.getArray("receive");
   ASSERT_TRUE(cases != nullptr);
-  ASSERT_EQ(cases->elements.size(), 11u);
+  ASSERT_EQ(cases->elements.size(), 13u);
   for (const Value& item : cases->elements) {
     const Object& row = *pp::common::asObject(item);
     const std::string name = row.getString("name").value_or("");
     EXPECT_EQ(std::string(SignedVerdictName(VerdictOf(*row.getObject("envelope"), key))),
               row.getString("verdict").value_or(""))
         << name;
+  }
+}
+
+TEST(EnvelopeVectorsTest, EachCommittedSenderCardEntrySaysItsTime) {
+  const Object file = kFile.Read();
+  const Array* cases = file.getArray("sender_card");
+  ASSERT_TRUE(cases != nullptr);
+  ASSERT_EQ(cases->elements.size(), 9u);
+  for (const Value& item : cases->elements) {
+    const Object& row = *pp::common::asObject(item);
+    const auto entries = Base64Decode(row.getString(kExtB64Key).value_or(""));
+    ASSERT_TRUE(entries);
+    const auto issued_at = SenderCardOf(pp::ExtArea::DecodeEntries(*entries).value());
+    EXPECT_EQ(issued_at ? std::to_string(*issued_at) : "", row.getString("issued_at").value_or(""))
+        << row.getString("name").value_or("");
   }
 }
 

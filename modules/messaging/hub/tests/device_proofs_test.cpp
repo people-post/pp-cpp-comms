@@ -135,7 +135,8 @@ protected:
 
   void Block() { ASSERT_TRUE(profile_->contacts->BlockAccountIfPresent(bo_.account_id)); }
   /** Bo's message by this route, signed at `at` by `device`. What it says cannot be read: only who signed it counts. */
-  RelayEnvelope SignedBy(const test::TestDevice& device, const int64_t at) const {
+  RelayEnvelope SignedBy(const test::TestDevice& device, const int64_t at,
+                         const std::optional<int64_t> card_at = std::nullopt) const {
     RelayEnvelope envelope;
     envelope.message_id = util::GenerateUuid();
     envelope.sender_contact_id = bo_.account_id;
@@ -147,6 +148,7 @@ protected:
         .session_epoch = 1,
         .sender_seq = GetParam().kind == kRelayRouteControl ? 0u : 1u,
         .payload_b64 = Base64Encode(WriteTypedBlob(pp::crypto::BlobKind::kAeadSealed, ByteVector(48, 0x5a)).value())}};
+    envelope.body.e2e.sender_card_at = card_at; // signed too, when it says one
     EXPECT_TRUE(EnvelopeSigner::Sign(envelope, [&](const std::vector<uint8_t>& bytes) { return device.Sign(bytes); }));
     return envelope;
   }
@@ -241,6 +243,22 @@ TEST_P(DeviceProofsTest, AMessageSignedBeforeTheKeptCardProvesNothing) {
   }
   Hand(SignedBy(bo_.device, kCardAt));
   EXPECT_EQ(Proven(), Names{bo_.device.peer_id}) << "at the card's own time it does";
+}
+
+// A message that names the card its device signed it under is judged by that, whatever either clock says.
+TEST_P(DeviceProofsTest, AMessageProvesItsDeviceUnderTheCardItNames) {
+  for (const bool blocked : {false, true}) {
+    SCOPED_TRACE(blocked ? "Blocked" : "a contact");
+    if (blocked) {
+      Block();
+    }
+    Hand(SignedBy(bo_.device, kLater, kCardAt - 1));
+    EXPECT_EQ(Proven(), Names{}) << "an older card, by a clock that is ahead";
+    Hand(SignedBy(bo_.device, kLater, kCardAt + 1));
+    EXPECT_EQ(Proven(), Names{}) << "a card not kept here";
+  }
+  Hand(SignedBy(bo_.device, kCardAt - 1, kCardAt));
+  EXPECT_EQ(Proven(), Names{bo_.device.peer_id}) << "the kept card, by a clock that is behind";
 }
 
 TEST_P(DeviceProofsTest, ACardTheMessageBringsIsKeptBeforeItsDeviceIsProvenAndNeverABlockedAccounts) {

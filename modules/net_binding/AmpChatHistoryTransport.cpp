@@ -58,6 +58,7 @@ struct AmpChatHistoryTransport::Impl {
   IdentityStore& identity;
   IPeerSessionStore& psk_store;
   IPeerSigningKeyResolver& signing_keys;
+  std::function<int64_t()> own_card_at; // set before Start
   std::atomic<bool> stopped{true};
   std::unique_ptr<peer_rpc::PeerRpcServer> server;
 
@@ -87,8 +88,8 @@ struct AmpChatHistoryTransport::Impl {
     }
     auto response = ChatHistoryResponder::Serve(
         store, psk_store, *request, local_account_id, *local_device,
-        [this](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); }, remote_peer_id,
-        signing_keys, util::NowUnixMs());
+        [this](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); },
+        own_card_at ? own_card_at() : 0, remote_peer_id, signing_keys, util::NowUnixMs());
     if (!response) {
       // A request this app cannot read (a newer auth version or critical extension) is told so; any other refusal
       // or failure gets no answer.
@@ -141,6 +142,10 @@ void AmpChatHistoryTransport::SetTargets(peer_rpc::PeerTargets targets) {
   if (phase_ != Phase::Stopped) {
     targets_ = std::move(targets);
   }
+}
+
+void AmpChatHistoryTransport::SetOwnCardAt(std::function<int64_t()> own_card_at) {
+  impl_->own_card_at = std::move(own_card_at);
 }
 
 AmpChatHistoryTransport::Wire AmpChatHistoryTransport::CopyWire() const {

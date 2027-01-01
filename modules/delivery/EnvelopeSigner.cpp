@@ -4,6 +4,7 @@
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/error/AppError.h"
+#include "delivery/SenderCardEntry.h"
 
 #include "common/Serialize.hpp"
 
@@ -145,6 +146,13 @@ Roe<std::vector<uint8_t>> EnvelopeSigner::BuildSignBytes(const RelayEnvelope& en
 }
 
 Roe<void> EnvelopeSigner::Sign(RelayEnvelope& envelope, const RawSignFn& sign) {
+  if (const auto& card_at = envelope.body.e2e.sender_card_at) {
+    auto ext = WithSenderCard(envelope.ext, *card_at);
+    if (!ext) {
+      return ext.error();
+    }
+    envelope.ext = std::move(*ext);
+  }
   auto bytes = BuildSignBytes(envelope);
   if (!bytes) {
     return bytes.error();

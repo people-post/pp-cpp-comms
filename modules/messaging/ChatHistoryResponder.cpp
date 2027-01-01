@@ -25,7 +25,8 @@ namespace {
 Roe<RelayEnvelope> OutboundMessageToEnvelope(const ThreadMessage& message, const Thread& thread,
                                              const std::string& peer_account_id, const std::string& local_account_id,
                                              const std::string& local_device, IPeerSessionStore& psk_store,
-                                             const ChatHistoryResponder::SignBytesFn& sign_bytes) {
+                                             const ChatHistoryResponder::SignBytesFn& sign_bytes,
+                                             const int64_t own_card_at) {
   if (!message.sender_seq || !message.session_epoch) {
     return Error("History row missing seq fields");
   }
@@ -98,6 +99,9 @@ Roe<RelayEnvelope> OutboundMessageToEnvelope(const ThreadMessage& message, const
       BuildCanonicalRelayStreamKey(local_account_id, peer_account_id, thread.channel, *message.session_epoch);
   envelope.recipient_account_id = peer_account_id;
   envelope.timestamp = message.timestamp;
+  if (own_card_at > 0) {
+    envelope.body.e2e.sender_card_at = own_card_at;
+  }
 
   if (!sign_bytes) {
     return Error("History responder missing sign callback");
@@ -114,7 +118,7 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
                                                      const ChatHistoryRequest& request,
                                                      const std::string& local_account_id,
                                                      const std::string& local_device, const SignBytesFn& sign_bytes,
-                                                     const std::string& remote_peer_id,
+                                                     const int64_t own_card_at, const std::string& remote_peer_id,
                                                      IPeerSigningKeyResolver& signing_keys, const int64_t now_ms) {
   if (local_account_id.empty()) {
     return Error("Local account identity missing");
@@ -176,7 +180,7 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
     }
     // Addressed to the signer (verified above), never to the body's requester_identity_value, which nothing binds.
     auto envelope = OutboundMessageToEnvelope(served, *thread, request.requester_account_id, local_account_id,
-                                              local_device, psk_store, sign_bytes);
+                                              local_device, psk_store, sign_bytes, own_card_at);
     if (!envelope) {
       if (served.content_type == ChatContentType::Annotation) {
         continue; // not servable on this channel: the requester closes the seq as empty

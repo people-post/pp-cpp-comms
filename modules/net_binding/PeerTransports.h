@@ -62,6 +62,9 @@ public:
   /** What the blob transport serves from (kept across a re-Attach). */
   void SetContent(std::shared_ptr<CasStore> content);
 
+  /** What the history transport names as our newest account card (AmpChatHistoryTransport::SetOwnCardAt). Before Attach. */
+  void SetOwnCardAt(std::function<int64_t()> own_card_at);
+
   /**
    * Build the transports on ports of `node` (PeerAccess::Node), opening by `targets` (PeerAccess::Targets; idempotent
    * while attached to the same node). Detach before the node goes. Setup thread: the ports are made here.
@@ -85,6 +88,7 @@ private:
   IPeerSessionStore& psk_store_;
   std::string profile_data_dir_;
   std::shared_ptr<CasStore> content_;
+  std::function<int64_t()> own_card_at_;
   /** The node the transports' ports are on (PeerAccess's; it outlives them). */
   peer_rpc::PeerPorts* node_ = nullptr;
   mutable std::mutex mutex_;

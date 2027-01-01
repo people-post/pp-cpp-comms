@@ -52,6 +52,16 @@ struct SenderSignatureCheck {
 /** An account's newest kept account card — its device list; none when not known. */
 using AccountCardLookup = std::function<std::optional<AccountCard>(const std::string& account_id)>;
 
+/** What an envelope that verified says of the device that signed it. */
+struct DeviceProof {
+  /** The envelope's own time (Unix ms), the sending device's clock. */
+  int64_t signed_at = 0;
+  /** The `issued_at` of the account card the device signed under (SenderCardEntry); none: the envelope does not say. */
+  std::optional<int64_t> card_issued_at;
+
+  bool operator==(const DeviceProof&) const = default;
+};
+
 /**
  * Where it is kept which of an account's devices proved themselves (people's PeerCards). A device proves itself by an
  * envelope from its account that its own key signed. Either may be unset: nothing is proven then.
@@ -60,10 +70,11 @@ struct DeviceProofs {
   /** `device` (a PeerId) is proven for `account` already. */
   std::function<bool(const std::string& account, const std::string& device)> proven;
   /**
-   * `device` signed, at `signed_at` (the envelope's own time, Unix ms), as `account`'s. Told for every such envelope:
-   * the keeper decides whether the proof counts against the card it keeps now (PeerCards::NoteDeviceProven).
+   * `device` signed as `account`'s. Told for every such envelope: the keeper decides whether the proof counts against
+   * the card it keeps now — by the card the proof names (PeerCards::NoteDeviceProvenForCard), else by its time
+   * (PeerCards::NoteDeviceProven).
    */
-  std::function<void(const std::string& account, const std::string& device, int64_t signed_at)> prove;
+  std::function<void(const std::string& account, const std::string& device, const DeviceProof& proof)> prove;
 };
 
 /**

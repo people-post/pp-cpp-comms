@@ -46,6 +46,11 @@ public:
 
   /** Who a request's peer names and how each may be reached (set before Start; none: the key is the PeerId). */
   void SetTargets(peer_rpc::PeerTargets targets);
+  /**
+   * The `issued_at` of our newest account card, which the envelopes we serve name (asked on the worker that serves; set before
+   * Start; none: they name none).
+   */
+  void SetOwnCardAt(std::function<int64_t()> own_card_at);
   void Start();
   /** The empty shell (above): serving stops, the port and the targets go. Final (a later Start does nothing). */
   void Stop();

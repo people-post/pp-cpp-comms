@@ -7,6 +7,7 @@
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/EnvelopeSigner.h"
+#include "delivery/SenderCardEntry.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "messaging/testing/TestAccount.h"
 #include "delivery/PeerRequestAuth.h"
@@ -114,10 +115,12 @@ public:
   Roe<ChatHistoryResponse> Serve(const ChatHistoryRequest& request, const std::string& remote_peer_id) {
     return ChatHistoryResponder::Serve(
         store, psk_store, request, local.account_id, local.device.peer_id,
-        [this](const std::vector<uint8_t>& bytes) { return local.device.Sign(bytes); }, remote_peer_id, keys_resolver,
-        util::NowUnixMs());
+        [this](const std::vector<uint8_t>& bytes) { return local.device.Sign(bytes); }, own_card_at, remote_peer_id,
+        keys_resolver, util::NowUnixMs());
   }
 
+  /** What the served envelopes name as our newest card (0: none). */
+  int64_t own_card_at = 0;
   std::filesystem::path data_dir;
   InMemoryConversationStore store;
   test::TestAccount local;
@@ -145,6 +148,21 @@ TEST(ChatHistoryResponderTest, ServesSignedOutboundRows) {
   const SignedReceipt verified =
       EnvelopeSigner::Receive(response->messages[0], test::TypedSigningB64(harness.local.device.signing_public));
   EXPECT_TRUE(verified.accepted()) << verified.detail;
+}
+
+TEST(ChatHistoryResponderTest, ServedEnvelopesNameOurNewestCardAndAreSignedOverIt) {
+  ResponderHarness harness("names_card");
+  harness.SeedOutbound(1, "hello");
+  const auto served = [&harness]() {
+    const ChatHistoryRequest request = harness.SignedRequest();
+    return harness.Serve(request, request.requester_peer_id).value().messages.front();
+  };
+  EXPECT_FALSE(SenderCardOf(served().ext)) << "no card of ours is held";
+  harness.own_card_at = 1'762'646'400'000;
+  const RelayEnvelope envelope = served();
+  EXPECT_EQ(envelope.body.e2e.sender_card_at, std::optional<int64_t>(harness.own_card_at));
+  EXPECT_EQ(SenderCardOf(envelope.ext), std::optional<int64_t>(harness.own_card_at));
+  EXPECT_TRUE(EnvelopeSigner::Receive(envelope, test::TypedSigningB64(harness.local.device.signing_public)).accepted());
 }
 
 // A message deleted on this device is never served again: its seq carries a retract aimed at itself, so the

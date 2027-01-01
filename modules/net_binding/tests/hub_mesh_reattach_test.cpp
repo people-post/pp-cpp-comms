@@ -1,9 +1,15 @@
 #include "messaging/hub/ConversationsHub.h"
+#include "net_binding/AmpChatHistoryTransport.h"
 #include "net_binding/AmpRelayTransport.h"
 #include "net_binding/HubMeshOwner.h"
 #include "messaging/hub/ProfileData.h"
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/hub/tests/InMemoryProfileStorage.h"
+
+#include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/PeerRequestAuth.h"
+#include "delivery/SenderCardEntry.h"
+#include "delivery/types/MessagingJson.h"
 
 #include "amp/L1/Clock.h"
 #include "amp/L1/OsUdpDatagramIo.h"
@@ -13,6 +19,7 @@
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/ProfileSecretsEngine.h"
+#include "core/people/CardKeys.h"
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 #include "crypto/PeerId.h"
 #include "common/Utilities.h"
@@ -23,6 +30,7 @@
 #include "mesh/testing/mesh_harness_support.h"
 #include "messaging/testing/TestAccount.h"
 #include "peer_rpc/PeerPort.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include <gtest/gtest.h>
 #include <atomic>
@@ -334,6 +342,100 @@ TEST_F(HubMeshReachTest, AContactsAddressIsBookedOnceItsDeviceIsProven) {
   }
   EXPECT_TRUE(booked());
   Close();
+}
+
+// Through the whole hub and its mesh port: what we answer a contact's history request with names our newest card, as
+// signed, and the next card once there is one.
+TEST_F(HubMeshReachTest, AHistoryAnswerNamesOurNewestCard) {
+  LoopbackMeshOwner theirs;
+  ASSERT_TRUE(theirs.Start());
+  for (LoopbackMeshOwner* owner : {&mesh_, &theirs}) {
+    owner->Host()->SetAddressDisclosure(&owner->AddressDisclosure());
+    owner->PublishAudience(mesh::DirectAudience::Everyone);
+  }
+  ASSERT_TRUE(hub_->AttachToMesh());
+  const test::TestAccount bo = test::TestAccount::Make();
+  ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bo.DeviceCard(1'000), util::NowUnixMs(), "directory"));
+
+  // A chat with a shared secret, and a message of ours in it.
+  DirectChatTarget target;
+  target.peer_identity_kind = "account";
+  target.peer_identity_value = bo.account_id;
+  target.channel = ThreadChannel::E2e;
+  const auto thread = profile_->threads->FindOrCreateDirectThread(target, "contact-bo", "Bo");
+  ASSERT_TRUE(thread);
+  PeerSessionRecord session;
+  session.key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(*thread));
+  session.session_epoch = 1;
+  session.master_psk_b64 = Base64Encode(ByteVector(32, 7));
+  session.psk_verified_at = 1;
+  ASSERT_TRUE(profile_->peer_sessions->Save(session));
+  ThreadMessage message;
+  message.id = "out-1";
+  message.thread_id = thread->id;
+  message.sender_contact_id = kLocalSelfContactId;
+  message.text = "hello";
+  message.timestamp = 1;
+  message.delivery = MessageDelivery::Relayed;
+  message.relay_visible = true;
+  message.sender_seq = 1;
+  message.session_epoch = 1;
+  ASSERT_TRUE(profile_->threads->AppendMessage(message));
+
+  const std::string our_address = mesh_.Host()->AmpListenMultiaddr();
+  const std::string our_device = mesh::PeerIdFromAdpMultiaddr(our_address).value_or("");
+  const std::string their_device = mesh::PeerIdFromAdpMultiaddr(theirs.Host()->AmpListenMultiaddr()).value_or("");
+  const std::string our_signing_key =
+      TypedKeyB64(pp::crypto::BlobKind::kSignaturePublicKey, profile_->identity->Get()->public_key_b64).value();
+  ASSERT_TRUE(theirs.Connectivity().Dial()->RegisterEndpoint(our_device, our_address));
+  const std::unique_ptr<PeerPorts> ports = MeshPeerPorts(theirs.Connectivity());
+  const std::shared_ptr<PeerPort> port = ports->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy());
+  OwnCards& own = hub_->MeshMessaging().OwnAccountCards();
+  const auto our_card_at = [&own] { return own.Card(util::NowUnixMs()).value().issued_at; };
+  // A card may be issued anew while it is asked (the mesh has just come up): named is one held meanwhile.
+  const auto names_our_card = [&] {
+    const int64_t held_before = our_card_at();
+    ChatHistoryRequest request;
+    request.requester_identity_kind = "account";
+    request.requester_identity_value = bo.account_id;
+    request.peer_identity_kind = "account";
+    request.peer_identity_value = profile_->identity->Get()->account_id;
+    request.channel = ThreadChannel::E2e;
+    request.session_epoch = 1;
+    request.limit = 10;
+    request.order = "asc";
+    ASSERT_TRUE(PeerRequestAuth::Sign(request, bo.account_id, their_device, util::NowUnixMs(),
+                                      [&bo](const std::vector<uint8_t>& bytes) { return bo.Sign(bytes); }));
+    const std::string json = DumpJson(ChatHistoryRequestToJson(request));
+    const peer_rpc::PeerRpcRoe answer =
+        peer_rpc::AskPeerAndWait(port, peer_rpc::PeerRpcRequest{.peer_id = our_device,
+                                                                .reach = peer_rpc::PeerReach::Full,
+                                                                .frames = {{json.begin(), json.end()}},
+                                                                .timeout = std::chrono::seconds(10)});
+    ASSERT_TRUE(answer) << answer.error().message;
+    const auto root = TryParseObject(std::string(answer->begin(), answer->end()));
+    ASSERT_TRUE(root);
+    const auto response = ChatHistoryResponseFromJson(*root);
+    ASSERT_TRUE(response) << response.error().message;
+    ASSERT_EQ(response->messages.size(), 1u);
+    const RelayEnvelope& envelope = response->messages.front();
+    EXPECT_TRUE(EnvelopeSigner::Receive(envelope, our_signing_key).accepted());
+    const std::optional<int64_t> named = SenderCardOf(envelope.ext);
+    ASSERT_TRUE(named);
+    EXPECT_GE(*named, held_before);
+    EXPECT_LE(*named, our_card_at());
+  };
+  names_our_card();
+  const int64_t first = our_card_at();
+  ASSERT_TRUE(profile_->identity->Modify([](LocalIdentity& identity) {
+    identity.nickname = "renamed";
+    return true;
+  }));
+  ASSERT_GT(our_card_at(), first);
+  names_our_card();
+
+  Close();
+  theirs.Stop();
 }
 
 // A relay of ours is called at its address while the audience is our contacts (PeerReach::Service).
