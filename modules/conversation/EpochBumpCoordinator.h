@@ -14,7 +14,10 @@ class EpochBumpCoordinator {
 public:
   explicit EpochBumpCoordinator(IThreadStore& store);
 
-  /** Epoch-only bump — Start new secure chat without PSK rotation. */
+  /**
+   * Epoch-only bump — Start new secure chat without PSK rotation. The other side follows on our first message at the new
+   * epoch (ThreadReceivePipeline). Refused at the last epoch.
+   */
   Roe<uint32_t> StartNewSecureChat(const std::string& thread_id);
 
   /** User picks pause only; keeps sync_state=compromised with user_resolution. */

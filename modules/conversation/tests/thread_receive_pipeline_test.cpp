@@ -4,6 +4,9 @@
 // reader. Envelopes are sealed and signed by delivery's own send code. The paths with messaging's row steps and group
 // codec run through its receive pipeline in its tests.
 #include "conversation/ThreadReceivePipeline.h"
+#include "conversation/EpochBumpCoordinator.h"
+#include "conversation/PskSessionCoordinator.h"
+#include "conversation/types/E2eIntegrityUtil.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "delivery/EnvelopeSigner.h"
@@ -16,6 +19,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -91,16 +98,16 @@ struct Side {
 
   void Know(const Side& peer) { cards[peer.account] = peer.keys.DeviceCard(); }
 
-  Thread DirectThreadTo(const Side& peer) {
+  Thread DirectThreadTo(const Side& peer, const ThreadChannel channel = ThreadChannel::E2ePublic) {
     DirectChatTarget target{.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account),
                             .peer_identity_value = peer.account,
-                            .channel = ThreadChannel::E2ePublic};
+                            .channel = channel};
     auto thread = store.FindOrCreateDirectThread(target, "", "peer");
     EXPECT_TRUE(thread);
     return *thread;
   }
 
-  /** `text` to `peer` on the public chat, as a direct send seals and signs it (its account copy). */
+  /** `text` to `peer` on `thread`, as a direct send seals and signs it (its account copy). */
   RelayEnvelope Send(const Thread& thread, const Side& peer, const std::string& text) {
     auto appended = AppendOutboundMessage(
         store, store, NewOutboundMessage(thread.id, text, {}, util::GenerateUuid(), util::NowUnixMs()));
@@ -242,6 +249,299 @@ TEST_F(ThreadReceivePipelineTest, AGroupCopyIsReadThroughTheGroupCopyReader) {
   EXPECT_EQ(outcome.persisted_message->text, "to the group");
   EXPECT_EQ(bob_.rows->calls,
             (std::vector<std::string>{"before " + message.id, "after " + message.id + " stored found"}));
+}
+
+/** One device's peer sessions, each look-up counted; `on_load` runs after one, with its count. */
+class CountedPeerSessions final : public IPeerSessionStore {
+public:
+  explicit CountedPeerSessions(IPeerSessionStore& sessions) : sessions_(sessions) {}
+
+  Roe<std::optional<PeerSessionRecord>> Load(const PeerSessionKey& key) const override {
+    auto loaded = sessions_.Load(key);
+    ++loads;
+    if (on_load) {
+      on_load(loads);
+    }
+    return loaded;
+  }
+  Roe<std::vector<PeerSessionRecord>> List() const override { return sessions_.List(); }
+  Roe<void> Save(const PeerSessionRecord& record) override { return sessions_.Save(record); }
+  Roe<uint64_t> AllocateSenderSeq(const PeerSessionKey& key) override { return sessions_.AllocateSenderSeq(key); }
+
+  mutable int loads = 0;
+  std::function<void(int)> on_load;
+
+private:
+  IPeerSessionStore& sessions_;
+};
+
+constexpr uint32_t kLastEpoch = std::numeric_limits<uint32_t>::max();
+/** Look-ups of a session for one private copy: the envelope's key alone, and with the later epoch's key before it. */
+constexpr int kNoLaterKeyTried = 1;
+constexpr int kLaterKeyTried = 2;
+
+/** A private chat between two accounts that hold one key, each with a message of the other's read. */
+class StartedOverChatTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    alice_.Know(bob_);
+    bob_.Know(alice_);
+    alices_chat_ = alice_.DirectThreadTo(bob_, ThreadChannel::E2e);
+    bobs_chat_ = bob_.DirectThreadTo(alice_, ThreadChannel::E2e);
+    auto key = PskSessionCoordinator(alice_.store, *alice_.psk).EnsureGenerated(alices_chat_.id);
+    ASSERT_TRUE(key);
+    ASSERT_TRUE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportRawBase64(bobs_chat_.id, key->master_psk_b64));
+    ExpectBobReads("before");
+    ExpectAliceReads("before, too");
+  }
+
+  static void StartOver(Side& side, const Thread& chat) {
+    ASSERT_TRUE(EpochBumpCoordinator(side.store).StartNewSecureChat(chat.id));
+  }
+  static uint32_t EpochOf(const Side& side, const Thread& chat) {
+    return side.store.GetChatTargetSessionEpoch(chat.id).valueOr(0);
+  }
+  static std::vector<std::string> TextsOf(const Side& side, const Thread& chat) {
+    std::vector<std::string> texts;
+    const auto rows = side.store.GetMessages(chat.id);
+    if (rows) {
+      for (const ThreadMessage& row : *rows) {
+        texts.push_back(row.text);
+      }
+    }
+    return texts;
+  }
+  static bool Holds(const Side& side, const Thread& chat, const std::string& text) {
+    const std::vector<std::string> texts = TextsOf(side, chat);
+    return std::ranges::find(texts, text) != texts.end();
+  }
+
+  void ExpectBobReads(const std::string& text) {
+    const ThreadReceiveOutcome outcome = bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, text));
+    EXPECT_TRUE(outcome.persisted) << text << ": " << outcome.receive_failure_detail;
+    EXPECT_TRUE(Holds(bob_, bobs_chat_, text));
+  }
+  void ExpectAliceReads(const std::string& text) {
+    const ThreadReceiveOutcome outcome = alice_.ReceiveDirect(bob_.Send(bobs_chat_, alice_, text));
+    EXPECT_TRUE(outcome.persisted) << text << ": " << outcome.receive_failure_detail;
+    EXPECT_TRUE(Holds(alice_, alices_chat_, text));
+  }
+
+  /** Bob's chat refuses `envelope` after `loads` look-ups, and nothing of it is kept: epoch, rows and mark as before. */
+  void ExpectBobRefuses(const RelayEnvelope& envelope, const int loads) {
+    const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+    const std::vector<std::string> texts = TextsOf(bob_, bobs_chat_);
+    const bool marked = IsE2eThreadCompromised(bob_.store, bobs_chat_.id);
+    CountedPeerSessions sessions(*bob_.psk);
+    const ThreadReceiveOutcome outcome = BobReceivesOver(sessions, envelope);
+    EXPECT_EQ(outcome.decision, IngestDecision::HardReject);
+    EXPECT_FALSE(outcome.persisted);
+    EXPECT_EQ(outcome.receive_failure, ReceiveFailure::DecryptFailed);
+    EXPECT_EQ(sessions.loads, loads);
+    EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+    EXPECT_EQ(TextsOf(bob_, bobs_chat_), texts);
+    EXPECT_EQ(IsE2eThreadCompromised(bob_.store, bobs_chat_.id), marked);
+  }
+  ThreadReceiveOutcome BobReceivesOver(IPeerSessionStore& sessions, const RelayEnvelope& envelope) {
+    ThreadReceivePipeline threads(bob_.store, *bob_.sender, sessions, bob_.local_keys, *bob_.roster, *bob_.rows,
+                                  bob_.group_copies);
+    ThreadReceiveOutcome outcome;
+    threads.ProcessDirect(SelectRelayCopy(envelope, bob_.keys.device.peer_id).value(), bob_.account, false,
+                          MessageTransport::Relay, outcome);
+    return outcome;
+  }
+  static void Mark(Side& side, const Thread& chat) {
+    const uint32_t epoch = EpochOf(side, chat);
+    auto state = side.store.GetPeerSyncState(chat.id, epoch);
+    ASSERT_TRUE(state);
+    PeerSyncState marked = *state;
+    marked.phase = PeerSyncPhase::Compromised;
+    ASSERT_TRUE(side.store.SetPeerSyncState(chat.id, epoch, marked));
+  }
+  static void MoveTo(Side& side, const Thread& chat, const uint32_t epoch) {
+    ASSERT_TRUE(side.store.AdoptChatTargetEpoch(chat.id, epoch));
+  }
+
+  Side alice_;
+  Side bob_;
+  Thread alices_chat_;
+  Thread bobs_chat_;
+};
+
+TEST_F(StartedOverChatTest, TheOtherSideFollowsOnTheFirstMessageAndBothReadEachOther) {
+  Mark(alice_, alices_chat_);
+  StartOver(alice_, alices_chat_);
+  EXPECT_FALSE(IsE2eThreadCompromised(alice_.store, alices_chat_.id));
+
+  const ThreadReceiveOutcome outcome = bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, "started over"));
+
+  EXPECT_EQ(outcome.decision, IngestDecision::AcceptEpochAdvance);
+  EXPECT_TRUE(outcome.persisted);
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 2u);
+  ExpectBobReads("and on");
+  const RelayEnvelope answer = bob_.Send(bobs_chat_, alice_, "an answer");
+  EXPECT_EQ(answer.session_epoch, 2u);
+  EXPECT_EQ(answer.sender_seq, 1u); // a new epoch numbers from 1
+  EXPECT_TRUE(alice_.ReceiveDirect(answer).persisted);
+  EXPECT_EQ(EpochOf(alice_, alices_chat_), 2u);
+  EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  // The key is the one both hold: nothing of it changed.
+  EXPECT_EQ(PskSessionCoordinator(bob_.store, *bob_.psk).GetExportView(bobs_chat_.id)->master_psk_b64,
+            PskSessionCoordinator(alice_.store, *alice_.psk).GetExportView(alices_chat_.id)->master_psk_b64);
+}
+
+TEST_F(StartedOverChatTest, WhatWasNotSentYetAtTheEpochLeftIsCancelled) {
+  const RelayEnvelope unsent = bob_.Send(bobs_chat_, alice_, "not sent yet");
+  ASSERT_TRUE(Holds(bob_, bobs_chat_, "not sent yet"));
+  StartOver(alice_, alices_chat_);
+
+  ExpectBobReads("started over");
+
+  EXPECT_FALSE(Holds(bob_, bobs_chat_, "not sent yet"));
+  // Had it left all the same, it is of an epoch the other side left.
+  EXPECT_EQ(alice_.ReceiveDirect(unsent).decision, IngestDecision::HardReject);
+  EXPECT_FALSE(Holds(alice_, alices_chat_, "not sent yet"));
+  EXPECT_FALSE(IsE2eThreadCompromised(alice_.store, alices_chat_.id));
+}
+
+TEST_F(StartedOverChatTest, AMessageOfTheEpochLeftIsRefusedAfterTheMove) {
+  const RelayEnvelope late = alice_.Send(alices_chat_, bob_, "late");
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("started over");
+
+  EXPECT_EQ(bob_.ReceiveDirect(late).decision, IngestDecision::HardReject);
+
+  EXPECT_FALSE(Holds(bob_, bobs_chat_, "late"));
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 2u);
+  ExpectBobReads("and on");
+}
+
+TEST_F(StartedOverChatTest, AMarkedChatFollowsNobody) {
+  Mark(bob_, bobs_chat_);
+  StartOver(alice_, alices_chat_);
+
+  ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "started over"), kNoLaterKeyTried);
+
+  EXPECT_TRUE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+}
+
+TEST_F(StartedOverChatTest, APausedChatFollowsNobody) {
+  ASSERT_TRUE(EpochBumpCoordinator(bob_.store).PauseOnly(bobs_chat_.id));
+  StartOver(alice_, alices_chat_);
+
+  ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "started over"), kNoLaterKeyTried);
+
+  EXPECT_EQ(bob_.store.GetPeerSyncState(bobs_chat_.id, 1)->user_resolution, "pause_only");
+}
+
+TEST_F(StartedOverChatTest, AChatMarkedWhileItsCopyIsReadDoesNotFollow) {
+  StartOver(alice_, alices_chat_);
+  const RelayEnvelope envelope = alice_.Send(alices_chat_, bob_, "started over");
+  CountedPeerSessions sessions(*bob_.psk);
+  sessions.on_load = [&](const int loads) {
+    if (loads == kLaterKeyTried) {
+      Mark(bob_, bobs_chat_); // after the later epoch's key was picked
+    }
+  };
+
+  const ThreadReceiveOutcome outcome = BobReceivesOver(sessions, envelope);
+
+  EXPECT_EQ(outcome.decision, IngestDecision::HardReject);
+  EXPECT_FALSE(outcome.persisted);
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 1u);
+  EXPECT_FALSE(Holds(bob_, bobs_chat_, "started over"));
+  EXPECT_TRUE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+}
+
+TEST_F(StartedOverChatTest, BothStartOverAndReadEachOther) {
+  Mark(alice_, alices_chat_);
+  Mark(bob_, bobs_chat_);
+  StartOver(alice_, alices_chat_);
+  StartOver(bob_, bobs_chat_);
+
+  ExpectBobReads("from one");
+  ExpectAliceReads("from the other");
+
+  EXPECT_EQ(EpochOf(alice_, alices_chat_), 2u);
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 2u);
+}
+
+TEST_F(StartedOverChatTest, TheSideThatStartedOverLessOftenFollows) {
+  Mark(alice_, alices_chat_);
+  Mark(bob_, bobs_chat_);
+  StartOver(alice_, alices_chat_);
+  StartOver(alice_, alices_chat_);
+  StartOver(bob_, bobs_chat_); // which takes the mark off
+
+  ExpectBobReads("from one");
+  ExpectAliceReads("from the other");
+
+  EXPECT_EQ(EpochOf(alice_, alices_chat_), 3u);
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 3u);
+}
+
+TEST_F(StartedOverChatTest, AnEpochIsFollowedUpToTheBound) {
+  MoveTo(alice_, alices_chat_, 1 + kMostEpochsFollowed + 1);
+  ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "one too far"), kNoLaterKeyTried);
+  MoveTo(alice_, alices_chat_, kLastEpoch);
+  ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "the last one"), kNoLaterKeyTried);
+
+  MoveTo(alice_, alices_chat_, 1 + kMostEpochsFollowed);
+  ExpectBobReads("as far as it goes");
+  ExpectAliceReads("an answer");
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), 1 + kMostEpochsFollowed);
+}
+
+TEST_F(StartedOverChatTest, TheLastEpochIsFollowedAndNotLeft) {
+  MoveTo(bob_, bobs_chat_, kLastEpoch - 1);
+  MoveTo(alice_, alices_chat_, kLastEpoch - 1);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("the last one");
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), kLastEpoch);
+
+  EXPECT_FALSE(EpochBumpCoordinator(bob_.store).StartNewSecureChat(bobs_chat_.id));
+  EXPECT_FALSE(PskSessionCoordinator(bob_.store, *bob_.psk).RotatePskAndExportBundle(bobs_chat_.id, 1));
+
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), kLastEpoch);
+  ExpectBobReads("still there");
+  ExpectAliceReads("an answer");
+}
+
+TEST_F(StartedOverChatTest, NoKeyIsTriedOnAnEarlierEpoch) {
+  const RelayEnvelope early = alice_.Send(alices_chat_, bob_, "of the first epoch");
+  MoveTo(bob_, bobs_chat_, 2);
+  ExpectBobRefuses(early, kNoLaterKeyTried);
+  MoveTo(bob_, bobs_chat_, kLastEpoch);
+  ExpectBobRefuses(early, kNoLaterKeyTried);
+}
+
+TEST_F(StartedOverChatTest, AnotherKeyIsTriedOnceAndMovesNothing) {
+  // The other side changed the code, and this one has not taken the new one.
+  ASSERT_TRUE(PskSessionCoordinator(alice_.store, *alice_.psk).RotatePskAndExportBundle(alices_chat_.id, 1));
+  ASSERT_EQ(EpochOf(alice_, alices_chat_), 2u);
+
+  ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "under a new code"), kLaterKeyTried);
+}
+
+TEST_F(StartedOverChatTest, APublicChatTriesNoKeyOfAnEarlierEpoch) {
+  const Thread alices = alice_.DirectThreadTo(bob_);
+  const Thread bobs = bob_.DirectThreadTo(alice_);
+  ASSERT_TRUE(bob_.ReceiveDirect(alice_.Send(alices, bob_, "public")).persisted);
+  // The same key at the next epoch, and nothing with it that opens a session there.
+  auto sessions = alice_.psk->List();
+  ASSERT_TRUE(sessions);
+  for (PeerSessionRecord& session : *sessions) {
+    if (session.key.channel == CryptoChannel::E2ePublic) {
+      session.session_epoch = 2;
+      session.auto_key_init_pending.reset();
+      ASSERT_TRUE(alice_.psk->Save(session));
+    }
+  }
+
+  const ThreadReceiveOutcome outcome = bob_.ReceiveDirect(alice_.Send(alices, bob_, "public, at the next"));
+
+  EXPECT_EQ(outcome.receive_failure, ReceiveFailure::DecryptFailed);
+  EXPECT_EQ(EpochOf(bob_, bobs), 1u);
 }
 
 } // namespace
