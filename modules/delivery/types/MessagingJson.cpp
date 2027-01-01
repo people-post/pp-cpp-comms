@@ -50,6 +50,12 @@ bool IsSafeMessageId(const std::string& id) {
   return true;
 }
 
+/** A time somebody else states (Unix ms), as it is read: delivery/StatedTime.h's StatedMs, which types/ may not include. */
+int64_t StatedMs(const int64_t stated) {
+  constexpr int64_t kLatestMs = 253'402'300'799'999; // the end of the year 9999
+  return std::clamp<int64_t>(stated, 0, kLatestMs);
+}
+
 /**
  * A signed object's outside version: the integer at `key`, nullopt when missing or not one. foundation/crypto's
  * OutsideVersionOfJson, which common/ may not include.
@@ -391,7 +397,7 @@ Roe<RelayEnvelope> ParseNewerRelayEnvelope(const Object& json, const int64_t ver
     const RelayCopy only = envelope.body.e2e.copies.front();
     envelope = ViewRelayCopy(std::move(envelope), only);
   }
-  envelope.timestamp = json.getIf<int64_t>("timestamp").value_or(0);
+  envelope.timestamp = StatedMs(json.getIf<int64_t>("timestamp").value_or(0));
   envelope.stream_key = json.getString("stream_key").value_or("");
   envelope.order_key = json.getNonNegInt("order_key").value_or(0);
   if (auto recipient = json.getString("recipient_account_id"); recipient && IsPlainIdentifier(*recipient)) {
@@ -557,7 +563,7 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
     return Error("Unknown route.kind");
   }
   if (auto timestamp = json.getIf<int64_t>("timestamp")) {
-    envelope.timestamp = *timestamp;
+    envelope.timestamp = StatedMs(*timestamp);
   }
   if (auto signature = json.getString("signature")) {
     envelope.signature = *signature;
@@ -667,7 +673,7 @@ Roe<RelayInboundRecord> ParseRelayInboundRecord(const Object& json) {
   record.index_key = *index_key;
   record.blob_b64 = *blob_b64;
   if (auto created_at = json.getIf<int64_t>("created_at")) {
-    record.created_at_ms = *created_at;
+    record.created_at_ms = StatedMs(*created_at);
   }
   return record;
 }
@@ -765,7 +771,7 @@ Roe<ChatHistoryRequest> ChatHistoryRequestFromJson(const Object& json) {
     request.requester_peer_id = *peer_id;
   }
   if (auto timestamp = json.getIf<int64_t>("timestamp_ms")) {
-    request.timestamp_ms = *timestamp;
+    request.timestamp_ms = StatedMs(*timestamp);
   }
   if (auto signature = json.getString("signature")) {
     request.signature = *signature;
@@ -994,7 +1000,7 @@ Roe<ChatBlobRequest> ChatBlobRequestFromJson(const Object& json) {
     request.requester_peer_id = *peer_id;
   }
   if (auto timestamp = json.getIf<int64_t>("timestamp_ms")) {
-    request.timestamp_ms = *timestamp;
+    request.timestamp_ms = StatedMs(*timestamp);
   }
   if (auto signature = json.getString("signature")) {
     request.signature = *signature;

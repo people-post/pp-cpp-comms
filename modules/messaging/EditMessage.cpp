@@ -1,5 +1,6 @@
 #include "messaging/EditMessage.h"
 
+#include "delivery/StatedTime.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/ReactionTypes.h"
 
@@ -70,7 +71,7 @@ std::optional<EditMark> EditMarkOf(const ThreadMessage& message) {
   if (!at || !by || by->empty()) {
     return std::nullopt;
   }
-  return EditMark{*at, *by};
+  return EditMark{StatedMs(*at), *by};
 }
 
 const char* EditRefusalName(const EditRefusal refusal) {
