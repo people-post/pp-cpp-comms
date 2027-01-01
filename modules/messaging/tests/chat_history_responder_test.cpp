@@ -306,6 +306,7 @@ TEST(ChatHistoryResponderTest, APageStaysWithinItsBytesAndTheNextGoesOnFromIt) {
 // The bytes are counted as the page is sent: a page of exactly its size is whole, one byte less leaves its last out.
 TEST(ChatHistoryResponderTest, APageIsCountedAsItIsSent) {
   ResponderHarness harness("exact");
+  harness.own_card_at = util::NowUnixMs(); // the entry that names it is counted too
   for (uint64_t seq = 1; seq <= 4; ++seq) {
     harness.SeedOutbound(seq, "text");
   }
@@ -330,6 +331,7 @@ TEST(ChatHistoryResponderTest, APageIsCountedAsItIsSent) {
 TEST(ChatHistoryResponderTest, AMessageAtItsLargestFitsAPage) {
   constexpr size_t kPageBytes = 256 * 1024;
   ResponderHarness harness("largest");
+  harness.own_card_at = util::NowUnixMs();
   const auto row = [&harness](uint64_t seq, size_t value_bytes) {
     ThreadMessage message;
     message.id = "out-" + std::to_string(seq);

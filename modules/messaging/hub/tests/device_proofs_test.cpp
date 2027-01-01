@@ -261,6 +261,28 @@ TEST_P(DeviceProofsTest, AMessageProvesItsDeviceUnderTheCardItNames) {
   EXPECT_EQ(Proven(), Names{bo_.device.peer_id}) << "the kept card, by a clock that is behind";
 }
 
+// What a history answer names is the card of ours kept here, and asking for it issues none, also when one is due.
+TEST_P(DeviceProofsTest, TheCardAnAnswerNamesIsTheOneKept) {
+  ASSERT_TRUE(network_.ports.own_card_at);
+  const std::string us = profile_->identity->Get()->account_id;
+  const auto kept = [&]() -> int64_t {
+    const auto record = profile_->peer_cards->Get(us);
+    return record && *record && (*record)->newest_card ? (*record)->newest_card->issued_at : 0;
+  };
+  OwnCards& own = hub_->MeshMessaging().OwnAccountCards();
+  const int64_t first = own.Card(util::NowUnixMs()).value().issued_at;
+  EXPECT_EQ(network_.ports.own_card_at(), first);
+  ASSERT_TRUE(profile_->identity->Modify([](LocalIdentity& identity) {
+    identity.nickname = "renamed"; // the next card we send says so
+    return true;
+  }));
+  EXPECT_EQ(network_.ports.own_card_at(), first);
+  EXPECT_EQ(kept(), first);
+  const int64_t next = own.Card(util::NowUnixMs()).value().issued_at;
+  ASSERT_GT(next, first);
+  EXPECT_EQ(network_.ports.own_card_at(), next);
+}
+
 TEST_P(DeviceProofsTest, ACardTheMessageBringsIsKeptBeforeItsDeviceIsProvenAndNeverABlockedAccounts) {
   const test::TestDevice linked = test::NamedDevice("Bo's second");
   AccountCard newer = bo_.DeviceCard(kLater);

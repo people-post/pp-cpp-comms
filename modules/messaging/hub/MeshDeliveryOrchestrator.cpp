@@ -241,9 +241,14 @@ void MeshDeliveryOrchestrator::WireOutbox() {
     auto kept = card_service_.Kept(key);
     return kept && *kept ? std::move((*kept)->proven_devices) : std::vector<std::string>{};
   };
-  reach.own_card_at = [this]() {
-    auto card = own_cards_.Card(util::NowUnixMs());
-    return card ? card->issued_at : int64_t{0};
+  // A look at the card kept, on the worker that answers a peer: no answer issues one (OwnCards::Card may).
+  reach.own_card_at = [this]() -> int64_t {
+    const auto identity = identity_.Get();
+    if (!identity) {
+      return 0;
+    }
+    const auto kept = account_keys_.Kept(identity->account_id);
+    return kept && *kept && (*kept)->newest_card ? (*kept)->newest_card->issued_at : 0;
   };
   network_->SetPorts(std::move(reach));
   // Who may have our card unasked: as the network's audience says now (the setting may change at any time).

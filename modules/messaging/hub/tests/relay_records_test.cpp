@@ -33,6 +33,7 @@
 #include "delivery/CardAhead.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/RelaySendCoordinator.h"
+#include "delivery/SenderCardEntry.h"
 #include "delivery/TextSpans.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 #include "delivery/types/MessagingJson.h"
@@ -575,6 +576,84 @@ TEST_F(RelayRecordsTest, ACopyAtItsMostBesideOurOwnCardFitsARecord) {
     Settle(2);
     EXPECT_EQ(relay_->Take().size(), 2u) << ours << " devices, " << most << " bytes";
   }
+}
+
+// Every way an envelope of ours is signed: a chat's message, a group's, a control message, and a copy sent again of each.
+TEST_F(RelayRecordsTest, EveryEnvelopeNamesOurNewestCardInWhatIsSigned) {
+  WeHave(2);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(2);
+  const Peer other = Someone(1);
+  const auto expect_named = [this](const std::string& way, const size_t records) {
+    SCOPED_TRACE(way);
+    Settle(records);
+    const AccountCard ours = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+    const std::string key =
+        FindCardDevice(ours, mesh_->OwnAccountCards().DevicePeerId().value())->signing_public_key_b64;
+    for (const RelayEnvelope& record : relay_->Take()) {
+      EXPECT_EQ(SenderCardOf(record.ext), std::optional<int64_t>(ours.issued_at));
+      EXPECT_TRUE(EnvelopeSigner::Receive(record, key).accepted());
+    }
+  };
+  const auto direct = mesh_->SendUserMessage(ChatWith(peer), "direct");
+  ASSERT_TRUE(direct);
+  expect_named("a chat's", 1);
+  const auto group = mesh_->SendGroupMessage(GroupOf({&peer, &other}), "group");
+  ASSERT_TRUE(group);
+  expect_named("a group's", 2);
+  ThreadMessage control;
+  control.id = util::GenerateUuid();
+  control.text = "Group members";
+  control.content_type = ChatContentType::System;
+  Object payload;
+  payload.set("control_type", "group_roster_reply");
+  payload.set("detail", "{}");
+  control.payload_json = DumpJson(payload);
+  control.timestamp = util::NowUnixMs();
+  ASSERT_TRUE(mesh_->SendControl(peer.account.account_id, control));
+  expect_named("the control lane's", 1);
+  for (const std::string& group_id : {std::string(), std::string("group:g")}) {
+    mesh_->AnswerCopyAsk({.message_id = group_id.empty() ? direct->id : group->id,
+                          .group_id = group_id,
+                          .to_device = self,
+                          .from_device = peer.devices[0]->peer_id},
+                         peer.account.account_id);
+    expect_named(group_id.empty() ? "a chat's again" : "a group's again", 1);
+  }
+}
+
+// The entry is part of the record the relay counts: the largest text whose two copies share a record leaves no room for
+// it beside them, and the next one goes in two.
+TEST_F(RelayRecordsTest, ARecordIsCountedWithTheCardItNames) {
+  WeHave(1);
+  const Peer peer = Someone(2);
+  const std::string chat = ChatWith(peer);
+  const auto records_of = [&](const size_t bytes) {
+    const auto sent = mesh_->SendUserMessage(chat, std::string(bytes, 'a'));
+    EXPECT_TRUE(sent);
+    for (int n = 0; n < 10'000 && DeliveryOf(chat, sent->id) != MessageDelivery::Relayed; ++n) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed) << bytes << " bytes";
+    EXPECT_TRUE(AppRuntime::DrainWorkersThenUI());
+    return relay_->Take();
+  };
+  size_t one = 1'000;
+  size_t two = kMaxSentTextBytes;
+  ASSERT_EQ(records_of(one).size(), 1u);
+  ASSERT_EQ(records_of(two).size(), 2u);
+  while (two - one > 1) {
+    const size_t middle = (one + two) / 2;
+    (records_of(middle).size() == 1 ? one : two) = middle;
+  }
+  const std::vector<RelayEnvelope> largest = records_of(one);
+  ASSERT_EQ(largest.size(), 1u);
+  EXPECT_TRUE(SenderCardOf(largest.front().ext));
+  EXPECT_LE(RelayRecordBytes(largest.front()), kMaxRelayRecordBytes);
+  RelayEnvelope without = largest.front();
+  without.ext = {};
+  EXPECT_GT(RelayRecordBytes(largest.front()) - RelayRecordBytes(without), 16u);
+  EXPECT_GT(RelayRecordBytes(largest.front()), kMaxRelayRecordBytes - 16) << "two copies grow by eight bytes at a time";
 }
 
 TEST_F(RelayRecordsTest, CopiesThatFitTogetherShareARecord) {
