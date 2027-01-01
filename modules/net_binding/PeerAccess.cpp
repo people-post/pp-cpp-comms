@@ -246,7 +246,7 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
   }
   if (shown.empty()) {
     for (const std::string& peer_id : peer_ids) {
-      if (guest->GetLinkSnapshot(peer_id).has_endpoint || kept_.Has(peer_id)) {
+      if (guest->GetLinkSnapshot(peer_id).has_own_endpoint || kept_.Has(peer_id)) {
         shown = peer_id;
         break;
       }
@@ -256,7 +256,15 @@ std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const s
     shown = peer_ids.front();
   }
   mesh::MeshPeerLinkSnapshot snap = mesh::ToMeshPeerLinkSnapshot(guest->GetLinkSnapshot(shown));
-  if (!snap.has_endpoint && snap.phase == mesh::MeshPeerLinkPhase::Unavailable && kept_.Has(shown)) {
+  if (snap.phase != mesh::MeshPeerLinkPhase::Connected && !snap.has_own_endpoint) {
+    // An address booked on another peer's word is no way of the chat's: as if it were not there. A dial of it shows.
+    snap.has_endpoint = false;
+    if (snap.phase == mesh::MeshPeerLinkPhase::Idle || snap.phase == mesh::MeshPeerLinkPhase::Backoff) {
+      snap.phase = mesh::MeshPeerLinkPhase::Unavailable;
+      snap.backoff_remaining = {};
+    }
+  }
+  if (!snap.has_own_endpoint && snap.phase == mesh::MeshPeerLinkPhase::Unavailable && kept_.Has(shown)) {
     snap.has_endpoint = true; // the dial book is given them again at the next dial (BookAgain)
     snap.phase = mesh::MeshPeerLinkPhase::Idle;
   }
@@ -284,8 +292,8 @@ void PeerAccess::Book(const std::string& peer_id, const std::vector<std::string>
 
 void PeerAccess::BookAgain(const std::string& peer_id) {
   const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
-  if (!guest || guest->GetLinkSnapshot(peer_id).has_endpoint) {
-    return; // what the book has for it may be newer than what is kept (as the lane last published it)
+  if (!guest || guest->GetLinkSnapshot(peer_id).has_own_endpoint) {
+    return; // what the book has as its own may be newer than what is kept (as the lane last published it)
   }
   Book(peer_id, kept_.ForDial(peer_id));
 }

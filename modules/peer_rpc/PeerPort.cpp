@@ -81,7 +81,7 @@ private:
         return;
       }
       mesh::IDialRegistry* dial = connectivity->Dial();
-      if (dial && dial->IsDialable(peer_id) && !dial->IsConnected(peer_id)) {
+      if (dial && dial->IsDialableByOwnAddress(peer_id) && !dial->IsConnected(peer_id)) {
         if (past_backoff) {
           dial->ClearDialBackoff(peer_id);
         }
@@ -175,7 +175,7 @@ private:
       return;
     }
     runtime_.PostToIo([runtime = &runtime_, peer_id, past_backoff]() {
-      if (!runtime->IsConnected(peer_id) && runtime->GetLinkSnapshot(peer_id).has_endpoint) {
+      if (!runtime->IsConnected(peer_id) && runtime->GetLinkSnapshot(peer_id).has_own_endpoint) {
         if (past_backoff) {
           runtime->ClearDialBackoff(peer_id);
         }
@@ -232,7 +232,7 @@ std::string PeerTargets::Pick(const std::optional<pp::amp::AmpGuest>& guest, con
     if (ReachOf(key, peer_id) == PeerReach::ExistingLinkOnly) {
       continue;
     }
-    if (guest->GetLinkSnapshot(peer_id).has_endpoint || (keeps_addresses && keeps_addresses(peer_id))) {
+    if (guest->GetLinkSnapshot(peer_id).has_own_endpoint || (keeps_addresses && keeps_addresses(peer_id))) {
       return peer_id;
     }
   }

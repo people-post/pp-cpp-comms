@@ -479,6 +479,62 @@ TEST_F(PeerAccessTest, AnAddressTheDialBookHasIsNotReplacedByTheKeptOne) {
   EXPECT_EQ(Preferred(bob_), public2_);
 }
 
+// An address booked for a device on another peer's word is not the device's own: a chat picks no device by it, and its
+// link is shown as if the address were not there.
+TEST_F(PeerAccessTest, AnAddressOnAnothersWordIsNoWayOfAChat) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  ASSERT_TRUE(mesh_->runtime_a->AppendEndpoint(bob_, public2_));
+  ASSERT_TRUE(Booked(bob_));
+  const PeerTargets targets = reach_.Targets();
+  EXPECT_EQ(targets.Pick(node_->Guest(), bob_), "");
+  EXPECT_EQ(targets.PickToOpen(node_->Guest(), bob_), "");
+  EXPECT_FALSE(reach_.Reaches(bob_));
+  EXPECT_FALSE(reach_.LinkSnapshot(bob_).has_endpoint);
+  EXPECT_EQ(reach_.LinkOf(bob_).phase, PeerLinkPhase::Unavailable);
+
+  reach_.RegisterEndpoints(bob_, {public_});
+  EXPECT_EQ(targets.Pick(node_->Guest(), bob_), bob_);
+  EXPECT_TRUE(reach_.Reaches(bob_));
+  EXPECT_TRUE(reach_.LinkSnapshot(bob_).has_endpoint);
+  EXPECT_EQ(reach_.LinkOf(bob_).phase, PeerLinkPhase::Idle);
+}
+
+// Of two devices of an account, the one with an address of its own is opened to and shown, not the one before it that
+// has only a booked one.
+TEST_F(PeerAccessTest, TheDeviceWithAnAddressOfItsOwnIsPickedBeforeABookedOne) {
+  const std::string laptop = mesh_->peer_id_a;
+  reach_.SetPorts(PeerAccess::Ports{.devices_of = [&](const std::string&) { return Addrs{bob_, laptop}; },
+                                    .proven_devices_of = ProvenDevicesOf()});
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  ASSERT_TRUE(mesh_->runtime_a->AppendEndpoint(bob_, public2_));
+  ASSERT_TRUE(mesh_->runtime_a->RegisterEndpoint(laptop, "/ip4/203.0.113.9/udp/443/adp/2/p2p/" + laptop));
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), "account:bob"), laptop);
+  EXPECT_EQ(reach_.LinkOf("account:bob").device, laptop);
+
+  ASSERT_TRUE(mesh_->runtime_a->RegisterEndpoint(bob_, public_));
+  EXPECT_EQ(reach_.Targets().Pick(node_->Guest(), "account:bob"), bob_);
+  EXPECT_EQ(reach_.LinkOf("account:bob").device, bob_);
+}
+
+// A contact's kept addresses are booked for an open while another question's booking is there, and stay when it ends.
+TEST_F(PeerAccessTest, AContactsKeptAddressesAreBookedBesideABookedOne) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  mesh_->runtime_a->UnregisterEndpoint(bob_);
+  ASSERT_TRUE(mesh_->runtime_a->AppendEndpoint(bob_, public2_));
+  ASSERT_EQ(Preferred(bob_), public2_);
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint) << "the kept one";
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Idle);
+
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), "account:bob"), bob_);
+  EXPECT_EQ(mesh_->runtime_a->HeldMultiaddr(bob_), public_);
+  EXPECT_EQ(Preferred(bob_), public_) << "its own goes first";
+  ASSERT_TRUE(mesh_->runtime_a->RemoveEndpoint(bob_, public2_));
+  EXPECT_EQ(Preferred(bob_), public_);
+  EXPECT_TRUE(mesh_->runtime_a->GetLinkSnapshot(bob_).has_own_endpoint);
+}
+
 // Kept or not, an address is dialed only for whom the gate lets us reach; and only a contact's are kept.
 TEST_F(PeerAccessTest, KeptAddressesAreAContactsAndAskTheGate) {
   ASSERT_TRUE(reach_.Attach(node_.get()));

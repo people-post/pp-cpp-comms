@@ -317,6 +317,25 @@ TEST(PeerPortsTest, TryNowDialsPastTheWaitAFailedDialLeft) {
   EXPECT_TRUE(h.runtime_a->IsConnected(h.peer_id_b)) << "TryNow dials past it";
 }
 
+// An address booked for the peer on another's word is not one to warm a chat by.
+TEST(PeerPortsTest, AnAddressOnAnothersWordIsNotDialled) {
+  ASSERT_GE(sodium_init(), 0);
+  auto created = mesh::test::AmpMeshHarness::Create();
+  ASSERT_TRUE(static_cast<bool>(created));
+  mesh::test::AmpMeshHarness& h = **created;
+  ASSERT_TRUE(static_cast<bool>(h.runtime_a->AppendEndpoint(h.peer_id_b, h.ma_b)));
+  std::unique_ptr<PeerPorts> ports = AmpPeerPorts(*h.runtime_a);
+  ports->Prefetch(h.peer_id_b);
+  ports->TryNow(h.peer_id_b);
+  h.PumpUntil([&] { return h.runtime_a->IsConnected(h.peer_id_b); }, 500);
+  EXPECT_FALSE(h.runtime_a->IsConnected(h.peer_id_b));
+
+  ASSERT_TRUE(static_cast<bool>(h.runtime_a->RegisterEndpoint(h.peer_id_b, h.ma_b)));
+  ports->Prefetch(h.peer_id_b);
+  h.PumpUntil([&] { return h.runtime_a->IsConnected(h.peer_id_b); }, 500);
+  EXPECT_TRUE(h.runtime_a->IsConnected(h.peer_id_b)) << "the same address as its own";
+}
+
 // Targets that say nothing of the reach dial nobody; a caller that has judged its peers states theirs.
 TEST(PeerTargetsTest, WithoutAStatedReachOnlyALinkThatIsUpIsUsed) {
   EXPECT_EQ(PeerTargets{}.ReachOf("key", "peer"), PeerReach::ExistingLinkOnly);

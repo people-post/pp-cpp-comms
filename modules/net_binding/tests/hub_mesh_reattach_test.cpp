@@ -36,6 +36,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -479,6 +480,50 @@ TEST(HubMeshRelayTest, ARelayOfOursIsCalledWhateverTheAudience) {
   server->StopServing();
   us.Stop();
   relay.Stop();
+}
+
+// The warm of a chat's peer dials an address the peer holds as its own. One booked for it on another peer's word is dialled
+// by who booked it alone.
+TEST(HubMeshPortTest, AWarmDialsNoAddressOnAnothersWord) {
+  const RunningRuntime workers;
+  LoopbackMeshOwner bob;
+  LoopbackMeshOwner us;
+  for (LoopbackMeshOwner* owner : {&bob, &us}) {
+    auto started = owner->Start();
+    ASSERT_TRUE(started) << started.error().message;
+  }
+  const std::string address = bob.Host()->AmpListenMultiaddr();
+  const std::string device = mesh::PeerIdFromAdpMultiaddr(address).value_or("");
+  ASSERT_FALSE(device.empty());
+  const std::unique_ptr<PeerPorts> ports = MeshPeerPorts(us.Connectivity());
+  const auto link = [&] { return ports->Guest()->GetLinkSnapshot(device); };
+  const auto lane_done = [&us] { // what was posted before this has run
+    std::promise<void> done;
+    (void)us.Connectivity().Lane()->Post([&done] { done.set_value(); });
+    done.get_future().wait();
+  };
+  const auto until = [](const std::function<bool()>& met) {
+    for (int i = 0; i < 1000 && !met(); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return met();
+  };
+
+  auto booking = us.Connectivity().Dial()->BookBehind(device, "/ip4/203.0.113.7/udp/443/adp/2/p2p/" + device,
+                                                      mesh::IDialRegistry::kBookBehindMost);
+  ASSERT_TRUE(booking) << booking.error().message;
+  ASSERT_TRUE(until([&] { return link().has_endpoint; }));
+  ports->Prefetch(device);
+  ports->TryNow(device);
+  lane_done();
+  lane_done(); // a dial the first turn posted
+  EXPECT_EQ(link().phase, pp::amp::PeerLinkPhase::Idle);
+
+  ASSERT_TRUE(us.Connectivity().Dial()->RegisterEndpoint(device, address));
+  ports->Prefetch(device);
+  EXPECT_TRUE(until([&] { return link().phase == pp::amp::PeerLinkPhase::Connected; })) << "its own, the booking open";
+  us.Stop();
+  bob.Stop();
 }
 
 // What a registration publishes for us is the owner's to decide (records-off-network R4, the hub off the host): the
