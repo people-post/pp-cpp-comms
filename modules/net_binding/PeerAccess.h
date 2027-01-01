@@ -150,8 +150,10 @@ public:
   void RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr);
   /**
    * A best-first candidate list (RankAmpDialMultiaddrs order); undialable ADP hosts are dropped. Each address is booked
-   * under the PeerId it names (`/p2p/…`), which an Account ID then names while no card of it is kept (PeerIdsOf); one
-   * naming none is dropped, and so is one that names another PeerId than the `peer_key` it is registered for.
+   * under the PeerId it names (`/p2p/…`), when `peer_key` stands for that PeerId: a PeerId for itself, an Account ID for
+   * the devices its kept card lists. While no card of an account is kept, the account stands for each PeerId its
+   * addresses name (PeerIdsOf): the caller vouches for them. One naming no PeerId, or another, is dropped. What a
+   * contact says of itself goes through NoteContact.
    */
   void RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs);
   /** `multiaddrs` in any order, ranked for this device first (a DHT answer). */

@@ -364,7 +364,7 @@ public:
   Roe<void> ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64);
   Roe<void> ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json);
   Roe<void> MarkPskVerified(const std::string& thread_id);
-  /** RecordsNetwork::RegisterEndpoint. */
+  /** RecordsNetwork::RegisterEndpoint: for a device the peer's kept card lists; with none kept the caller vouches. */
   void RegisterPeerDirectEndpoint(const std::string& peer_account_id, const std::string& multiaddr);
   /** B28: best-first candidate list (RankAmpDialMultiaddrs order) via Amp RegisterEndpoints (RecordsNetwork). */
   void RegisterPeerDirectEndpoints(const std::string& peer_account_id, const std::vector<std::string>& multiaddrs);

@@ -587,6 +587,17 @@ TEST_F(AccountDevicesTest, ACardKeptLaterSaysWhichDevicesAreTheAccounts) {
   EXPECT_EQ(reach_.PeerIdsOf(kBob), (Addrs{other_, bob_})) << "in the card's order, each once";
 }
 
+// Registered under an account, an address is for a device its kept card lists; while none is kept, for the one it names.
+TEST_F(AccountDevicesTest, AnAddressForAnAccountIsForADeviceItsCardLists) {
+  devices_ = {other_};
+  reach_.RegisterEndpoints(kBob, {public_, other_addr_});
+  EXPECT_FALSE(Booked(bob_));
+  EXPECT_EQ(Preferred(other_), other_addr_);
+  devices_ = {};
+  reach_.RegisterEndpoints(kBob, {public_});
+  EXPECT_EQ(Preferred(bob_), public_);
+}
+
 // A PeerId the kept card does not list is not the account's, whatever its contact names and though a link to it is up.
 TEST_F(AccountDevicesTest, ALinkToADeviceTheCardDoesNotListIsNotTheAccounts) {
   devices_ = {other_};

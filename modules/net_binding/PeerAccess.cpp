@@ -279,9 +279,13 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
     return;
   }
   // A port opens by PeerId, and the dial book takes no address without one.
-  const bool by_account = IsAccountIdentityValue(peer_key);
+  // The PeerIds the key stands for: itself, or the devices of the account's kept card; none kept: whatever is named.
+  std::vector<std::string> own{peer_key};
+  if (IsAccountIdentityValue(peer_key)) {
+    own = ports_.devices_of ? ports_.devices_of(peer_key) : std::vector<std::string>{};
+  }
   for (const auto& [peer_id, addrs] : ByPeerIdNamed(multiaddrs)) {
-    if (!by_account && peer_id != peer_key) {
+    if (!own.empty() && std::find(own.begin(), own.end(), peer_id) == own.end()) {
       continue;
     }
     NoteAlias(peer_key, peer_id);
