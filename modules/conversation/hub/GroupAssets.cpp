@@ -18,9 +18,12 @@ namespace {
 
 constexpr uint16_t kSlot = group_entries::kPicture;
 
-/** When a hold taken now ends: as late as the relay allows (0: no end). */
+/** The longest hold asked for of a relay that states a longest one: ten years. It is renewed half way. */
+constexpr uint64_t kLongestHoldS = 10ULL * 365 * 24 * 60 * 60;
+
+/** When a hold taken now ends: as late as the relay allows, kLongestHoldS at most (0: no end). */
 int64_t LongestHold(const StoreUsage& usage, const int64_t now_ms) {
-  return usage.max_hold_s == 0 ? 0 : now_ms + static_cast<int64_t>(usage.max_hold_s) * 1000;
+  return usage.max_hold_s == 0 ? 0 : now_ms + static_cast<int64_t>(std::min(usage.max_hold_s, kLongestHoldS)) * 1000;
 }
 
 } // namespace

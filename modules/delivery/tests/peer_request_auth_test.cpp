@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <string>
 #include <vector>
 #include "delivery/types/Names.h"
@@ -87,6 +88,31 @@ TEST(PeerRequestAuthTest, AVerifiedRequestIsServedOnlyOnItsLinkAndInItsTime) {
   PeerSigningKeyStore none;
   PeerSigningKeyResolver no_keys{none};
   EXPECT_FALSE(PeerRequestAuth::Verify(request, "QmAsker", kNow, no_keys)) << "no key for the asker";
+}
+
+// A request signed at the least or the most a number holds, as it is read from the wire: not in its time.
+TEST(PeerRequestAuthTest, ARequestSignedAtTheLeastOrTheMostIsRefused) {
+  Keys keys;
+  for (const int64_t at : {std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()}) {
+    ChatHistoryRequest history{.requester_identity_kind = "account",
+                               .requester_identity_value = Asker().account_id,
+                               .peer_identity_kind = "account",
+                               .peer_identity_value = "account:me"};
+    ASSERT_TRUE(PeerRequestAuth::Sign(history, Asker().account_id, "QmAsker", at, SignerOf(Asker())));
+    auto read = ChatHistoryRequestFromJson(ChatHistoryRequestToJson(history));
+    ASSERT_TRUE(read) << read.error().message;
+    EXPECT_FALSE(PeerRequestAuth::Verify(*read, "QmAsker", kNow, keys.resolver)) << at;
+    ChatBlobRequest blob{.requester_identity_kind = "account",
+                         .requester_identity_value = Asker().account_id,
+                         .peer_identity_kind = "account",
+                         .peer_identity_value = "account:me",
+                         .thread_id = "t",
+                         .content_hash_hex = std::string(64, 'b')};
+    ASSERT_TRUE(PeerRequestAuth::Sign(blob, Asker().account_id, "QmAsker", at, SignerOf(Asker())));
+    auto read_blob = ChatBlobRequestFromJson(ChatBlobRequestToJson(blob));
+    ASSERT_TRUE(read_blob) << read_blob.error().message;
+    EXPECT_FALSE(PeerRequestAuth::Verify(*read_blob, "QmAsker", kNow, keys.resolver)) << at;
+  }
 }
 
 // A newer auth_version is "update needed" — before anything is verified, so even unsigned.

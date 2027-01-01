@@ -35,7 +35,7 @@ Roe<std::optional<InviteAccepted>> CheckAcceptedInvite(IGroupRosterStore& roster
   if (invite.status != InviteStatus::Pending) {
     return Error("Invite is not pending");
   }
-  if (invite.expires_at && now_ms > *invite.expires_at + kGroupInviteAcceptGraceMs) {
+  if (invite.expires_at && now_ms - kGroupInviteAcceptGraceMs > *invite.expires_at) {
     (void)roster.UpdateInviteStatus(invite.invite_nonce, InviteStatus::Expired);
     return Error("Invite expired");
   }

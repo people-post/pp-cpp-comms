@@ -1,11 +1,14 @@
 #include "messaging/SentCopy.h"
 
+#include "content/RelayFile.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "messaging/EditMessage.h"
 
 #include "common/ValueJson.h"
 
 #include <gtest/gtest.h>
+
+#include <limits>
 
 #include "messaging/types/Names.h"
 
@@ -44,6 +47,22 @@ TEST(SentCopyTest, ADirectMessageCarriesItsContentAndPeer) {
   EXPECT_EQ((*copy)->message.text, "on my phone");
   EXPECT_EQ((*copy)->message.timestamp, 1'761'235'200'000);
   EXPECT_EQ((*copy)->message.content_type, ChatContentType::Text);
+}
+
+// The time a copy states, at the least and the most a number holds, is one the file rules can count with.
+TEST(SentCopyTest, ATimeAtTheLeastOrTheMostIsCountedWith) {
+  constexpr int64_t kNow = 2'000'000'000'000;
+  const std::string link =
+      "https://api.pp.example/api/relay/v1/blob/0b8c2a52-6f2e-4a52-9d1e-1f2a3b4c5d6e/download?t=token";
+  for (const int64_t at : {std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()}) {
+    ThreadMessage sent = SentText("x");
+    sent.timestamp = at;
+    auto notice = sent_copy::BuildNotice(sent, SentCopyTarget{.peer_account = "account:bob"});
+    ASSERT_TRUE(notice);
+    auto copy = sent_copy::Parse(OverTheWire(*notice));
+    ASSERT_TRUE(copy && copy->has_value());
+    EXPECT_EQ(content::RelayFileGone(link, (*copy)->message.timestamp, kNow, nullptr), at < 0) << at;
+  }
 }
 
 TEST(SentCopyTest, AGroupMessageCarriesItsGroup) {
