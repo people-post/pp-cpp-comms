@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <mutex>
@@ -287,7 +288,7 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&, int64_t,
                                  const relay_invite::LineState state) { marked.emplace_back(account, state); },
                .invitable = [](const std::string&) { return true; }});
   ASSERT_TRUE(access_.Invites(kOwner)->Revoke("account:bob", true));
@@ -330,7 +331,7 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayListsHasJoined) {
                    .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = list.relays[0].relay_id}});
   ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<relay_invite::LineState> marked;
-  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&,
+  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&, int64_t,
                                                      const relay_invite::LineState state) { marked.push_back(state); },
                                    .invitable = [](const std::string&) { return true; }});
   access_.Invites(kOwner)->Check();
@@ -365,7 +366,7 @@ TEST_F(NodeRelayAccessTest, AnInviteAnotherDeviceOfOursSentIsReadAtItsLink) {
   ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   ASSERT_EQ(access_.Store(kOwner)->List().Find(IdOf(0x22)), nullptr) << "not listed here";
   std::vector<relay_invite::LineState> marked;
-  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&,
+  access_.SetAccountPorts(kOwner, {.mark = [&marked](const std::string&, const RelayId&, const std::string&, int64_t,
                                                      const relay_invite::LineState state) { marked.push_back(state); },
                                    .invitable = [](const std::string&) { return true; }});
   Attach();
@@ -418,7 +419,7 @@ TEST_F(NodeRelayAccessTest, TheOwnerReadsItsRelaysStatusAndEveryMember) {
   ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&, int64_t,
                                  const relay_invite::LineState state) { marked.emplace_back(account, state); },
                .invitable = [](const std::string&) { return true; }});
   Attach();
@@ -499,7 +500,7 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayThatSaysWeWereRevokedGoesAtOnce) {
   ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
-      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+      kOwner, {.mark = [&marked](const std::string& account, const RelayId&, const std::string&, int64_t,
                                  const relay_invite::LineState state) { marked.emplace_back(account, state); }});
   access_.SetSigner(kOwner, test::FakeRelaySigner());
   Attach();
@@ -512,6 +513,42 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayThatSaysWeWereRevokedGoesAtOnce) {
   ASSERT_EQ(marked.size(), 1u);
   EXPECT_EQ(marked[0],
             (std::pair<std::string, relay_invite::LineState>{"account:friend", relay_invite::LineState::Ended}));
+}
+
+// A poll's answer speaks of when it was asked: a registration the relay took meanwhile is not what it says was revoked.
+TEST_F(NodeRelayAccessTest, ARegistrationTakenWhileAPollIsAskedIsNotWhatItSaysWasRevoked) {
+  std::mutex mu;
+  std::vector<Object> calls;
+  const std::string key = NodeRelayKey(IdOf(0x21));
+  std::atomic<bool> registers{true};
+  ServeRelay(mu, calls, [&](const Object&) -> std::string {
+    if (registers.exchange(false)) {
+      access_.Store(kOwner)->Record(key, {.state = RelayRegistrationRecord::State::Registered});
+    }
+    return R"({"status":200,"body":{"messages":[],"next_cursor":"c9","membership":"revoked"}})";
+  });
+  OurNodeRelaysList list = access_.Store(kOwner)->List();
+  list.relays[0].owner = "account:friend";
+  list.relays[0].joined_by = 0;
+  list.received.push_back(ReceivedInvite{.invite = RelayInvite{.relay_id = IdOf(0x21),
+                                                               .provider = "account:friend",
+                                                               .invitee_account_id = "account:me",
+                                                               .issued_at = 1,
+                                                               .expires_at = 2,
+                                                               .signature = "c2ln"},
+                                         .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)}});
+  ASSERT_TRUE(access_.Store(kOwner)->Replace(list));
+  access_.SetSigner(kOwner, test::FakeRelaySigner());
+  Attach();
+  PumpInBackground();
+  const std::shared_ptr<IRelayClient> inbox = access_.Inboxes(kOwner).at(0).client;
+  ASSERT_TRUE(inbox->PollInbox("account:me", ""));
+  ASSERT_EQ(access_.Store(kOwner)->List().relays.size(), 1u) << "just joined: it stays";
+  EXPECT_EQ(access_.Store(kOwner)->List().relays[0].joined_by, 1);
+  EXPECT_EQ(access_.Store(kOwner)->List().received.size(), 1u);
+
+  ASSERT_TRUE(inbox->PollInbox("account:me", ""));
+  EXPECT_TRUE(access_.Store(kOwner)->List().relays.empty()) << "said of this registration now: it goes";
 }
 
 /** The relays named on a node's ports, each with its peer, in order. */

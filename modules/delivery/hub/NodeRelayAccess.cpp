@@ -118,14 +118,14 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     return open ? open(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
   };
   invites.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                        const relay_invite::LineState state) {
+                        const int64_t through, const relay_invite::LineState state) {
     decltype(account_ports_.mark) mark;
     {
       std::lock_guard lock(mu_);
       mark = account_ports_.mark;
     }
     if (mark) {
-      mark(account, relay_id, invitee, state);
+      mark(account, relay_id, invitee, through, state);
     }
   };
   invites.members = [this](const RelayId& relay_id, const NodeRelayLink& link) { return ReadMembers(relay_id, link); };
@@ -137,7 +137,7 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     if (!status) {
       return status.error();
     }
-    return !status->revoked && status->outcome != RelayPayQuoteOutcome::kInviteRequired;
+    return status->outcome != RelayPayQuoteOutcome::kInviteRequired;
   };
   invites.join = [this](const RelayId& relay_id) -> Roe<void> {
     return workflow_ ? workflow_->AcceptInvite(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
@@ -179,7 +179,7 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
       register_now(NodeRelayKey(relay_id));
     }
   };
-  payments.revoked = [this](const RelayId& relay_id) { MembershipRevoked(relay_id); };
+  payments.revoked = [this](const RelayId& relay_id, const int64_t through) { MembershipRevoked(relay_id, through); };
   payments_ = std::make_unique<NodeRelayPayments>(*store_, *offer_marks_, std::move(payments));
 }
 
@@ -321,15 +321,15 @@ Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool 
   return {};
 }
 
-void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id) {
+void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id, const std::optional<int64_t> through) {
   std::function<void(std::function<void()>)> post;
   {
     std::lock_guard lock(mu_);
     post = post_worker_;
   }
-  auto revoked = [this, relay_id]() {
+  auto revoked = [this, relay_id, through]() {
     if (invites_) {
-      invites_->Revoked(relay_id);
+      invites_->Revoked(relay_id, through);
     }
   };
   post ? post(revoked) : revoked();
@@ -509,7 +509,13 @@ void NodeRelayAccess::Rebuild(const OwnerKey&) {
       clients.mailbox->SetAudience(audience);
       if (relay.owner != ours) {
         // Another account's relay says its owner revoked us: it goes at once, off the poll's thread.
-        clients.mailbox->SetOnMembershipRevoked([this, relay_id = relay.relay_id]() { MembershipRevoked(relay_id); });
+        clients.mailbox->SetOnMembershipRevoked([this, relay_id = relay.relay_id]() -> std::function<void()> {
+          return [this, relay_id, through = store_->List().RevokedThrough(relay_id)]() {
+            if (through) {
+              MembershipRevoked(relay_id, through);
+            }
+          };
+        });
       }
       std::shared_ptr<IRelayTransport> registering = clients.transport;
       if (relay.owner != ours) {

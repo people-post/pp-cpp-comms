@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <utility>
 #include "delivery/types/Names.h"
 
@@ -148,6 +149,14 @@ const ReceivedInvite* OurNodeRelaysList::InviteTo(const RelayId& relay_id) const
   return it == received.end() ? nullptr : &*it;
 }
 
+std::optional<int64_t> OurNodeRelaysList::RevokedThrough(const RelayId& relay_id) const {
+  const OurNodeRelay* const relay = Find(relay_id);
+  if (relay == nullptr || relay->joined_by == 0) {
+    return std::nullopt;
+  }
+  return relay->joined_by.value_or(std::numeric_limits<int64_t>::max());
+}
+
 Roe<OurNodeRelaysList> WithNodeRelayAdded(const OurNodeRelaysList& list, OurNodeRelay relay) {
   if (relay.relay_id.empty() || relay.peer_id.empty()) {
     return Error(kRelayLinkUnreadable);
@@ -196,6 +205,9 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     }
     if (relay.owner_confirmed) {
       entry.set("owner_confirmed", true); // absent: not said yet
+    }
+    if (relay.joined_by) {
+      entry.set("joined_by", *relay.joined_by); // absent: not noted
     }
     entry.set("certificate_b64", relay.certificate_b64);
     entry.set("registration", RecordToObject(relay.registration));
@@ -279,6 +291,7 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       relay.relays = mesh::NamedRelays(named, relay.peer_id);
       relay.owner = entry->getString("owner").value_or("");
       relay.owner_confirmed = !relay.owner.empty() && entry->getIf<bool>("owner_confirmed").value_or(false);
+      relay.joined_by = entry->getIf<int64_t>("joined_by");
       relay.certificate_b64 = entry->getString("certificate_b64").value_or("");
       if (const Object* record = entry->getObject("registration")) {
         relay.registration = RecordFromObject(*record);
@@ -378,6 +391,11 @@ void OurNodeRelaysStore::Record(const std::string& key, const RelayRegistrationR
   for (OurNodeRelay& relay : list_.relays) {
     if (NodeRelayKey(relay.relay_id) == key) {
       relay.registration = record;
+      if (record.state == RelayRegistrationRecord::State::Registered) {
+        if (const ReceivedInvite* const invite = list_.InviteTo(relay.relay_id)) {
+          relay.joined_by = invite->invite.issued_at;
+        }
+      }
       if (auto saved = SaveLocked(); !saved) {
         logging::getLogger("OurNodeRelays").warning << "registration not kept: " << saved.error().message;
       }

@@ -46,8 +46,11 @@ public:
 
   /** Sends an invite's opening into the chat with `account`: news there (a preview, a wake). */
   Roe<void> Open(const std::string& account, const ThreadMessage& message);
-  /** The opening of `relay_id` to `invitee` in the chat with `account` reads `state` (relay_invite::Mark). */
-  void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+  /**
+   * The openings of `relay_id` to `invitee` in the chat with `account`, issued at `through` or before, read `state`
+   * (relay_invite::Mark).
+   */
+  void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
             relay_invite::LineState state);
 
   /**

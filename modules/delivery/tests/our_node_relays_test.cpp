@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <random>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -117,6 +118,56 @@ TEST(OurNodeRelaysTest, TheOwnersWordIsKeptAndItsAbsenceReadsAsNotSaid) {
   list.relays[0].owner.clear();
   EXPECT_FALSE(OurNodeRelaysFromJson(OurNodeRelaysToJson(list)).value().relays.at(0).owner_confirmed)
       << "no owner named: nothing to confirm";
+}
+
+// Which invite we are in by: the newest one held when the relay took our registration. A file without the field reads
+// as not noted, in the same schema.
+TEST(OurNodeRelaysTest, TheInviteWeAreInByIsKeptWithARegistrationTheRelayTook) {
+  const fs::path dir = fs::temp_directory_path() / ("node_relays_joined_" + std::to_string(std::random_device{}()));
+  fs::remove_all(dir);
+  const auto record = [](const RelayRegistrationRecord::State state) {
+    return RelayRegistrationRecord{.state = state};
+  };
+  const auto invite = [](const int64_t issued_at) {
+    return ReceivedInvite{
+        .invite = RelayInvite{.relay_id = IdOf(1), .provider = "account:friend", .issued_at = issued_at},
+        .link = NodeRelayLink{.peer_id = "QmPeer1", .relay_id = IdOf(1)}};
+  };
+  const std::string key = NodeRelayKey(IdOf(1));
+  {
+    OurNodeRelaysStore store(dir.string());
+    store.Load();
+    EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "no such relay listed";
+    OurNodeRelay friends = RelayOf(1);
+    friends.owner = "account:friend";
+    OurNodeRelaysList list = WithNodeRelayAdded({}, friends).value();
+    list.received = {invite(100)};
+    EXPECT_EQ(OurNodeRelaysToJson(list).find("joined_by"), std::string::npos);
+    EXPECT_EQ(list.RevokedThrough(IdOf(1)), std::numeric_limits<int64_t>::max()) << "not noted: every invite to it";
+
+    list.relays[0].joined_by = 0;
+    ASSERT_TRUE(store.Replace(list));
+    EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "it took no registration of ours yet";
+    store.Record(key, record(RelayRegistrationRecord::State::Failed));
+    EXPECT_FALSE(store.List().RevokedThrough(IdOf(1))) << "nor now";
+
+    store.Record(key, record(RelayRegistrationRecord::State::Registered));
+    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 100);
+
+    OurNodeRelaysList newer = store.List();
+    newer.received = {invite(200)};
+    ASSERT_TRUE(store.Replace(newer));
+    store.Record(key, record(RelayRegistrationRecord::State::Failed));
+    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 100) << "a registration it did not take changes nothing";
+    store.Record(key, record(RelayRegistrationRecord::State::Registered));
+    EXPECT_EQ(store.List().RevokedThrough(IdOf(1)), 200);
+  }
+  OurNodeRelaysStore again(dir.string());
+  again.Load();
+  EXPECT_EQ(again.List().RevokedThrough(IdOf(1)), 200) << "kept";
+  EXPECT_NE(OurNodeRelaysToJson(again.List()).find("\"schema_version\":1"), std::string::npos)
+      << "an app from before the field reads the list too";
+  fs::remove_all(dir);
 }
 
 // A change is made on the list as it is, and kept whole or not at all.

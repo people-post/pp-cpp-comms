@@ -110,7 +110,7 @@ public:
     /** An invite's opening into the 1:1 chat with `account` (RelayInvites::Ports::open). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
     /** An opening's line in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
-    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
                        relay_invite::LineState state)>
         mark;
     std::function<bool(const std::string& account)> invitable;
@@ -244,9 +244,10 @@ private:
   Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
   /**
    * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
-   * goes at once (RelayInvites::Revoked), on a worker, off the caller's thread (the poll's, a quote's).
+   * goes at once (RelayInvites::Revoked, `through` as there), on a worker, off the caller's thread (the poll's, a
+   * quote's).
    */
-  void MembershipRevoked(const RelayId& relay_id);
+  void MembershipRevoked(const RelayId& relay_id, std::optional<int64_t> through);
   /**
    * Where a payment call to `relay_id` goes: our listed relay's transport, or for a relay we are invited to and have not
    * added, one to the PeerId its link names (detached with the mesh, as a claim's). None while the mesh is down.

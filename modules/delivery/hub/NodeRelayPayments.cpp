@@ -173,14 +173,15 @@ Roe<RelayPayQuoteResult> NodeRelayPayments::Ask(const NodeRelayReach& reach, con
 }
 
 NodeRelayPayment NodeRelayPayments::Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
-                                            const ForFriends& friends) const {
+                                            const ForFriends& friends, const std::optional<int64_t> through) const {
   const std::optional<RelayOffer>& offer = friends.offer;
   NodeRelayPayment payment{
       .outcome = answer.outcome, .quote = answer.quote, .offer = offer, .offer_not_current = friends.not_current};
-  if (answer.membership == RelayMembership::kRevoked) {
+  // Said of an earlier registration, held there still: the invite we hold is answered as any (RevokedThrough).
+  if (answer.membership == RelayMembership::kRevoked && through && store_.List().RevokedThrough(relay_id) == through) {
     payment.revoked = true;
     if (ports_.revoked) {
-      ports_.revoked(relay_id); // the owner revoked us: the relay goes at once
+      ports_.revoked(relay_id, *through); // the owner revoked us: the relay goes at once
     }
     return payment;
   }
@@ -224,11 +225,12 @@ Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const ui
       logging::getLogger("NodeRelays").warning << "the node relay serves an older offer than one seen: no quote";
       return Error(kRelayOfferNotCurrent);
     }
+    const std::optional<int64_t> through = store_.List().RevokedThrough(relay_id);
     auto answer = Ask(*reach, periods, relay->invite);
     if (!answer) {
       return answer.error();
     }
-    NodeRelayPayment payment = Checked(relay_id, *answer, *offer);
+    NodeRelayPayment payment = Checked(relay_id, *answer, *offer, through);
     if (payment.revoked || payment.outcome != RelayPayQuoteOutcome::kAnswered || !payment.quote.HasQuote() ||
         payment.matches) {
       return payment;
@@ -252,11 +254,12 @@ Roe<NodeRelayPayment> NodeRelayPayments::Status(const RelayId& relay_id) {
   if (!offer) {
     return offer.error();
   }
+  const std::optional<int64_t> through = store_.List().RevokedThrough(relay_id);
   auto answer = Ask(*reach, 0, relay->invite);
   if (!answer) {
     return answer.error();
   }
-  return Checked(relay_id, *answer, *offer);
+  return Checked(relay_id, *answer, *offer, through);
 }
 
 } // namespace pp::delivery

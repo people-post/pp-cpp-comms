@@ -74,6 +74,12 @@ struct OurNodeRelay {
    * kept before this was asked. Kept on this device alone.
    */
   bool owner_confirmed = false;
+  /**
+   * Another account's relay: which of its owner's invites we are in by, as the newest one's `issued_at` when the relay
+   * last took our registration; 0: it took none since we added it. None: a relay kept before this was noted. Kept on
+   * this device alone (RevokedThrough).
+   */
+  std::optional<int64_t> joined_by;
   /** Its certificate (standard base64) as accepted when the relay was added; it is not read again later. */
   std::string certificate_b64;
   RelayRegistrationRecord registration;
@@ -116,6 +122,14 @@ struct OurNodeRelaysList {
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
   /** The invite we hold to `relay_id` (another account's relay); null when none. */
   const ReceivedInvite* InviteTo(const RelayId& relay_id) const;
+  /**
+   * What `relay_id`'s word that its owner revoked us (`"membership": "revoked"`) reaches here. It speaks of the
+   * registration that relay holds of us, not of an invite we have not registered with: none when we list no such relay,
+   * or it took no registration of ours since we added it (an earlier one may be held there still). Else the newest
+   * invite, by its `issued_at`, that the word ends; a newer one stays. For a relay kept before this was noted: every
+   * invite to it.
+   */
+  std::optional<int64_t> RevokedThrough(const RelayId& relay_id) const;
   bool operator==(const OurNodeRelaysList&) const = default;
 };
 

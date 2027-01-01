@@ -77,6 +77,7 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text, const OwnerWord word)
                            .relays = mesh::NamedRelays(link->relays, link->peer_id),
                            .owner = owner,
                            .owner_confirmed = ours,
+                           .joined_by = ours ? std::nullopt : std::optional<int64_t>(0),
                            .certificate_b64 = certificate->ToBase64()};
   return Commit(
       [&added, ours](OurNodeRelaysList& list) -> Roe<bool> {

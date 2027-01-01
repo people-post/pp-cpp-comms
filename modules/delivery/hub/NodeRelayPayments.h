@@ -51,9 +51,10 @@ public:
     std::function<void(const RelayId& relay_id)> paid;
     /**
      * The relay `relay_id` says its owner revoked us (`"membership": "revoked"` on a quote or status answer): stop using
-     * it at once, as for a provider's `receipt_revoked`.
+     * it at once, as for a provider's `receipt_revoked`. Not for what it says of a registration we do not use
+     * (OurNodeRelaysList::RevokedThrough, `through` what it was when asked): the quote or status is then read as any.
      */
-    std::function<void(const RelayId& relay_id)> revoked;
+    std::function<void(const RelayId& relay_id, int64_t through)> revoked;
     /** Unix ms; none: the wall clock. */
     std::function<int64_t()> now_ms;
   };
@@ -115,7 +116,8 @@ private:
   Roe<RelayPayQuoteResult> Ask(const NodeRelayReach& reach, uint64_t periods,
                                const std::optional<Object>& invite) const;
   /** The checked answer, its request; `paid` or `revoked` when it says so. */
-  NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer, const ForFriends& friends) const;
+  NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer, const ForFriends& friends,
+                           std::optional<int64_t> through) const;
   int64_t Now() const;
 
   OurNodeRelaysStore& store_;

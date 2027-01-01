@@ -66,6 +66,12 @@ owner's line: waiting → joined → ended.
   again) is a new one: it waits until the account registers with it. The invitee's line reads ended when its relay
   says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer: the relay goes at once, as for a
   provider's `receipt_revoked`.
+- **Each invite is judged by itself:** what becomes of one is no word on a newer one. `"membership": "revoked"` speaks
+  of the registration the relay holds, so it ends the invites up to the one this device last registered there with
+  (`OurNodeRelay::joined_by`, kept on this device), and none when this device has not registered there since it added
+  the relay. An invite given since stays, and the account joins with it. An answer speaks of when it was asked: a
+  registration the relay took meanwhile is not what it says was revoked. For a relay kept before `joined_by` was noted,
+  every invite to it ends with it.
 - **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
   waiting until the invite runs out.
 
@@ -113,5 +119,5 @@ They are account-scoped: every device of the account reads the same answers from
 account's newest quote), so every device that reads writes the same lines. A device that never reads them shows none.
 The ending line stores the end, never the days left, so it is the same line on every device.
 
-A relay whose quote or status answer says `"membership": "revoked"` writes no line: it goes at once, as on a
+A relay we joined whose quote or status answer says `"membership": "revoked"` writes no line: it goes at once, as on a
 `poll_inbox` answer.
