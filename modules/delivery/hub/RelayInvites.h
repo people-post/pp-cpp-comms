@@ -9,6 +9,7 @@
 
 #include "common/Error.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <map>
@@ -57,8 +58,11 @@ public:
     std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
                        const relay_invite::IssuedSpan& issued, relay_invite::LineState state)>
         mark;
-    /** Tells our relay the invite `issued` ended (its signed `invite-revoke`), reached as listed or at its link. */
-    std::function<Roe<void>(const IssuedInvite& issued, bool delete_mail)> revoke_at_relay;
+    /**
+     * Tells our relay the invite `issued` ended (its `invite-revoke`, signed at `at_ms`), reached as listed or at its
+     * link.
+     */
+    std::function<Roe<void>(const IssuedInvite& issued, bool delete_mail, int64_t at_ms)> revoke_at_relay;
     /**
      * Who our relay `relay_id` holds (`owner-members`, every page), reached as listed or at `link` (an invite's). An
      * error: not known (not reached, a relay from before the call).
@@ -82,13 +86,16 @@ public:
     std::function<int64_t()> now_ms;
   };
 
-  RelayInvites(OurNodeRelaysStore& store, Ports ports);
+  /** `revoke_wait`: how long an Invite waits for a Revoke before it (tests give a short one). */
+  RelayInvites(OurNodeRelaysStore& store, Ports ports, std::chrono::milliseconds revoke_wait = kRevokeWait);
 
   /**
    * Invites `invitee` to our relay `relay_id` (one we own): a new opening line, the invite kept until it ends. It is kept
    * before the line goes out: one that cannot be kept is not sent, one not sent is not kept (an earlier one to them
    * is, as it was), and a relay removed meanwhile takes it along, though the line went out. While a Revoke of theirs is
-   * on its way to that relay it waits for its answer, so that the relay takes the new invite. Blocking: a worker.
+   * on its way to that relay it waits for its answer, so that the relay takes the new invite, but no longer than
+   * kRevokeWait: then it is refused (kRevokeUnderWay) and nothing is sent. Issued later than that revoke was signed and
+   * than the invite it replaces, whatever our clock did since. Blocking: a worker.
    */
   Roe<void> Invite(const std::string& invitee, const RelayId& relay_id);
   /**
@@ -146,6 +153,10 @@ public:
   /** Who holds an invite of ours to `relay_id`, joined or waiting (listed here or not); not one that ran out unjoined. */
   std::vector<IssuedInvite> IssuedTo(const RelayId& relay_id) const;
 
+  /** An Invite waits for a Revoke before it no longer than this. */
+  static constexpr std::chrono::milliseconds kRevokeWait{30 * 1000};
+  /** An Invite while a Revoke of theirs there is still not answered after kRevokeWait: the Error's message. */
+  static constexpr char kRevokeUnderWay[] = "relay_revoke_under_way";
   /** A relay whose invites the app looked at is read again no sooner than this. */
   static constexpr int64_t kReadAgainMs = 3LL * 60 * 1000;
   /** A Join of an invite that ended (ran out, revoked, or no longer taken by the relay): the Error's message. */
@@ -156,8 +167,13 @@ public:
 private:
   int64_t Now() const;
   std::string Ours() const;
-  /** A fresh invite of ours: signed, `kMaxRelayInviteLifetimeMs` long. */
-  Roe<RelayInvite> Issue(const RelayId& relay_id, const std::string& invitee) const;
+  /**
+   * The time a word of ours that replaces one of `last` is signed at: our clock, and later than `last` when the clock
+   * is behind it by no more than what a relay allows (kRelayInviteClockSkewMs; a later word no relay would take).
+   */
+  int64_t StampAfter(std::optional<int64_t> last) const;
+  /** A fresh invite of ours: signed at `at_ms`, `kMaxRelayInviteLifetimeMs` long. */
+  Roe<RelayInvite> Issue(const RelayId& relay_id, const std::string& invitee, int64_t at_ms) const;
   Roe<RelayInvite> CheckInvite(const relay_invite::Opening& opening, const std::string& sender) const;
   /** Reads the relays of the invites `which` picks (`throttled`: not one read within kReadAgainMs). */
   void ReadAt(const std::function<bool(const IssuedInvite&)>& which, bool throttled);
@@ -176,12 +192,15 @@ private:
 
   OurNodeRelaysStore& store_;
   Ports ports_;
+  std::chrono::milliseconds revoke_wait_;
   std::mutex mu_;
   /** One Revoked at a time, from its look at the list until the relay went: taken before mu_ and the list's own. */
   std::mutex revoked_mu_;
   /** Revokes on their way, by relay (its id hex) and invitee; `revoked_` is told as each is answered. */
   std::map<std::pair<std::string, std::string>, int> revoking_;
   std::condition_variable revoked_;
+  /** When the last revoke of each was signed (Unix ms), by relay (its id hex) and invitee: in memory. */
+  std::map<std::pair<std::string, std::string>, int64_t> revoke_signed_at_;
   /** When each relay (its id hex) was last read (Unix ms): in memory. */
   std::map<std::string, int64_t> read_at_;
 };

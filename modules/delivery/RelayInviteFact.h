@@ -11,7 +11,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <optional>
 #include <string>
 #include "delivery/types/Names.h"
@@ -69,12 +68,16 @@ Roe<std::optional<Opening>> Parse(const ThreadMessage& message);
 void TakeIn(ThreadMessage& row);
 /** The invites of one owner to one account and relay that a word is about, by their `issued_at`. */
 struct IssuedSpan {
-  /** Only the ones issued later than this (the default: every one up to `through`). */
-  int64_t after = std::numeric_limits<int64_t>::min();
+  /** Only the ones issued later than this; none: every one up to `through`. */
+  std::optional<int64_t> after;
   /** That one and the ones before it: what becomes of an invite is no word on a newer one. */
   int64_t through = 0;
+  /** The one issued at `through` alone. */
+  bool only = false;
 
-  bool Holds(const int64_t issued_at) const { return after < issued_at && issued_at <= through; }
+  bool Holds(const int64_t issued_at) const {
+    return (only ? issued_at == through : issued_at <= through) && (!after || *after < issued_at);
+  }
   bool operator==(const IssuedSpan&) const = default;
 };
 

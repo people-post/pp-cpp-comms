@@ -241,7 +241,7 @@ private:
   /** Every `owner-members` page of our relay `relay_id`, reached as OwnerClient reaches it. */
   Roe<NodeRelayMembers> ReadMembers(const RelayId& relay_id, const NodeRelayLink& link);
   /** Our relay is told the invite `issued` ended: its signed `invite-revoke`, over Amp. */
-  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
+  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail, int64_t at_ms);
   /**
    * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
    * goes at once (RelayInvites::Revoked, `through` as there), on a worker, off the caller's thread (the poll's, a

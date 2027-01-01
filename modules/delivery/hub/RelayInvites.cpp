@@ -28,7 +28,8 @@ bool RanOut(const IssuedInvite& issued, const int64_t now) {
 
 } // namespace
 
-RelayInvites::RelayInvites(OurNodeRelaysStore& store, Ports ports) : store_(store), ports_(std::move(ports)) {}
+RelayInvites::RelayInvites(OurNodeRelaysStore& store, Ports ports, const std::chrono::milliseconds revoke_wait)
+    : store_(store), ports_(std::move(ports)), revoke_wait_(revoke_wait) {}
 
 int64_t RelayInvites::Now() const {
   return ports_.now_ms ? ports_.now_ms() : util::NowUnixMs();
@@ -51,24 +52,32 @@ void RelayInvites::Mark(const std::string& account, const RelayId& relay_id, con
   }
 }
 
-Roe<RelayInvite> RelayInvites::Issue(const RelayId& relay_id, const std::string& invitee) const {
+int64_t RelayInvites::StampAfter(const std::optional<int64_t> last) const {
+  const int64_t now = Now();
+  const bool behind = last && *last >= now && *last - now <= kRelayInviteClockSkewMs;
+  return behind ? *last + 1 : now;
+}
+
+Roe<RelayInvite> RelayInvites::Issue(const RelayId& relay_id, const std::string& invitee, const int64_t at_ms) const {
   const std::string provider = Ours();
   if (provider.empty() || !ports_.sign) {
     return Error("relay invite: no account to sign it");
   }
-  const int64_t now = Now();
   return SignRelayInvite(RelayInvite{.relay_id = relay_id,
                                      .provider = provider,
                                      .invitee_account_id = invitee,
-                                     .issued_at = now,
-                                     .expires_at = now + kMaxRelayInviteLifetimeMs},
+                                     .issued_at = at_ms,
+                                     .expires_at = at_ms + kMaxRelayInviteLifetimeMs},
                          ports_.sign);
 }
 
 Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_id) {
   std::unique_lock lock(mu_);
   // A revoke of theirs on its way there ends what was issued before the relay took it: this one comes after.
-  revoked_.wait(lock, [&] { return !revoking_.contains({relay_id.ToString(), invitee}); });
+  const std::pair<std::string, std::string> who{relay_id.ToString(), invitee};
+  if (!revoked_.wait_for(lock, revoke_wait_, [&] { return !revoking_.contains(who); })) {
+    return Error(kRevokeUnderWay);
+  }
   const std::string ours = Ours();
   const OurNodeRelaysList list = store_.List();
   const OurNodeRelay* const relay = list.Find(relay_id);
@@ -78,7 +87,17 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
   if (invitee.empty() || invitee == ours || (ports_.invitable && !ports_.invitable(invitee))) {
     return Error("relay_invitee_not_a_contact");
   }
-  auto invite = Issue(relay_id, invitee);
+  // Later than what it replaces: the relay refuses one up to the revoke's time, the invitee keeps the newest.
+  std::optional<int64_t> last;
+  if (const auto revoked = revoke_signed_at_.find(who); revoked != revoke_signed_at_.end()) {
+    last = revoked->second;
+  }
+  for (const IssuedInvite& i : list.issued) {
+    if (i.relay_id == relay_id && i.invitee_account_id == invitee) {
+      last = std::max(last.value_or(i.issued_at), i.issued_at);
+    }
+  }
+  auto invite = Issue(relay_id, invitee, StampAfter(last));
   if (!invite) {
     return invite.error();
   }
@@ -145,7 +164,13 @@ Roe<void> RelayInvites::Revoke(const std::string& invitee, const bool delete_mai
   Roe<void> result;
   for (const IssuedInvite& issued : holding) {
     // The relay first: until it knows, the invitee stays a member (the invite is kept, to revoke again).
-    auto told = ports_.revoke_at_relay ? ports_.revoke_at_relay(issued, delete_mail)
+    const int64_t at_ms = StampAfter(issued.issued_at); // later than the invite: what the relay ends by
+    {
+      std::lock_guard lock(mu_);
+      int64_t& signed_at = revoke_signed_at_[{issued.relay_id.ToString(), invitee}];
+      signed_at = std::max(signed_at, at_ms);
+    }
+    auto told = ports_.revoke_at_relay ? ports_.revoke_at_relay(issued, delete_mail, at_ms)
                                        : Roe<void>(Error("relay invite: no relay to tell"));
     if (!told) {
       Log().warning << "invite to " << pp::logging::LogId(issued.relay_id.ToString())
@@ -436,7 +461,11 @@ Roe<void> RelayInvites::Join(const RelayId& relay_id) {
     if (const OurNodeRelay* const in = list.Find(relay_id); in != nullptr && in->owner == held->invite.provider) {
       // We are in by an earlier one of theirs, and stay so: only what came after it ended.
       if (const auto by = list.RevokedThrough(relay_id)) {
-        ended.after = in->joined_by ? *by : held->invite.issued_at - 1; // not noted which: not this one
+        if (in->joined_by) {
+          ended.after = *by;
+        } else {
+          ended.only = true; // not noted which: not this one
+        }
       }
     }
     Ended(relay_id, held->invite.provider, ended);
