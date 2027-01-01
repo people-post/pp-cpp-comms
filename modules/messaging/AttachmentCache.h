@@ -177,7 +177,7 @@ Roe<std::string> EnsureAttachmentAudioCover(const std::string& profile_dir, cons
 
 /**
  * Remove view / pending-cipher caches for a thread (and any leftover pre-cutover `blobs/` dir). A file that cannot be
- * removed stops nothing; an error when one stays. It may block for about 0.13 s (RemoveReadableFiles).
+ * removed stops nothing; an error when one stays. It may block for about 0.13 s (pp::RemoveFiles).
  */
 Roe<void> WipeThreadAttachmentBlobs(const std::string& profile_dir, const std::string& thread_id);
 

@@ -8,11 +8,11 @@ include_guard(GLOBAL)
 include(PpFetchPin)
 
 #      repo                tag                 used by
-pp_pin(pp-cpp-common      TAG v1.17.0)        # the runtime, JSON, logging
+pp_pin(pp-cpp-common      TAG v1.18.0)        # the runtime, JSON, logging
 pp_pin(pp-cpp-crypto      TAG v2.5.0)         # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
 pp_pin(pp-cpp-mesh-types  TAG v3.0.0)         # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
-pp_pin(pp-cpp-amp         TAG v9.30.0)        # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
-pp_pin(pp-cpp-mesh        TAG v16.29.0)       # the mesh host, its services (cmake/PpCppMesh.cmake)
-pp_pin(pp-cpp-core        TAG v9.5.0)         # base, people, payment, net (cmake/PpCore.cmake)
+pp_pin(pp-cpp-amp         TAG v10.0.2)        # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
+pp_pin(pp-cpp-mesh        TAG v16.33.0)       # the mesh host, its services (cmake/PpCppMesh.cmake)
+pp_pin(pp-cpp-core        TAG v9.6.0)         # base, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-cpp-third-party TAG v1.3.0)         # Opus (not built headless; cmake/PpCommsDependencies.cmake); tests: googletest
 pp_pin(pp-specs           TAG v1.18.0)        # tests: the shared contracts' frozen vectors
