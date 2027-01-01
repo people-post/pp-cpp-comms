@@ -59,6 +59,7 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
   if (!change || change->group_id != stored.group_id) {
     return std::nullopt;
   }
+  change->taken_at = stored.received_at;
   return std::move(*change);
 }
 
@@ -472,7 +473,7 @@ Roe<void> Keep(IGroupRosterStore& roster, const GroupChange& change, const std::
   StoredGroupChange row{.group_id = change.group_id,
                         .change_id = id,
                         .change_json = DumpJson(group_change::ToJson(change)),
-                        .received_at = now_ms,
+                        .received_at = had && had->received_at > 0 ? had->received_at : now_ms,
                         .line_shown = line_shown || (had && had->line_shown)};
   if (auto kept = roster.UpsertGroupChange(row); !kept) {
     return kept.error();

@@ -89,7 +89,8 @@ struct AmpChatHistoryTransport::Impl {
     auto response = ChatHistoryResponder::Serve(
         store, psk_store, *request, local_account_id, *local_device,
         [this](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); },
-        own_card_at ? own_card_at() : 0, remote_peer_id, signing_keys, util::NowUnixMs());
+        own_card_at ? own_card_at() : 0, remote_peer_id, signing_keys, util::NowUnixMs(),
+        InboundPolicy().max_message_bytes);
     if (!response) {
       // A request this app cannot read (a newer auth version or critical extension) is told so; any other refusal
       // or failure gets no answer.

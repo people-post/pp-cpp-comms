@@ -49,7 +49,7 @@ public:
   };
   /**
    * A new link to the group (`GroupAllows(MakeInviteLink…)`): a random id and secret, our signed `link_add` to the
-   * members, the secret kept here. `lifetime_ms` 0: the default 7 days; `max_uses` 0: no limit.
+   * members, the secret kept here. `lifetime_ms` 0, or more than 7 days: 7 days; `max_uses` 0: no limit.
    */
   Roe<MadeLink> MakeLink(const std::string& group_id, uint64_t max_uses = 0, int64_t lifetime_ms = 0);
   /** Our `link_revoke` (the link's maker, an admin or the owner). */

@@ -47,4 +47,9 @@ std::optional<int64_t> SenderCardOf(const pp::ExtArea& ext) {
   return static_cast<int64_t>(issued_at);
 }
 
+std::optional<int64_t> CardNamedBy(const RelayEnvelope& envelope) {
+  const std::optional<int64_t> entry = SenderCardOf(envelope.ext);
+  return entry ? entry : envelope.body.e2e.sender_card_at;
+}
+
 } // namespace pp::delivery

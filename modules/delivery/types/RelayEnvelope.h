@@ -72,7 +72,7 @@ struct RelayE2eBody {
    * The `issued_at` of the sender's newest account card, on every envelope: a receiver whose kept card is older fetches
    * the newer one from the sending device (a device taken out stops getting copies sooner).
    * Not signed — a false value costs one card fetch; the card proves itself. The same number is signed too, as an entry
-   * of `ext` (delivery/SenderCardEntry.h), which goes before this one once the signature has verified.
+   * of `ext` (delivery/SenderCardEntry.h), which goes before this one: this counts only where no entry says a card.
    */
   std::optional<int64_t> sender_card_at;
   /** The copy this device reads (SelectRelayCopy): its payload and key_init. Not on the wire. */

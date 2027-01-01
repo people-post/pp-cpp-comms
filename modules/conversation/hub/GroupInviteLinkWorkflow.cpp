@@ -58,8 +58,9 @@ Roe<GroupInviteLinkWorkflow::MadeLink> GroupInviteLinkWorkflow::MakeLink(const s
   if (auto freed = FreeExpiredPlaces(group_id, *local, now_ms); !freed) {
     return freed.error();
   }
+  constexpr int64_t kLongestMs = group_invite_link::kDefaultLifetimeMs;
   const GroupJoinLink link =
-      group_invite_link::Mint(*local, now_ms + (lifetime_ms > 0 ? lifetime_ms : group_invite_link::kDefaultLifetimeMs));
+      group_invite_link::Mint(*local, now_ms + (lifetime_ms > 0 ? std::min(lifetime_ms, kLongestMs) : kLongestMs));
   auto draft = group_roster_sync::DraftLinkAdd(roster_, group_id, *local, *device, link.link_id,
                                                group_invite_link::SecretHash(link.link_id, link.secret),
                                                link.expires_at, max_uses, messaging_.GroupChangeCards(), now_ms);

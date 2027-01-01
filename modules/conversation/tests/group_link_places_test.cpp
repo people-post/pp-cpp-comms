@@ -1,11 +1,12 @@
-// A member has at most kMaxLiveLinks live links in a group: which count, what frees a place, and what the owner's next
-// statement leaves out when it would not fit a message.
+// A member has at most kMaxLiveLinks live links in a group: which count, what frees a place, how long one lasts, and
+// what the owner's next statement leaves out when it would not fit a message.
 #include "conversation/GroupChangePlaces.h"
 #include "conversation/tests/GroupDeviceTestKit.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <random>
 #include <set>
@@ -118,6 +119,94 @@ TEST_F(GroupLinkPlacesTest, AnExpiredLinkHoldsItsPlaceUntilItIsRevokedOrFoldedAw
   EXPECT_TRUE(folded.Folds().links.empty()) << "the owner's fold leaves expired ones out";
   folded.Hears(add);
   EXPECT_EQ(Live(folded), Ids{"new"});
+}
+
+constexpr int64_t kDay = 24LL * 60 * 60 * 1000;
+constexpr int64_t kSkew = 5LL * 60 * 1000;
+constexpr int64_t kMostStated = std::numeric_limits<int64_t>::max();
+/** A link taken at kNowMs ends here at the latest. */
+constexpr int64_t kLast = kNowMs + 7 * kDay + kSkew;
+
+TEST_F(GroupLinkPlacesTest, ALinkLastsAWeekAtMostFromWhenItsChangeFirstCame) {
+  for (const int64_t stated : {kNowMs + 1, kLast, kLast + 1, kMostStated}) {
+    SCOPED_TRACE(stated);
+    Device device(hikers);
+    device.Hears(hikers.Statement(1));
+    const GroupChange add = carol.LinkAdd("l", stated);
+    device.Hears(add);
+    const int64_t end = std::min(stated, kLast);
+    device.now = end - 1;
+    GroupChange again = add; // the same change, with its signer's card
+    again.signer_card = carol.Card();
+    device.Hears(again);
+    ASSERT_EQ(Live(device), Ids{"l"});
+    EXPECT_EQ(device.View().links[0].expires_at, end);
+    device.now = end;
+    const GroupRosterView view = device.View();
+    EXPECT_TRUE(view.links.empty());
+    ASSERT_NE(view.EndedLink("l"), nullptr);
+    EXPECT_EQ(view.EndedLink("l")->end, GroupLinkEnd::Expired);
+  }
+}
+
+TEST_F(GroupLinkPlacesTest, TheOwnersStatementSaysTheEndALinkIsHeldTo) {
+  GroupRosterStatement start = hikers.Statement(1);
+  start.links = {Stated("far", dave, kMostStated), Stated("near", dave, kNowMs + 1000)};
+  Device owner(hikers);
+  Device member(hikers);
+  for (Device* d : {&owner, &member}) {
+    d->Hears(test::SignedStatement(alice, start));
+  }
+  owner.Hears(carol.LinkAdd("new", kMostStated));
+  const auto end_of = [](const GroupRosterStatement& s, const std::string& id) {
+    const auto link = std::find_if(s.links.begin(), s.links.end(), [&](const auto& l) { return l.link_id == id; });
+    return link == s.links.end() ? int64_t{0} : link->expires_at;
+  };
+  const GroupRosterStatement first = owner.Folds();
+  EXPECT_EQ(end_of(first, "far"), kLast);
+  EXPECT_EQ(end_of(first, "near"), kNowMs + 1000);
+  EXPECT_EQ(end_of(first, "new"), kLast);
+
+  owner.now = kNowMs + 3 * kDay; // a later fold moves no end
+  owner.Hears(hikers.erin.LinkAdd("later", kMostStated));
+  owner.now += kDay;
+  const GroupRosterStatement second = owner.Folds();
+  EXPECT_EQ(end_of(second, "far"), kLast);
+  EXPECT_EQ(end_of(second, "near"), 0) << "over: left out";
+  EXPECT_EQ(end_of(second, "new"), kLast);
+  EXPECT_EQ(end_of(second, "later"), kLast + 3 * kDay) << "from when its change came, not from the fold";
+
+  member.Hears(second);
+  member.now = kLast - 1;
+  EXPECT_EQ(Live(member), (Ids{"far", "new", "later"}));
+  member.now = kLast;
+  EXPECT_EQ(Live(member), Ids{"later"});
+}
+
+TEST_F(GroupLinkPlacesTest, AnEndOfNothingOrLessIsNoEndToCome) {
+  for (const int64_t stated : {std::numeric_limits<int64_t>::min(), int64_t{-1}, int64_t{0}}) {
+    SCOPED_TRACE(stated);
+    Device device(hikers);
+    device.Hears(hikers.Statement(1));
+    GroupChange add = carol.LinkAdd("l");
+    add.expires_at = stated;
+    EXPECT_FALSE(grc::CheckShape(add)) << "not a change at all";
+    GroupRosterStatement with = hikers.Statement(1);
+    with.links = {Stated("s", carol, stated)};
+    const GroupRosterView view = ComputeRoster(with, {add}, hikers.book.Lookup(), kNowMs);
+    EXPECT_TRUE(view.links.empty());
+    ASSERT_NE(view.EndedLink("s"), nullptr);
+    EXPECT_EQ(view.EndedLink("s")->end, GroupLinkEnd::Expired);
+    EXPECT_EQ(view.EndedLink("l"), nullptr);
+  }
+}
+
+TEST_F(GroupLinkPlacesTest, AClockSetBackGivesALinkNoLongerLife) {
+  GroupChange add = carol.LinkAdd("l", kMostStated);
+  EXPECT_EQ(grc::LinkEnd(add, kNowMs), kLast) << "not held yet: from now";
+  add.taken_at = kNowMs;
+  EXPECT_EQ(grc::LinkEnd(add, kNowMs + kDay), kLast);
+  EXPECT_EQ(grc::LinkEnd(add, kNowMs - kDay), kLast - kDay);
 }
 
 TEST_F(GroupLinkPlacesTest, ARevokeOfALinkWithNoPlaceIsSettledToo) {

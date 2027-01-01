@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include "delivery/types/Names.h"
+#include "delivery/types/RelayEnvelope.h"
 
 namespace pp::delivery {
 
@@ -25,5 +26,8 @@ Roe<pp::ExtArea> WithSenderCard(const pp::ExtArea& ext, int64_t issued_at);
 
 /** The card the entry names, when `ext` has one that says something. Worth what the signature over `ext` is. */
 std::optional<int64_t> SenderCardOf(const pp::ExtArea& ext);
+
+/** The card `envelope` says it was signed under: its entry's word, else the field's beside the signature. */
+std::optional<int64_t> CardNamedBy(const RelayEnvelope& envelope);
 
 } // namespace pp::delivery

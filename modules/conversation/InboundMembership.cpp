@@ -2,6 +2,7 @@
 
 #include "conversation/GroupChangePlaces.h"
 
+#include "delivery/StatedTime.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "conversation/GroupChangeLines.h"
 #include "conversation/GroupInviteGate.h"
@@ -991,6 +992,10 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
     return Error("Invite blocked by policy");
   }
 
+  // An invite is open for a day by our clock, whatever end its inviter stated, or none.
+  const int64_t now = util::NowUnixMs();
+  invite->expires_at = HeldEndMs(invite->expires_at.value_or(kLatestStatedMs), now, kGroupInviteTtlMs);
+
   PendingGroupInvite pending;
   pending.invite_nonce = invite->invite_nonce;
   pending.group_id = invite->group_id;
@@ -1000,7 +1005,7 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
   pending.roster_epoch = invite->roster_epoch == 0 ? 1 : invite->roster_epoch;
   pending.status = InviteStatus::Pending;
   pending.expires_at = invite->expires_at;
-  pending.created_at = util::NowUnixMs();
+  pending.created_at = now;
   pending.outbound = false;
   pending.owner_identity = invite->Owner();
   // One live card per inviter and group: an earlier one still waiting is replaced (it stops counting against

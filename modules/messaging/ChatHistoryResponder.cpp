@@ -10,11 +10,13 @@
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/EnvelopeSigner.h"
+#include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "delivery/RelayWirePayload.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include "messaging/types/Names.h"
 
@@ -119,7 +121,8 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
                                                      const std::string& local_account_id,
                                                      const std::string& local_device, const SignBytesFn& sign_bytes,
                                                      const int64_t own_card_at, const std::string& remote_peer_id,
-                                                     IPeerSigningKeyResolver& signing_keys, const int64_t now_ms) {
+                                                     IPeerSigningKeyResolver& signing_keys, const int64_t now_ms,
+                                                     const size_t max_page_bytes) {
   if (local_account_id.empty()) {
     return Error("Local account identity missing");
   }
@@ -149,7 +152,11 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
   query.min_sender_seq = request.min_sender_seq;
   query.max_sender_seq = request.max_sender_seq;
   query.limit = limit + 1;
-  query.ascending = request.order != "desc";
+  // In a private chat what follows a number goes out from that number on, whatever order is asked: its requester takes
+  // numbers in turn. Else the order asked.
+  const bool follows_a_number =
+      request.channel == ThreadChannel::E2e && request.min_sender_seq && !request.max_sender_seq;
+  query.ascending = request.order != "desc" || follows_a_number;
 
   auto rows = store.GetMessagesBySeqRange(thread->id, query);
   if (!rows) {
@@ -167,6 +174,9 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
     rows->resize(limit);
   }
 
+  // What the page has as it is sent: its own fields, the cursor's numbers at their longest, then each message.
+  constexpr size_t kCursorBytes = 2 * std::numeric_limits<uint64_t>::digits10 + 2;
+  size_t page_bytes = DumpJson(ChatHistoryResponseToJson(response)).size() + kCursorBytes;
   for (const ThreadMessage& message : *rows) {
     // A message deleted here is never served again. Its seq is still filled, with a retract aimed at
     // itself: the requester's gap closes (an empty answer would not, with later seqs stored) and it shows
@@ -187,6 +197,12 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
       }
       return envelope.error();
     }
+    const size_t message_bytes = DumpJson(RelayEnvelopeToJson(*envelope)).size() + 1; // the comma before it
+    if (!response.messages.empty() && page_bytes + message_bytes > max_page_bytes) {
+      response.has_more = true;
+      break;
+    }
+    page_bytes += message_bytes;
     response.messages.push_back(std::move(*envelope));
   }
 
@@ -198,6 +214,9 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
         response.cursor.next_max_sender_seq = response.messages.back().sender_seq - 1;
       }
     }
+  }
+  if (!query.ascending && !request.max_sender_seq) {
+    std::ranges::reverse(response.messages); // the newest page: its rows oldest first, so that the first starts a run
   }
 
   return response;

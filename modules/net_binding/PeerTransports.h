@@ -62,7 +62,7 @@ public:
   /** What the blob transport serves from (kept across a re-Attach). */
   void SetContent(std::shared_ptr<CasStore> content);
 
-  /** What the history transport names as our newest account card (AmpChatHistoryTransport::SetOwnCardAt). Before Attach. */
+  /** Our newest account card, as the history transport names it (AmpChatHistoryTransport::SetOwnCardAt). Before Attach. */
   void SetOwnCardAt(std::function<int64_t()> own_card_at);
 
   /**

@@ -7,6 +7,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/types/MessagingLimits.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "peer_rpc/PeerPort.h"
@@ -216,6 +217,41 @@ TEST_F(AmpChatHistoryTransportTest, FetchHistoryRoundTrip) {
   ASSERT_EQ(response->messages.size(), 2u);
   EXPECT_EQ(response->messages[0].sender_seq, 1u);
   EXPECT_EQ(response->messages[1].sender_seq, 2u);
+}
+
+// Long messages come page by page, each page one the channel takes.
+TEST_F(AmpChatHistoryTransportTest, LongMessagesComePageByPage) {
+  constexpr uint64_t kMessages = 9;
+  for (uint64_t seq = 1; seq <= kMessages; ++seq) {
+    data_->SeedOutbound(seq, std::string(kMaxSentTextBytes, 'a'));
+  }
+  ChatHistoryRequest request;
+  request.requester_identity_kind = "account";
+  request.requester_identity_value = "account:requester";
+  request.peer_identity_kind = "account";
+  request.peer_identity_value = data_->identity->Get()->account_id;
+  request.channel = ThreadChannel::E2e;
+  request.session_epoch = 1;
+  request.limit = 10;
+  request.order = "asc";
+
+  uint64_t next = 1;
+  bool more = true;
+  while (more) {
+    Roe<ChatHistoryResponse> page = Error("not asked");
+    {
+      test::PumpInBackground pump([this] { mesh_->PumpBoth(); });
+      page = client_history_->FetchChatHistory(request);
+    }
+    ASSERT_TRUE(page) << page.error().message;
+    ASSERT_FALSE(page->messages.empty());
+    for (const RelayEnvelope& envelope : page->messages) {
+      EXPECT_EQ(envelope.sender_seq, next++);
+    }
+    request.min_sender_seq = page->cursor.next_min_sender_seq;
+    more = page->has_more;
+  }
+  EXPECT_EQ(next, kMessages + 1);
 }
 
 // The response arrives on the io lane; it is parsed (up to a page of 100 messages) and handed to the caller on the

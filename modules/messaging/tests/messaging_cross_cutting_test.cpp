@@ -1098,6 +1098,7 @@ TEST(MessagingCrossCuttingTest, LaneFromADeviceNotOnTheKeptCardAsksForTheCard) {
 
   // No newer card claimed: nothing to ask for (a device the sender's own newest list leaves out).
   envelope.body.e2e.sender_card_at = 1;
+  ASSERT_TRUE(EnvelopeSigner::Sign(envelope, [&](const std::vector<uint8_t>& bytes) { return other.Sign(bytes); }));
   (void)lane.Ingest(envelope);
   EXPECT_EQ(asked.size(), 1u);
 }

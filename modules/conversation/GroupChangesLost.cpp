@@ -40,7 +40,7 @@ bool Lost(const GroupChange& change, const std::vector<GroupChange>& settled, co
     case GroupChangeKind::Rename:
       return group_entries::Of(change).empty() && now.title != change.title && now.title_version < change.title_version;
     case GroupChangeKind::LinkAdd:
-      return !view.LiveLink(change.link_id) && change.expires_at > now_ms &&
+      return !view.LiveLink(change.link_id) && group_change::LinkEnd(change, now_ms) > now_ms &&
              !Among(settled, GroupChangeKind::LinkRevoke,
                     [&change](const GroupChange& revoke) { return revoke.link_id == change.link_id; });
     case GroupChangeKind::LinkRevoke:

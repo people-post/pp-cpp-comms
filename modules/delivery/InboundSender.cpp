@@ -75,9 +75,7 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
     check.card_at = card->issued_at;
     check.card_carried = carried.has_value();
   }
-  // The card the sender signed under: its entry's word, or the field's beside the signature where no entry says one.
-  const std::optional<int64_t> entry = SenderCardOf(envelope.ext);
-  const std::optional<int64_t> named_card = entry ? entry : envelope.body.e2e.sender_card_at;
+  const std::optional<int64_t> named_card = CardNamedBy(envelope);
   const AccountCardDevice* device = card ? FindCardDevice(*card, envelope.sender_device) : nullptr;
   if (!device) {
     // Nothing to check it with: ask the sending device for its card, which a later envelope then verifies with.
