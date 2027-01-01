@@ -129,8 +129,10 @@ public:
    *  Idle; a link up through another node is carried. */
   PeerLink LinkOf(const std::string& key) const override;
   /**
-   * `key`'s link as a UI shows it: the PeerId it names with a link up, else one with an address, else its first; an
-   * address it may not dial (outside the audience, no link up) reads as none. Unavailable while detached.
+   * `key`'s link as a UI shows it: the PeerId it names with a link up, else one with an address of its own (in the dial
+   * book, or kept), else its first; an address it may not dial (outside the audience, no link up) reads as none, and so
+   * does one booked on another peer's word alone. `has_endpoint` says so, and `has_own_endpoint` with no link up says
+   * the same. Unavailable while detached.
    */
   mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const;
 
@@ -163,8 +165,8 @@ public:
   /**
    * The PeerIds a contact's account names, and where the contact says its devices listen, ranked for this device: booked
    * for the devices that proved themselves its account's (Ports::proven_devices_of), and for no other PeerId. What is
-   * booked is kept too: an open or a warm to a device the dial book no longer has books it again first. Note the contact
-   * again once a device of it is proven.
+   * booked is kept too: an open or a warm to a device the dial book has no address of its own for now books it again
+   * first. Note the contact again once a device of it is proven.
    */
   void NoteContact(const Contact& contact) override;
   /** The directory's nodes, each by its PeerId with its addresses ranked for this device; one with neither is skipped. */
@@ -191,7 +193,7 @@ private:
   void NoteAlias(const std::string& peer_key, const std::string& peer_id);
   /** Book `multiaddrs` (best first) under `peer_id` with the node. */
   void Book(const std::string& peer_id, const std::vector<std::string>& multiaddrs);
-  /** Before a dial: book what is kept for `peer_id` when the dial book has nothing for it. */
+  /** Before a dial: book what is kept for `peer_id` when the dial book has no address of its own for it. */
   void BookAgain(const std::string& peer_id);
 
   Ports ports_;

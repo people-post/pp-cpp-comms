@@ -123,7 +123,8 @@ TEST(TransportSourceRulesTest, ReachChecksReadOnlyTheGuestsPublishedState) {
        {"Pick(", "wire.port->Guest()"}},
       {"net_binding/AmpDirectChatTransport.cpp", "AmpDirectChatTransport::ReachableKey", {"Pick(", "->Guest()"}},
       {"net_binding/AmpDirectChatTransport.cpp", "AmpDirectChatTransport::IsPeerConnected", {"->Guest()"}},
-      {"peer_rpc/PeerPort.cpp", "PeerTargets::Pick", {"guest->GetLinkSnapshot("}},
+      {"peer_rpc/PeerPort.cpp", "PeerTargets::Pick", {"HasWay(guest"}},
+      {"peer_rpc/PeerPort.cpp", "PeerTargets::HasWay", {"guest->GetLinkSnapshot("}},
   };
   for (const ReachRead& read : reads) {
     const std::string source = ReadModuleSource(read.file);

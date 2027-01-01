@@ -12,6 +12,7 @@
 #include <optional>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 #include "net_binding/types/Names.h"
 
@@ -123,6 +124,150 @@ TEST(AmpAccountCardTransportTest, TheCallersContinuationRunsOnTheWorkerNotTheLan
   EXPECT_TRUE(*answered_on_worker);
   a.Stop();
   b.Stop();
+}
+
+/** A's transport asking B's over Amp's ports, B answering every ask; the test says what A's dial book holds of B. */
+class CardAskTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    auto created = mesh::test::AmpMeshHarness::Create();
+    ASSERT_TRUE(static_cast<bool>(created));
+    mesh_ = std::move(*created);
+    ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
+    ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
+    a_ = std::make_unique<AmpAccountCardTransport>(
+        ports_a_->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), nullptr);
+    b_ = std::make_unique<AmpAccountCardTransport>(
+        ports_b_->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), nullptr);
+    a_->SetTargets(PeerTargets::Itself(PeerReach::Full));
+    a_->Start();
+    b_->Start();
+    b_->SetAnswer([](const AccountCardRequest& request, const std::string&) {
+      return AccountCardReply{.key_card = KeyCard{.account_id = request.account_id,
+                                                  .signing_public_key_b64 = "s",
+                                                  .kem_public_key_b64 = "k",
+                                                  .kem_binding_b64 = "b"}};
+    });
+  }
+
+  void TearDown() override {
+    if (a_) {
+      a_->Stop();
+    }
+    if (b_) {
+      b_->Stop();
+    }
+  }
+
+  /** Whether an ask over `key` is answered with the card. */
+  bool Answered(const std::string& key) {
+    auto got = std::make_shared<std::optional<bool>>(); // an ask that outlives the wait writes here
+    a_->FetchAsync(key, AccountCardRequest{.account_id = "account:bob"},
+                   [got](const Roe<AccountCardReply>& reply) { *got = static_cast<bool>(reply); });
+    mesh_->PumpUntil([&] { return got->has_value(); }, 2000);
+    return got->value_or(false);
+  }
+
+  std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<PeerPorts> ports_a_;
+  std::unique_ptr<PeerPorts> ports_b_;
+  std::unique_ptr<AmpAccountCardTransport> a_;
+  std::unique_ptr<AmpAccountCardTransport> b_;
+};
+
+// An ask opens over a link that is up, or to an address of the device's own (registered or kept), whether it is asked
+// by the device or by its account.
+TEST_F(CardAskTest, AnAddressOnAnothersWordIsNotDialledForACard) {
+  ASSERT_TRUE(static_cast<bool>(mesh_->runtime_a->AppendEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
+  for (const std::string& key : {mesh_->peer_id_b, std::string("account:bob")}) {
+    EXPECT_FALSE(Answered(key)) << key;
+    EXPECT_FALSE(mesh_->runtime_a->IsConnected(mesh_->peer_id_b)) << key;
+  }
+}
+
+TEST_F(CardAskTest, ALinkThatIsUpCarriesTheAskOfADeviceNotReachedOtherwise) {
+  ASSERT_TRUE(static_cast<bool>(mesh_->runtime_a->AppendEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
+  mesh_->runtime_a->EnsureAssociation(mesh_->peer_id_b, [](pp::amp::LinkRoe) {});
+  mesh_->PumpUntil([&] { return mesh_->runtime_a->IsConnected(mesh_->peer_id_b); }, 2000);
+  ASSERT_TRUE(mesh_->runtime_a->IsConnected(mesh_->peer_id_b));
+  EXPECT_TRUE(Answered(mesh_->peer_id_b));
+  a_->SetTargets(PeerTargets::Itself(PeerReach::ExistingLinkOnly));
+  EXPECT_TRUE(Answered(mesh_->peer_id_b)) << "outside the audience";
+}
+
+// Whoever reached the device asks again at once, from its own thread, maybe before the lane has published what it did.
+TEST_F(CardAskTest, AWayIsSeenBeforeTheLaneHasPublishedIt) {
+  mesh_->runtime_a->PublishLinkState();
+  auto got = std::make_shared<std::optional<bool>>();
+  mesh_->runtime_a->PostToIo([this, got] {
+    EXPECT_TRUE(static_cast<bool>(mesh_->runtime_a->RegisterEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
+    std::thread([this, got] {
+      EXPECT_FALSE(mesh_->runtime_a->GetLinkSnapshot(mesh_->peer_id_b).has_own_endpoint) << "not published yet";
+      a_->FetchAsync(mesh_->peer_id_b, AccountCardRequest{.account_id = "account:bob"},
+                     [got](const Roe<AccountCardReply>& reply) { *got = static_cast<bool>(reply); });
+    }).join();
+  });
+  mesh_->PumpUntil([&] { return got->has_value(); }, 2000);
+  EXPECT_TRUE(got->value_or(false));
+}
+
+// Whatever becomes of the node under an ask, it is answered, once: whoever asked goes on.
+TEST_F(CardAskTest, AnAskIsAnsweredOnceWhenTheNodeStopsUnderIt) {
+  struct Way {
+    const char* name;
+    std::function<void()> then;
+  };
+  const std::vector<Way> ways = {
+      {"the node stops before the lane comes to it", [this] { mesh_->runtime_a->Stop(); }},
+      {"the node stops while it is opened",
+       [this] {
+         mesh_->runtime_a->Pump();
+         mesh_->runtime_a->Stop();
+       }},
+      {"the card exchange stops",
+       [this] {
+         a_->Stop();
+         mesh_->PumpBoth();
+       }},
+      {"the card exchange goes",
+       [this] {
+         a_.reset();
+         mesh_->PumpBoth();
+       }},
+      {"asked of a node that has stopped, which then goes",
+       [this] {
+         a_.reset();
+         ports_a_.reset();
+         mesh_->runtime_a = nullptr;
+         mesh_->stack_a.reset();
+       }},
+  };
+  for (const Way& way : ways) {
+    SCOPED_TRACE(way.name);
+    TearDown();
+    SetUp();
+    ASSERT_TRUE(static_cast<bool>(mesh_->runtime_a->RegisterEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
+    if (&way == &ways.back()) {
+      mesh_->runtime_a->Stop();
+    }
+    auto answers = std::make_shared<std::vector<bool>>();
+    a_->FetchAsync(mesh_->peer_id_b, AccountCardRequest{.account_id = "account:bob"},
+                   [answers](const Roe<AccountCardReply>& reply) { answers->push_back(static_cast<bool>(reply)); });
+    EXPECT_TRUE(answers->empty());
+    way.then();
+    EXPECT_EQ(*answers, std::vector<bool>{false});
+  }
+}
+
+TEST_F(CardAskTest, AnAddressKeptForTheDeviceIsBookedAndDialled) {
+  PeerTargets targets = PeerTargets::Itself(PeerReach::Full);
+  targets.keeps_addresses = [this](const std::string& peer_id) { return peer_id == mesh_->peer_id_b; };
+  targets.book_again = [this](const std::string& peer_id) {
+    (void)mesh_->runtime_a->RegisterEndpoint(peer_id, mesh_->ma_b);
+  };
+  a_->SetTargets(std::move(targets));
+  EXPECT_TRUE(Answered(mesh_->peer_id_b));
 }
 
 } // namespace
