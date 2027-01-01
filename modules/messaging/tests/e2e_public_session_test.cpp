@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <gtest/gtest.h>
 #include <memory>
@@ -164,7 +165,7 @@ struct Side {
     control.content_type = ChatContentType::System;
     control.text = "signal";
     control.payload_json = R"({"control_type":"test_signal","detail":"{}"})";
-    control.timestamp = util::NowUnixMs();
+    control.timestamp = util::NowUnixMs() + clock_ahead;
     ControlLaneSendParams params;
     params.sender_account_id = account;
     params.peer_account_id = peer.account;
@@ -212,7 +213,7 @@ struct Side {
     control.content_type = ChatContentType::System;
     control.text = "signal";
     control.payload_json = R"({"control_type":")" + signal + R"(","detail":"{}"})";
-    control.timestamp = util::NowUnixMs();
+    control.timestamp = util::NowUnixMs() + clock_ahead;
     ControlLaneSendParams params;
     params.sender_account_id = account;
     params.peer_account_id = peer_account;
@@ -256,7 +257,7 @@ struct Side {
     envelope.route.channel = ThreadChannel::E2ePublic;
     envelope.sender_seq = ++chat_seq[epoch];
     envelope.session_epoch = epoch;
-    envelope.timestamp = util::NowUnixMs();
+    envelope.timestamp = util::NowUnixMs() + clock_ahead;
     E2eEncryptParams params;
     params.text = text;
     params.channel = CryptoChannel::E2ePublic;
@@ -284,7 +285,7 @@ struct Side {
     ThreadMessage message;
     message.id = util::GenerateUuid();
     message.text = text;
-    message.timestamp = util::NowUnixMs();
+    message.timestamp = util::NowUnixMs() + clock_ahead;
     std::map<std::string, RelayEnvelope> out;
     for (const AccountCardDevice& device : cards.at(peer_account).devices) {
       const PeerSessionKey pair = GroupE2ePayloadCodec::PairTargetKey(peer_account, device.peer_id);
@@ -376,7 +377,7 @@ struct Side {
                                                  const std::string& text, const bool per_device = false) {
     ThreadMessage message;
     message.id = util::GenerateUuid();
-    message.timestamp = util::NowUnixMs();
+    message.timestamp = util::NowUnixMs() + clock_ahead;
     std::vector<GroupMemberTarget> targets;
     for (const Side* m : members) {
       if (m == this) {
@@ -468,6 +469,8 @@ struct Side {
   std::unique_ptr<InMemoryControlLaneSeenStore> seen;
   std::unique_ptr<RelayReceivePipeline> pipeline;
   int landed = 0;
+  /** How far this device's clock is ahead of the other side's (ms): what it signs says so. */
+  int64_t clock_ahead = 0;
   std::map<uint32_t, uint64_t> chat_seq;                          // next seq per epoch
   std::map<std::pair<std::string, uint32_t>, uint64_t> group_seq; // our seq per (member, pair epoch)
   /** What our group copies say of our roster; the app reads it from the store. */
@@ -589,6 +592,32 @@ TEST_F(E2ePublicSessionTest, ASideThatStartsOverIsHeardAgain) {
   alice_->OpenProfile("profile-reinstalled"); // same account, empty session store
   EXPECT_TRUE(bob_->Receive(alice_->Signal(*bob_))) << "Bob must not keep reading with the old session";
   EXPECT_TRUE(alice_->Receive(bob_->Signal(*alice_)));
+}
+
+// A side whose clock was ahead is heard again once it is right, however its new session is opened: by a signal, by a chat
+// message or by a group copy.
+TEST_F(E2ePublicSessionTest, ASideThatStartsOverWithItsClockPutRightIsHeardAgain) {
+  const std::string group = "group:clock";
+  const std::vector<const Side*> both{alice_.get(), bob_.get()};
+  bob_->JoinGroup(group, both);
+  const std::vector<std::function<void()>> opens = {
+      [&] { EXPECT_TRUE(bob_->Receive(alice_->Signal(*bob_))); },
+      [&] { (void)bob_->Keep(alice_->Chat(*bob_, "hello")); },
+      [&] { (void)bob_->Keep(alice_->GroupChat(group, both, "hello all").at(bob_->account)); },
+  };
+  for (size_t way = 0; way < opens.size(); ++way) {
+    SCOPED_TRACE(way);
+    alice_->clock_ahead = 30LL * 60 * 1000;
+    ASSERT_TRUE(bob_->Receive(alice_->Signal(*bob_)));
+    ASSERT_TRUE(alice_->Receive(bob_->Signal(*alice_)));
+    ASSERT_TRUE(bob_->Receive(alice_->Signal(*bob_)));
+    alice_->clock_ahead = 0;
+    alice_->OpenProfile("profile-right-" + std::to_string(way));
+    alice_->group_seq.clear();
+    alice_->JoinGroup(group, both);
+    opens[way]();
+    EXPECT_TRUE(alice_->Receive(bob_->Signal(*alice_))) << "Bob answers in the session she opened";
+  }
 }
 
 // A device that reset its chats keeps its public sessions but not its numbering. Rewinding in the same epoch is dropped

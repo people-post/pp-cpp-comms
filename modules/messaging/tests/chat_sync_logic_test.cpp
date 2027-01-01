@@ -4,6 +4,10 @@
 #include "delivery/types/MessagingLimits.h"
 
 #include <gtest/gtest.h>
+
+#include <limits>
+#include <optional>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -55,6 +59,58 @@ TEST(ChatSyncLogicTest, RequestBoundsAndAnswerCap) {
   EXPECT_TRUE(chat_sync::AuthorizedOlderBackfill(request, state));
   request.max_sender_seq = 40;
   EXPECT_FALSE(chat_sync::AuthorizedOlderBackfill(request, state));
+}
+
+TEST(ChatSyncLogicTest, APageIsPutInTheOrderItIsTaken) {
+  const auto seqs = [](const std::vector<uint64_t>& order, bool older) {
+    std::vector<RelayEnvelope> page;
+    for (const uint64_t seq : order) {
+      page.emplace_back().sender_seq = seq;
+    }
+    chat_sync::PutInOrder(page, older);
+    std::vector<uint64_t> result;
+    for (const RelayEnvelope& envelope : page) {
+      result.push_back(envelope.sender_seq);
+    }
+    return result;
+  };
+  for (const std::vector<uint64_t>& order : {std::vector<uint64_t>{2, 3, 4}, {4, 3, 2}, {3, 4, 2}}) {
+    EXPECT_EQ(seqs(order, false), (std::vector<uint64_t>{2, 3, 4}));
+    EXPECT_EQ(seqs(order, true), (std::vector<uint64_t>{4, 3, 2}));
+  }
+  EXPECT_TRUE(seqs({}, false).empty());
+}
+
+TEST(ChatSyncLogicTest, TheNextPageStartsPastTheRunThePageMoved) {
+  using Seq = std::optional<uint64_t>;
+  ChatHistoryRequest request;
+  PeerSyncState state;
+  state.contiguous_peer_seq = 9;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "no lower bound: not a sync going up";
+
+  // What follows a number.
+  request.min_sender_seq = 9;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), Seq(10));
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, false), std::nullopt) << "no more";
+  state.phase = PeerSyncPhase::Gap;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "one is missing below what the page brought";
+  state.phase = PeerSyncPhase::Ok;
+  request.min_sender_seq = 10;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the page did not move the run";
+  state.contiguous_peer_seq = std::numeric_limits<uint64_t>::max();
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "no number after the last";
+
+  // A gap's range.
+  state.contiguous_peer_seq = 9;
+  state.phase = PeerSyncPhase::Gap;
+  request.min_sender_seq = 5;
+  request.max_sender_seq = 10;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), Seq(10));
+  request.max_sender_seq = 9;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the range is done";
+  request.min_sender_seq = 10;
+  request.max_sender_seq = 30;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the page did not move the run";
 }
 
 TEST(ChatSyncLogicTest, WatermarksMove) {
