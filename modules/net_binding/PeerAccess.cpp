@@ -29,6 +29,25 @@ void AppendOnce(std::vector<std::string>& into, const std::string& value) {
   }
 }
 
+/** The addresses that name a PeerId and a host one can dial, grouped by that PeerId; the order stays, best first. */
+std::vector<std::pair<std::string, std::vector<std::string>>> ByPeerIdNamed(
+    const std::vector<std::string>& multiaddrs) {
+  std::vector<std::pair<std::string, std::vector<std::string>>> named;
+  for (const std::string& ma : multiaddrs) {
+    const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
+    if (!peer_id || !mesh::IsUsableAdpListen(ma)) {
+      continue; // names none, or a host nobody can dial (0.0.0.0 / :: / link-local)
+    }
+    auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
+    if (group == named.end()) {
+      named.emplace_back(*peer_id, std::vector<std::string>{ma});
+    } else {
+      group->second.push_back(ma);
+    }
+  }
+  return named;
+}
+
 } // namespace
 
 PeerAccess::PeerAccess() {
@@ -266,7 +285,7 @@ void PeerAccess::Book(const std::string& peer_id, const std::vector<std::string>
 void PeerAccess::BookAgain(const std::string& peer_id) {
   const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
   if (!guest || guest->GetLinkSnapshot(peer_id).has_endpoint) {
-    return; // what the book has for it may be newer than what is kept
+    return; // what the book has for it may be newer than what is kept (as the lane last published it)
   }
   Book(peer_id, kept_.ForDial(peer_id));
 }
@@ -276,32 +295,20 @@ void PeerAccess::RegisterEndpoint(const std::string& peer_key, const std::string
 }
 
 void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) {
-  BookNamed(peer_key, multiaddrs, false);
-}
-
-void PeerAccess::BookNamed(const std::string& peer_key, const std::vector<std::string>& multiaddrs, const bool keep) {
   if (peer_key.empty() || multiaddrs.empty()) {
     return;
   }
-  // Best first, grouped by the PeerId each names: a port opens by PeerId, and the dial book takes no address without one.
-  std::vector<std::pair<std::string, std::vector<std::string>>> named;
-  for (const std::string& ma : multiaddrs) {
-    const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
-    if (!peer_id || !mesh::IsUsableAdpListen(ma)) {
-      continue; // names none, or a host nobody can dial (0.0.0.0 / :: / link-local)
-    }
-    auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
-    if (group == named.end()) {
-      named.emplace_back(*peer_id, std::vector<std::string>{ma});
-    } else {
-      group->second.push_back(ma);
-    }
+  // A port opens by PeerId, and the dial book takes no address without one.
+  // The PeerIds the key stands for: itself, or the devices of the account's kept card; none kept: whatever is named.
+  std::vector<std::string> own{peer_key};
+  if (IsAccountIdentityValue(peer_key)) {
+    own = ports_.devices_of ? ports_.devices_of(peer_key) : std::vector<std::string>{};
   }
-  for (const auto& [peer_id, addrs] : named) {
-    NoteAlias(peer_key, peer_id);
-    if (keep) {
-      kept_.Keep(peer_id, addrs);
+  for (const auto& [peer_id, addrs] : ByPeerIdNamed(multiaddrs)) {
+    if (!own.empty() && std::find(own.begin(), own.end(), peer_id) == own.end()) {
+      continue;
     }
+    NoteAlias(peer_key, peer_id);
     Book(peer_id, addrs);
   }
 }
@@ -318,19 +325,27 @@ void PeerAccess::NoteContact(const Contact& contact) {
   for (const std::string& peer_id : PeerIdsFromContact(contact)) {
     NoteAlias(target.peer_identity_value, peer_id);
   }
+  // What a contact says of a PeerId is its own word: its addresses are for the devices proven its account's alone.
+  const std::vector<std::string> proven =
+      ports_.proven_devices_of ? ports_.proven_devices_of(target.peer_identity_value) : std::vector<std::string>{};
+  if (proven.empty()) {
+    return;
+  }
   const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
-  if (!contact.remote.endpoints.empty()) {
-    for (const core::DirectoryDevice& endpoint : contact.remote.endpoints) {
-      const auto ranked = mesh::RankAmpDialMultiaddrs(endpoint.multiaddrs, local_ctx);
-      if (!endpoint.peer_id.empty()) {
-        NoteAlias(target.peer_identity_value, endpoint.peer_id);
-        BookNamed(endpoint.peer_id, ranked, true);
-      } else {
-        BookNamed(target.peer_identity_value, ranked, true);
+  const auto book = [&](const std::string& stated, const std::vector<std::string>& multiaddrs) {
+    for (const auto& [peer_id, addrs] : ByPeerIdNamed(mesh::RankAmpDialMultiaddrs(multiaddrs, local_ctx))) {
+      const bool its_own = std::find(proven.begin(), proven.end(), peer_id) != proven.end();
+      if (its_own && (stated.empty() || stated == peer_id)) {
+        kept_.Keep(peer_id, addrs);
+        Book(peer_id, addrs);
       }
     }
-  } else if (!contact.multiaddrs.empty()) {
-    BookNamed(target.peer_identity_value, mesh::RankAmpDialMultiaddrs(contact.multiaddrs, local_ctx), true);
+  };
+  for (const core::DirectoryDevice& endpoint : contact.remote.endpoints) {
+    book(endpoint.peer_id, endpoint.multiaddrs);
+  }
+  if (contact.remote.endpoints.empty()) {
+    book({}, contact.multiaddrs);
   }
 }
 
