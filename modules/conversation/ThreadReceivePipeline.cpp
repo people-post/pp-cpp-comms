@@ -408,7 +408,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
         !PskRotateCodec::IsPskRotateMessage(message)) {
       // Signed by the peer (checked above) and read: keep what that proves about the pair's session.
       if (auto kept = ReconcileE2ePublicSession(psk_store_, target_key, envelope.session_epoch, read,
-                                                envelope.body.e2e.key_init_b64, envelope.timestamp);
+                                                envelope.body.e2e.key_init_b64, envelope.timestamp, util::NowUnixMs());
           !kept) {
         log().warning << "e2e_public session not updated: " << kept.error().message;
       }
@@ -781,7 +781,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     // Signed by the member (checked above) and read: what that proves about the pair's session is kept, at the pair's
     // epoch, as for a 1:1 message — so the next copy, without the key_init, is read too.
     if (auto kept = ReconcileE2ePublicSession(psk_store_, pair_key, envelope.session_epoch, read,
-                                              envelope.body.e2e.key_init_b64, envelope.timestamp);
+                                              envelope.body.e2e.key_init_b64, envelope.timestamp, util::NowUnixMs());
         !kept) {
       log().warning << "group: pair session not updated: " << kept.error().message;
     }
