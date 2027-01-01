@@ -1288,6 +1288,9 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
   }
   const RelayReceiveOutcome outcome =
       receive_pipeline_->ProcessEnvelope(envelope, identity->account_id, false, MessageTransport::Direct);
+  if (outcome.in_place) {
+    inbox_.NotifyChatOrderMoved(outcome.thread_id);
+  }
   NoteVerifiedSender(envelope, outcome.sender_verified);
   NoteMessageActivity(outcome.thread_id, from_peer_id);
   // A verified message over a link with a device its account's card does not list yet: ask that device
@@ -1324,7 +1327,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
     }
   } else if (outcome.persisted && !outcome.thread_id.empty() && !outcome.deleted_by_sender) {
     std::optional<std::string> preview;
-    if (outcome.persisted_message) {
+    if (outcome.persisted_message && !outcome.in_place) {
       preview = outcome.persisted_message->text;
     }
     if (outcome.suppress_inbox_chrome) {
@@ -2834,6 +2837,9 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
   if (NoteReadFromRelay(envelope, outcome)) {
     notes.changed = true; // a copy through another relay changes nothing else
   }
+  if (outcome.in_place) {
+    inbox_.NotifyChatOrderMoved(outcome.thread_id);
+  }
   NoteVerifiedSender(envelope, outcome.sender_verified);
   FollowUpMembershipAfterIngest(groups_, outcome);
   if (outcome.from_sibling && on_sibling_notice_) {
@@ -2877,7 +2883,7 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
     return;
   }
   std::optional<std::string> preview;
-  if (outcome.persisted_message) {
+  if (outcome.persisted_message && !outcome.in_place) {
     preview = outcome.persisted_message->text;
   }
   inbox_.OnInboundMessagePersisted(outcome.thread_id, preview, AppLifecycle::IsUserAttentive());
@@ -3040,7 +3046,7 @@ std::optional<MeshDeliveryOrchestrator::BackgroundNotice> MeshDeliveryOrchestrat
   const std::string text =
       Localized(outcome.about_us == RelayReceiveOutcome::AboutUs::Removed ? "chat.group_event.you_removed"
                                                                           : "chat.group_event.full");
-  inbox_.OnInboundMessagePersisted(outcome.about_us_group_thread_id, text, AppLifecycle::IsUserAttentive());
+  inbox_.OnLocalEvent(outcome.about_us_group_thread_id, text, AppLifecycle::IsUserAttentive());
   if (AppLifecycle::IsUserAttentive()) {
     return std::nullopt;
   }
@@ -3094,7 +3100,7 @@ std::optional<MeshDeliveryOrchestrator::BackgroundNotice> MeshDeliveryOrchestrat
 
 std::optional<MeshDeliveryOrchestrator::BackgroundNotice> MeshDeliveryOrchestrator::NoticeLocalEvent(
     const std::string& thread_id, const std::string& text) {
-  inbox_.OnInboundMessagePersisted(thread_id, text, AppLifecycle::IsUserAttentive());
+  inbox_.OnLocalEvent(thread_id, text, AppLifecycle::IsUserAttentive());
   if (AppLifecycle::IsUserAttentive()) {
     return std::nullopt;
   }
@@ -3171,7 +3177,11 @@ void MeshDeliveryOrchestrator::NoteMention(const RelayReceiveOutcome& outcome, c
   // Same rule as the unread count: the open chat counts too when nobody is looking at it.
   if (verdict == MentionVerdict::Us && mentions_ &&
       CountsAsUnread(outcome.thread_id, inbox_.ActiveThreadId(), AppLifecycle::IsUserAttentive())) {
-    if (auto marked = mentions_->Add(outcome.thread_id, message.id, message.timestamp); !marked) {
+    if (auto marked = mentions_->Add({.thread_id = outcome.thread_id,
+                                      .message_id = message.id,
+                                      .received_at = message.received_at,
+                                      .sent_at = message.timestamp});
+        !marked) {
       log().warning << "mention not marked: " << marked.error().message;
     }
   }

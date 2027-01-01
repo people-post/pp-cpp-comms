@@ -1,7 +1,7 @@
 #include "messaging/attachments/FileSendRule.h"
 
 #include "content/NodeRelayStore.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 
 #include <algorithm>
 #include "messaging/types/Names.h"

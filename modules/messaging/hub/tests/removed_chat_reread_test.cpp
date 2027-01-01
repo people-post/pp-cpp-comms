@@ -21,10 +21,13 @@
 #include "delivery/types/ReactionTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/TextSpans.h"
 #include "messaging/GroupE2ePayloadCodec.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/SentCopy.h"
 #include "conversation/testing/InMemoryGroupStores.h"
+#include "messaging/testing/InMemoryMessagingStores.h"
 #include "messaging/testing/TestAccount.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
@@ -217,10 +220,13 @@ protected:
   }
 
   /** Carol's message in group `group_id`, her copy for this account (as SendGroupMessage seals it). */
-  RelayEnvelope CarolInGroup(const std::string& group_id, const std::string& text) {
+  RelayEnvelope CarolInGroup(const std::string& group_id, const std::string& text,
+                             const std::vector<TextSpan>& spans = {}) {
     ThreadMessage message;
     message.id = util::GenerateUuid();
+    message.content_type = ChatContentType::Text;
     message.text = text;
+    message.payload_json = text_spans::ToPayloadJson(text, spans);
     message.timestamp = util::NowUnixMs();
     GroupMemberTarget target{me_.account_id, GroupE2ePayloadCodec::PairTargetKey(me_.account_id)};
     target.session_epoch = 1;
@@ -228,7 +234,8 @@ protected:
     const ByteVector my_kem = Base64Decode(me_.kem_public_key_b64).value();
     auto encrypted = GroupE2ePayloadCodec::EncryptForMembers(
         message.text, group_id, carol_.account_id, message.id, message.timestamp, {target}, carol_psk_,
-        [my_kem](const PeerSessionKey&) -> Roe<ByteVector> { return my_kem; }, std::nullopt);
+        [my_kem](const PeerSessionKey&) -> Roe<ByteVector> { return my_kem; },
+        spans.empty() ? std::nullopt : std::optional(ChatPayloadCodec::EncodeText(text, spans).value()));
     EXPECT_TRUE(encrypted) << encrypted.error().message;
     const RelayCopy copy{.session_epoch = target.session_epoch,
                          .sender_seq = target.sender_seq,
@@ -567,6 +574,61 @@ TEST_F(RemovedChatRereadTest, ADeletedGroupChatIsNotMadeAgain) {
   ASSERT_TRUE(thread);
   EXPECT_FALSE(*thread);
   EXPECT_EQ(inbound_.size(), inbound_before);
+}
+
+// ---- a message that was missed (pp-specs programs/outside-time, § 5) -------------------------------------------------
+
+// It goes to its number's place and the chat keeps its preview and its place in the list; it is unread as any, and the
+// person is told of it.
+TEST_F(RemovedChatRereadTest, AMissedMessageGoesToItsPlaceAndIsNotTheChatsNews) {
+  std::vector<std::string> moved;
+  inbox_.SetOnChatOrderMoved([&moved](const std::string& thread_id) { moved.push_back(thread_id); });
+  const RelayEnvelope one = FromCarol("one");
+  const RelayEnvelope two = FromCarol("two");
+  const RelayEnvelope three = FromCarol("three");
+  Poll({one, three});
+  const auto before = ChatWithCarol();
+  ASSERT_TRUE(before);
+  ASSERT_EQ(before->unread_count, 2);
+  ASSERT_TRUE(moved.empty());
+  const size_t inbound_before = inbound_.size();
+
+  Poll({two});
+
+  const std::vector<ThreadMessage> rows = Rows(before->id);
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(rows[0].text, "one");
+  EXPECT_EQ(rows[1].text, "two");
+  EXPECT_EQ(rows[2].text, "three");
+  const auto after = ChatWithCarol();
+  EXPECT_EQ(after->preview, before->preview);
+  EXPECT_EQ(after->updated_at, before->updated_at);
+  EXPECT_EQ(after->last_sent_at, before->last_sent_at);
+  EXPECT_EQ(after->unread_count, 3);
+  EXPECT_EQ(inbound_.size(), inbound_before + 1);
+  EXPECT_EQ(moved, std::vector<std::string>{before->id});
+  inbox_.SetOnChatOrderMoved(nullptr);
+}
+
+TEST_F(RemovedChatRereadTest, AMentionHasWhenItsMessageCame) {
+  InMemoryThreadMentionsStore mentions;
+  mesh_->SetThreadMentions(&mentions);
+  const Thread group = JoinGroupWithCarol("g3");
+  const int64_t before = util::NowUnixMs();
+  const RelayEnvelope said = CarolInGroup(
+      "g3", "@A hi",
+      {TextSpan{
+          .kind = static_cast<uint8_t>(TextSpanKind::Mention), .start = 0, .end = 2, .account_id = me_.account_id}});
+  Poll({said});
+  const std::vector<ThreadMessage> rows = Rows(group.id);
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_GE(rows[0].received_at, before);
+  const auto latest = mentions.Latest().value();
+  ASSERT_TRUE(latest);
+  EXPECT_EQ(latest->message_id, said.message_id);
+  EXPECT_EQ(latest->received_at, rows[0].received_at);
+  EXPECT_EQ(latest->sent_at, said.timestamp);
+  mesh_->SetThreadMentions(nullptr);
 }
 
 // ---- our other device's sent copy: its record names another id (the notice's), the message id is inside -------------

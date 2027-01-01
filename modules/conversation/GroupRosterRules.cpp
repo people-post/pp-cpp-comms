@@ -4,7 +4,7 @@
 #include "conversation/GroupTitle.h"
 #include "conversation/ProvedChanges.h"
 #include "conversation/types/GroupInviteLink.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 
 #include <algorithm>
 #include <map>

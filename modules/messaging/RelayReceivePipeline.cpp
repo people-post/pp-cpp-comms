@@ -55,6 +55,11 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
                                                           const std::string& local_account_id,
                                                           const bool authorized_older_backfill,
                                                           const MessageTransport transport) {
+  if (!received.received_at_ms) {
+    RelayEnvelope now = received;
+    now.received_at_ms = util::NowUnixMs();
+    return ProcessEnvelope(now, local_account_id, authorized_older_backfill, transport);
+  }
   if (RelayEnvelopeNeedsUpdate(received)) {
     return ProcessNewerEnvelope(received, local_account_id, transport); // a newer app's
   }
@@ -265,6 +270,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
   message.thread_id.clear();
   message.sender_contact_id = envelope.sender_contact_id;
   message.timestamp = envelope.timestamp;
+  message.received_at = envelope.received_at_ms.value_or(0);
   if (auto applied = threads_.ApplyInboundControl(message, envelope, &outcome); !applied) {
     if (control_lane_seen_) {
       control_lane_seen_->Forget(envelope.sender_contact_id, envelope.message_id); // a redelivery may still apply
@@ -496,6 +502,7 @@ void RelayReceivePipeline::ApplySiblingNotice(const RelayEnvelope& envelope, con
   message.thread_id.clear();
   message.sender_contact_id = envelope.sender_contact_id;
   message.timestamp = envelope.timestamp;
+  message.received_at = envelope.received_at_ms.value_or(0);
   if (auto applied = threads_.ApplyInboundControl(message, envelope, &outcome); applied) {
     outcome.decision = IngestDecision::AcceptControl;
   }
@@ -544,6 +551,7 @@ void RelayReceivePipeline::FileSentCopy(const SentCopy& copy, const RelayEnvelop
   message.thread_id = thread_id;
   message.sender_contact_id = kLocalSelfContactId; // ours, from another of our devices
   message.sender_device = envelope.sender_device;
+  message.received_at = envelope.received_at_ms.value_or(0);
   message.delivery = MessageDelivery::Relayed;
   message.transport = MessageTransport::Relay;
   message.relay_visible = true;
@@ -660,6 +668,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelo
   placeholder.thread_id = target->thread_id;
   placeholder.sender_contact_id = target->seq_owner;
   placeholder.timestamp = envelope.timestamp;
+  placeholder.received_at = envelope.received_at_ms.value_or(0);
   placeholder.delivery = MessageDelivery::Relayed;
   placeholder.relay_visible = true;
   placeholder.transport = transport;

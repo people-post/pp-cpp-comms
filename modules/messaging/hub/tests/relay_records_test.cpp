@@ -800,7 +800,7 @@ TEST_F(RelayRecordsTest, AGroupMembersCopiesAreSplitTheSameWay) {
   }
 }
 
-// A group's messages to a member need not come in the order they were sent: each is taken in once.
+// A group's messages to a member need not come in the order they were sent: each is taken in once, in its number's place.
 TEST_F(RelayRecordsTest, AGroupMemberTakesItsMessagesInWhateverOrderTheyCome) {
   const Peer peer = Someone(1);
   const std::string chat = GroupOf({&peer});
@@ -819,13 +819,11 @@ TEST_F(RelayRecordsTest, AGroupMemberTakesItsMessagesInWhateverOrderTheyCome) {
     SCOPED_TRACE(testing::PrintToString(order));
     Reader reader(peer.account, *peer.devices[0], ours);
     reader.BelongsTo("group:g", ours.keys.account_id);
-    std::vector<std::string> expected;
     for (const size_t at : order) {
       reader.Reads({records[at]});
-      expected.push_back(texts[at]);
     }
     reader.Reads(records);
-    EXPECT_EQ(reader.Texts(), expected);
+    EXPECT_EQ(reader.Texts(), texts);
     EXPECT_EQ(reader.taken, 4);
     EXPECT_EQ(reader.twice, 4);
   } while (std::next_permutation(order.begin(), order.end()));

@@ -2508,7 +2508,7 @@ std::vector<StoredAttachmentItem> AttachmentFetchWorkflow::ListStoredAttachments
                                              .mime = std::move(ref.mime),
                                              .filename = std::move(ref.filename),
                                              .bytes = found->second,
-                                             .timestamp_ms = message.timestamp,
+                                             .timestamp_ms = MessageShownMs(message, util::NowUnixMs()),
                                              .has_server_copy = ref.has_url});
       }
     });

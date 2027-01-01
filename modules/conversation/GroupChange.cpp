@@ -8,7 +8,7 @@
 #include "core/people/CardKeys.h"
 #include "conversation/types/GroupInviteLink.h"
 #include "conversation/types/GroupTypes.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 #include "common/ValueJson.h"
 
 #include <algorithm>

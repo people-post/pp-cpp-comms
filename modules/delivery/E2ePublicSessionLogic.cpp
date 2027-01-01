@@ -2,7 +2,7 @@
 
 #include "delivery/PskBundleCodec.h"
 #include "delivery/PeerSessions.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"

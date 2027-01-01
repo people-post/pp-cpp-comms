@@ -7,6 +7,8 @@
 #include "delivery/types/ThreadChannel.h"
 
 #include <algorithm>
+#include <tuple>
+#include <utility>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -92,13 +94,21 @@ std::optional<Thread> InMemoryConversationStore::FindDirectThreadLocked(const Di
 Thread InMemoryConversationStore::UpsertThreadLocked(const Thread& thread) {
   Thread stored = thread;
   if (auto existing = threads_.find(thread.id); existing != threads_.end()) {
-    stored.listed = existing->second.listed || thread.listed; // as SQLite: listed stays once set
+    const Thread& held = existing->second;
+    stored.listed = held.listed || thread.listed; // as SQLite: listed stays once set
+    if (held.listed &&
+        std::tie(thread.updated_at, thread.last_sent_at) < std::tie(held.updated_at, held.last_sent_at)) {
+      stored.updated_at = held.updated_at;
+      stored.last_sent_at = held.last_sent_at;
+      stored.preview = held.preview;
+    }
   }
   threads_[stored.id] = stored;
   return stored;
 }
 
-Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMessage& message) {
+Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMessage& message,
+                                                                  const std::string& before_id) {
   const auto chat = threads_.find(message.thread_id);
   const std::string sender = chat != threads_.end() ? RemovedMessageSenderOfRow(chat->second, message.sender_contact_id)
                                                     : message.sender_contact_id;
@@ -112,7 +122,22 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMe
     }
   }
   ThreadMessage stored = message;
-  if (stored.display_order <= 0) {
+  const auto next = before_id.empty()
+                        ? rows.end()
+                        : std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.id == before_id; });
+  const bool in_place = next != rows.end();
+  if (in_place) {
+    stored.display_order = next->display_order;
+    for (ThreadMessage& row : rows) {
+      row.display_order += row.display_order >= stored.display_order ? 1 : 0;
+    }
+    if (auto memory = memory_.find(stored.thread_id); memory != memory_.end()) {
+      const auto& through = memory->second.compacted_through_display_order;
+      if (through && *through >= stored.display_order) {
+        memory_.erase(memory);
+      }
+    }
+  } else if (stored.display_order <= 0) {
     stored.display_order = rows.empty() ? 1 : rows.back().display_order + 1;
   }
   auto at = std::upper_bound(rows.begin(), rows.end(), stored.display_order,
@@ -128,10 +153,16 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMe
     const bool edit = annotation && annotation->annotation_type == kAnnotationTypeEdit;
     const bool hidden = edit || IsHiddenNewsMessage(stored) ||
                         (thread->second.kind == ThreadKind::Direct && hidden_in_direct_ && hidden_in_direct_(stored));
-    if (!hidden) {
-      thread->second.updated_at = stored.timestamp;
-      thread->second.preview = stored.text;
-      thread->second.listed = true;
+    if (!hidden && !(in_place && thread->second.listed)) {
+      Thread& listing = thread->second;
+      const int64_t now = util::NowUnixMs();
+      const std::pair<int64_t, int64_t> times{MessageGotMs(stored, now), MessageShownMs(stored, now)};
+      // A chat not listed yet has nothing that placed it: this message does.
+      if (!listing.listed || times > std::pair{listing.updated_at, listing.last_sent_at}) {
+        std::tie(listing.updated_at, listing.last_sent_at) = times;
+      }
+      listing.preview = stored.text;
+      listing.listed = true;
     }
   }
   if (stored.delivery == MessageDelivery::Pending && stored.relay_visible) {
@@ -146,7 +177,9 @@ Roe<std::vector<Thread>> InMemoryConversationStore::ListThreads() const {
   for (const auto& [id, thread] : threads_) {
     out.push_back(thread);
   }
-  std::sort(out.begin(), out.end(), [](const Thread& a, const Thread& b) { return a.updated_at > b.updated_at; });
+  std::sort(out.begin(), out.end(), [](const Thread& a, const Thread& b) {
+    return std::tie(a.updated_at, a.last_sent_at) > std::tie(b.updated_at, b.last_sent_at);
+  });
   return out;
 }
 
@@ -328,6 +361,12 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessage(const ThreadMessage&
   return AppendMessageLocked(message);
 }
 
+Roe<ThreadMessage> InMemoryConversationStore::InsertMessageBefore(const ThreadMessage& message,
+                                                                  const std::string& next_id) {
+  std::lock_guard lock(mutex_);
+  return AppendMessageLocked(message, next_id);
+}
+
 Roe<bool> InMemoryConversationStore::UpdateMessage(const ThreadMessage& message) {
   std::lock_guard lock(mutex_);
   return UpdateMessageLocked(message);
@@ -349,10 +388,12 @@ bool InMemoryConversationStore::UpdateMessageLocked(const ThreadMessage& message
   for (ThreadMessage& row : rows->second) {
     if (row.id == message.id) {
       const int64_t order = row.display_order; // keeps its place in the thread
+      const int64_t received_at = row.received_at;
       const bool queued_again =
           row.delivery != MessageDelivery::Pending && message.delivery == MessageDelivery::Pending;
       row = message;
       row.display_order = order;
+      row.received_at = received_at;
       if (message.delivery != MessageDelivery::Pending) {
         std::erase_if(outbox_, [&](const auto& entry) { return entry.first == message.id; });
       } else if (queued_again && message.relay_visible &&

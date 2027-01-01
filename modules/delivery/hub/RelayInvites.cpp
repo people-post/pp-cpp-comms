@@ -2,7 +2,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 
 #include <algorithm>
 #include <utility>

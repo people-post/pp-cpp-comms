@@ -2,7 +2,7 @@
 
 #include "conversation/GroupChangePlaces.h"
 
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "conversation/GroupChangeLines.h"
 #include "conversation/GroupInviteGate.h"

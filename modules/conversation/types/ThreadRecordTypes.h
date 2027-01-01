@@ -27,7 +27,13 @@ struct Thread {
   std::string peer_identity_value;
   /** Wire group scope when kind=Group. */
   std::optional<std::string> group_id;
+  /** When this device got or wrote the chat's last message (MessageGotMs), or last changed the chat; our own clock. */
   int64_t updated_at = 0;
+  /**
+   * When the chat's last message was sent, as MessageShownMs gives it: among chats with one `updated_at` (an inbox read
+   * from its start gives what it brings one time), the one whose last message was sent later comes first.
+   */
+  int64_t last_sent_at = 0;
   int unread_count = 0;
   std::string preview;
   bool encrypted = false;

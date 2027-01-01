@@ -466,6 +466,16 @@ TEST_F(SentCopyEditPipelineTest, OurEditFromTheOtherDeviceApplies) {
   EXPECT_EQ(EditMarkOf(mine).value_or(EditMark{}).edited_by, "mac-edit");
 }
 
+TEST_F(SentCopyEditPipelineTest, OurMessageFromTheOtherDeviceHasWhenItsCopyCame) {
+  RelayEnvelope copy = mac_->SentCopyTo(*phone_, Text("mac-1", "see you at 8", sent_), ToBob());
+  copy.received_at_ms = sent_ + kMin;
+  ASSERT_TRUE(phone_->Receive(copy).persisted);
+  const ThreadMessage filed = phone_->Row(chat_.id, "mac-1").value();
+  EXPECT_EQ(filed.sender_contact_id, kLocalSelfContactId);
+  EXPECT_EQ(filed.timestamp, sent_);
+  EXPECT_EQ(filed.received_at, sent_ + kMin);
+}
+
 TEST_F(SentCopyEditPipelineTest, OurEditThatArrivesBeforeItsMessageAppliesWhenTheMessageComes) {
   ASSERT_TRUE(
       phone_->Receive(mac_->SentCopyTo(*phone_, Edit("mac-edit", "mine-2", "see you at 9", sent_ + kMin), ToBob()))

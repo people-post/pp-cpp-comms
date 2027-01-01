@@ -1,6 +1,7 @@
 #include "delivery/RelayInboxCoordinator.h"
 
 #include "common/Diag.h"
+#include "common/Utilities.h"
 #include "delivery/types/MessagingLimits.h"
 #include "core/net/RelayAudience.h"
 #include "core/net/certificate/RelayOrigins.h"
@@ -64,6 +65,7 @@ void RelayInboxCoordinator::SetInboxes(std::vector<RelayInbox> inboxes, std::str
       mailboxes_.clear();
       rereads_.clear();
       phase1_taken_.clear();
+      reading_from_start_.clear();
       read_.clear();
       stored_.clear();
     }
@@ -143,9 +145,9 @@ std::function<void()> RelayInboxCoordinator::PollTask(const std::shared_ptr<Inbo
   // is not, so a tear-down never waits out a poll's timeout.
   auto cursor_of = lifetime_.Bind([this](const Inbox& polled, const std::string& account,
                                          std::optional<std::string>& cursor) { cursor = PollCursor(polled, account); });
-  auto take =
-      lifetime_.Bind([this](const std::shared_ptr<Inbox>& polled, const std::string& account,
-                            Roe<RelayPollResult>& poll, bool& again) { again = TakePoll(polled, account, poll); });
+  auto take = lifetime_.Bind([this](const std::shared_ptr<Inbox>& polled, const std::string& account,
+                                    const std::string& asked, Roe<RelayPollResult>& poll,
+                                    bool& again) { again = TakePoll(polled, account, asked, poll); });
   return [inbox, account_id, cursor_of = std::move(cursor_of), take = std::move(take)]() {
     bool expected = false;
     if (!inbox->pending.compare_exchange_strong(expected, true)) {
@@ -163,7 +165,7 @@ std::function<void()> RelayInboxCoordinator::PollTask(const std::shared_ptr<Inbo
       }
       auto poll = inbox->relay.client->PollInbox(account_id, *cursor);
       bool again = false; // stays false when the coordinator went meanwhile
-      take(inbox, account_id, poll, again);
+      take(inbox, account_id, *cursor, poll, again);
       if (!again) {
         return; // another relay that failed, or one refusing us for good, waits for its next turn
       }
@@ -176,8 +178,38 @@ std::string RelayInboxCoordinator::PollCursor(const Inbox& inbox, const std::str
   return CursorOf(inbox, account_id, mailbox);
 }
 
+void RelayInboxCoordinator::NoteReceived(const Inbox& inbox, const std::string& asked, RelayPollResult& poll) {
+  const int64_t now = ports_.wall_ms ? ports_.wall_ms() : util::NowUnixMs();
+  const int64_t steady = NowMs();
+  int64_t got = now;
+  {
+    std::lock_guard lock(mutex_);
+    const std::string relay = RelayOriginKey(inbox.relay.origin);
+    if (steady - read_from_start_steady_ms_ >= kReadFromStartMs) {
+      reading_from_start_.clear();
+    }
+    if (poll.messages.empty() && (poll.next_cursor.empty() || poll.next_cursor == asked)) {
+      reading_from_start_.erase(relay);
+      return;
+    }
+    if (asked.empty()) {
+      if (reading_from_start_.empty()) {
+        read_from_start_ms_ = now;
+        read_from_start_steady_ms_ = steady;
+      }
+      reading_from_start_.insert(relay);
+    }
+    if (reading_from_start_.contains(relay)) {
+      got = std::min(now, read_from_start_ms_);
+    }
+  }
+  for (RelayEnvelope& envelope : poll.messages) {
+    envelope.received_at_ms = got;
+  }
+}
+
 bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id,
-                                     Roe<RelayPollResult>& poll) {
+                                     const std::string& asked, Roe<RelayPollResult>& poll) {
   NoteRefusal(*inbox, !poll && IsPermanentRelayRefusal(poll.error()));
   if (!poll) {
     log().warning << "PollInbox failed relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
@@ -196,6 +228,7 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
     logging::DiagLine("relay.poll_too_large").Add("n", poll->messages.size()).Emit();
     return true;
   }
+  NoteReceived(*inbox, asked, *poll);
   const bool from_start = ApplyReread(*inbox, poll->messages, poll->next_cursor);
   // The cursor moves on before the next poll: a follow-up must not fetch the same batch while it waits for ingest.
   const std::string next_cursor = from_start ? std::string() : poll->next_cursor;
@@ -245,6 +278,7 @@ void RelayInboxCoordinator::LoadCursorsLocked(const std::string& account_id) {
   mailboxes_.clear();
   rereads_.clear();
   phase1_taken_.clear();
+  reading_from_start_.clear();
   read_.clear();
   stored_.clear();
   if (profile_data_dir_.empty()) {

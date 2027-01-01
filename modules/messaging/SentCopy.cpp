@@ -1,6 +1,6 @@
 #include "messaging/SentCopy.h"
 
-#include "delivery/StatedTime.h"
+#include "delivery/types/StatedTime.h"
 #include "delivery/types/MessageKinds.h"
 
 #include "delivery/ChatPayloadCodec.h"

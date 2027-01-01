@@ -51,6 +51,11 @@ struct ThreadReceiveOutcome : public MembershipOutcome {
   /** The stored (decrypted) message when `persisted` — previews and attachment downloads read this. */
   std::optional<ThreadMessage> persisted_message;
   /**
+   * The message was filed in its number's place, before rows held already (IThreadTranscript::InsertMessageBefore): it
+   * is unread as any, but the chat's preview and place in the list are not its, and the later rows' order moved.
+   */
+  bool in_place = false;
+  /**
    * A message already stored here (a duplicate by its id, as through a second relay): its row, where the relay that
    * carried it this time is noted (ThreadMessage::relays). Empty otherwise.
    */

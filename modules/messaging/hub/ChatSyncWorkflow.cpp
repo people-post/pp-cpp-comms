@@ -150,6 +150,9 @@ Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& t
     }
     const RelayReceiveOutcome outcome =
         receive_pipeline_.ProcessEnvelope(envelope, local_account_id, authorized_older_backfill, transport);
+    if (outcome.in_place) {
+      inbox_.NotifyChatOrderMoved(outcome.thread_id);
+    }
     if (outcome.persisted) {
       ++result.ingested;
       changed = true;

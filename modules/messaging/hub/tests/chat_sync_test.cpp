@@ -395,6 +395,26 @@ TEST(ChatSyncTest, UserInitiatedSyncFetchesOlderHistory) {
   EXPECT_TRUE(found_three);
 }
 
+// An older message fetched goes before the later ones held: whoever kept a place among them is told.
+TEST(ChatSyncTest, AMessageFetchedIntoItsPlaceSaysTheOrderMoved) {
+  SyncTestHarness harness("order_moved");
+  std::vector<std::string> moved;
+  harness.inbox.SetOnChatOrderMoved([&moved](const std::string& thread_id) { moved.push_back(thread_id); });
+  harness.SeedPeerSeq(5, "five");
+  harness.relay->AddDeliveredEnvelope(harness.MakePeerEnvelope(3, "three"));
+  ASSERT_TRUE(harness.sync.UserInitiatedSync(harness.thread.id));
+  EXPECT_EQ(moved, std::vector<std::string>{harness.thread.id});
+  const auto rows = harness.store.GetMessages(harness.thread.id).value();
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0].text, "three");
+  EXPECT_EQ(rows[1].text, "five");
+
+  harness.relay->AddDeliveredEnvelope(harness.MakePeerEnvelope(6, "six"));
+  ASSERT_TRUE(harness.sync.RepairGap(harness.thread.id, 6, 6));
+  ASSERT_EQ(harness.store.GetMessages(harness.thread.id)->size(), 3u);
+  EXPECT_EQ(moved.size(), 1u) << "the newest moves none";
+}
+
 TEST(ChatSyncTest, PeerDirectPreferredOverRelay) {
   SyncTestHarness harness("peer_first");
   harness.SeedPeerSeq(1, "one");

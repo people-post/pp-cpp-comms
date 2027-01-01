@@ -132,6 +132,7 @@ protected:
     ports.take = [this](const RelayInboxCoordinator::Batch& batch, const std::string&) {
       for (const auto& envelope : batch.messages) {
         taken_.push_back(batch.origin + " " + envelope.message_id);
+        got_[envelope.message_id] = envelope.received_at_ms.value_or(-1);
       }
     };
     ports.polled = [this](const std::string& origin, bool, const Error* failure) {
@@ -139,6 +140,7 @@ protected:
     };
     ports.ready = [this](const std::string& origin) { return registered_.contains(origin); };
     ports.now_ms = [this]() { return now_ms_; };
+    ports.wall_ms = [this]() { return wall_ms_; };
     ports.mailbox = [this](const std::string& origin, bool) {
       const auto it = mailboxes_.find(origin);
       return it == mailboxes_.end() ? std::string() : it->second;
@@ -161,7 +163,10 @@ protected:
   std::map<std::string, std::string> mailboxes_;
   std::vector<std::string> taken_;
   std::vector<std::string> outcomes_;
+  /** By message id: when it was got (RelayEnvelope::received_at_ms; -1: not said). */
+  std::map<std::string, int64_t> got_;
   int64_t now_ms_ = 1'000'000;
+  int64_t wall_ms_ = 50'000'000;
   std::unique_ptr<RelayInboxCoordinator> coordinator_;
 };
 
@@ -765,6 +770,116 @@ TEST_F(RelayInboxCoordinatorTest, NoFileOrACurrentFileSkipsNothing) {
   EXPECT_EQ(preferred_->polled_with.back(), "c1:1") << "its cursor kept";
   EXPECT_EQ(taken_, (std::vector<std::string>{At(kPreferred, "ancient"), At(kPreferred, "ancient-2")}));
   EXPECT_TRUE(LoadRelayInboxCursors(dir_.string(), kMe).rereads.empty());
+}
+
+/** When this device got a message (RelayEnvelope::received_at_ms): both clocks go on by `ms` between the polls. */
+class InboxReceivedAtTest : public RelayInboxCoordinatorTest {
+protected:
+  void Pass(const int64_t ms) {
+    now_ms_ += ms;
+    wall_ms_ += ms;
+  }
+  /** A forced sync, `ms` after the one before. */
+  void SyncAfter(const int64_t ms) {
+    Pass(ms);
+    coordinator_->Sync(true, kMe);
+  }
+};
+
+TEST_F(InboxReceivedAtTest, WhatAReadFromTheStartBringsIsGotAtItsStart) {
+  preferred_->Queue({"m1"}, "a-1");
+  preferred_->Queue({"m2"}, "a-2");
+  coordinator_->Sync(true, kMe);
+  SyncAfter(1000);
+  const int64_t start = wall_ms_ - 1000;
+  EXPECT_EQ(got_, (std::map<std::string, int64_t>{{"m1", start}, {"m2", start}}));
+
+  SyncAfter(1000); // an empty page: read to its end
+  preferred_->Queue({"m3"}, "a-3");
+  SyncAfter(1000);
+  EXPECT_EQ(got_["m3"], wall_ms_) << "new mail is got when it comes";
+}
+
+TEST_F(InboxReceivedAtTest, TwoRelaysReadFromTheirStartTogetherAreOneRead) {
+  preferred_->Queue({"m1"}, "a-1");
+  preferred_->Queue({"m2"}, "a-2");
+  coordinator_->Sync(false, kMe);
+  const int64_t start = wall_ms_;
+  other_->Queue({"m3"}, "b-1");
+  SyncAfter(1000); // the other relay's read begins while the first one's is on
+  EXPECT_EQ(got_, (std::map<std::string, int64_t>{{"m1", start}, {"m2", start}, {"m3", start}}));
+
+  other_->Queue({"m4"}, "b-2");
+  SyncAfter(1000); // the preferred relay's ends; the other's goes on
+  EXPECT_EQ(got_["m4"], start);
+  SyncAfter(1000); // and ends
+  preferred_->Queue({"m5"}, "a-3");
+  other_->Queue({"m6"}, "b-3");
+  SyncAfter(1000);
+  EXPECT_EQ(got_["m5"], wall_ms_);
+  EXPECT_EQ(got_["m6"], wall_ms_);
+}
+
+TEST_F(InboxReceivedAtTest, APageWhoseRecordsCannotBeReadDoesNotEndARead) {
+  preferred_->Queue({"m1"}, "a-1");
+  preferred_->Queue({}, "a-2"); // records, none of them readable
+  preferred_->Queue({"m2"}, "a-3");
+  coordinator_->Sync(true, kMe);
+  const int64_t start = wall_ms_;
+  SyncAfter(1000);
+  SyncAfter(1000);
+  EXPECT_EQ(got_["m2"], start);
+  preferred_->Queue({}, "a-3"); // the end, told with the cursor we asked from
+  SyncAfter(1000);
+  preferred_->Queue({"m3"}, "a-4");
+  SyncAfter(1000);
+  EXPECT_EQ(got_["m3"], wall_ms_);
+}
+
+TEST_F(InboxReceivedAtTest, AReadFromTheStartLastsTenMinutesAtMostWhateverTheRelayAnswers) {
+  preferred_->Queue({"m1"}, "a-1");
+  coordinator_->Sync(true, kMe);
+  const int64_t start = wall_ms_;
+  preferred_->Queue({"m2"}, "a-2");
+  SyncAfter(RelayInboxCoordinator::kReadFromStartMs - 1);
+  EXPECT_EQ(got_["m2"], start);
+  preferred_->Queue({"m3"}, "a-3");
+  SyncAfter(1);
+  EXPECT_EQ(got_["m3"], wall_ms_);
+  preferred_->Queue({"m4"}, "a-4");
+  SyncAfter(1000);
+  EXPECT_EQ(got_["m4"], wall_ms_) << "it is over for good";
+}
+
+// The ten minutes are the steady clock's: our wall clock set back or ahead meanwhile does not make them longer.
+TEST_F(InboxReceivedAtTest, AWallClockThatMovesDoesNotHoldAReadOpen) {
+  preferred_->Queue({"m1"}, "a-1");
+  coordinator_->Sync(true, kMe);
+  const int64_t start = wall_ms_;
+  wall_ms_ -= 60'000; // set back
+  preferred_->Queue({"m2"}, "a-2");
+  coordinator_->Sync(true, kMe);
+  EXPECT_EQ(got_["m2"], wall_ms_) << "never later than now";
+  wall_ms_ += 24 * 60 * 60 * 1000;
+  preferred_->Queue({"m3"}, "a-3");
+  coordinator_->Sync(true, kMe);
+  EXPECT_EQ(got_["m3"], start) << "the read is still on";
+  now_ms_ += RelayInboxCoordinator::kReadFromStartMs;
+  preferred_->Queue({"m4"}, "a-4");
+  coordinator_->Sync(true, kMe);
+  EXPECT_EQ(got_["m4"], wall_ms_);
+}
+
+// After a restart the cursor is not empty: the rest of a read that was under way is got as it comes.
+TEST_F(InboxReceivedAtTest, APollFromACursorBeginsNoRead) {
+  preferred_->Queue({"m1"}, "a-1");
+  coordinator_->Sync(true, kMe);
+  coordinator_ = Started();
+  for (const char* id : {"m2", "m3"}) {
+    preferred_->Queue({id}, std::string("after-") + id);
+    SyncAfter(1000);
+    EXPECT_EQ(got_[id], wall_ms_) << id;
+  }
 }
 
 TEST_F(RelayInboxCoordinatorTest, NoInboxesPollsNothing) {

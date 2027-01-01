@@ -468,7 +468,16 @@ void InboxController::IncrementUnread(const std::string& thread_id, const int de
 }
 
 void InboxController::OnInboundMessagePersisted(const std::string& thread_id, const std::optional<std::string>& preview,
-                                                bool attentive) {
+                                                const bool attentive) {
+  NoteNews(thread_id, preview, attentive, std::nullopt);
+}
+
+void InboxController::OnLocalEvent(const std::string& thread_id, const std::string& preview, const bool attentive) {
+  NoteNews(thread_id, preview, attentive, util::NowUnixMs());
+}
+
+void InboxController::NoteNews(const std::string& thread_id, const std::optional<std::string>& preview,
+                               const bool attentive, const std::optional<int64_t> moved_to) {
   if (thread_id.empty()) {
     return;
   }
@@ -491,7 +500,7 @@ void InboxController::OnInboundMessagePersisted(const std::string& thread_id, co
   if (!changed) {
     return;
   }
-  updated.updated_at = util::NowUnixMs();
+  updated.updated_at = moved_to.value_or(updated.updated_at);
   (void)store_.UpsertThread(updated);
 }
 
@@ -593,6 +602,27 @@ void InboxController::NotifyThreadChanged() {
   // On the UI thread, whatever thread changed the row: the callback refreshes the app's lists. The task holds its own
   // copy of the callback, so it touches nothing of the controller's if it runs after the controller is gone.
   AppRuntime::PostUI([callback = std::move(callback)]() { callback(); });
+}
+
+void InboxController::SetOnChatOrderMoved(ChatOrderMovedCallback callback) {
+  std::lock_guard lock(on_thread_changed_mu_);
+  on_chat_order_moved_ = std::move(callback);
+}
+
+void InboxController::NotifyChatOrderMoved(const std::string& thread_id) {
+  ChatOrderMovedCallback callback;
+  {
+    std::lock_guard lock(on_thread_changed_mu_);
+    callback = on_chat_order_moved_;
+  }
+  if (!callback) {
+    return;
+  }
+  if (!AppRuntime::IsRunning()) {
+    callback(thread_id);
+    return;
+  }
+  AppRuntime::PostUI([callback = std::move(callback), thread_id]() { callback(thread_id); });
 }
 
 PeerDisplayLabel InboxController::ResolveThreadLabel(const Thread& thread) const {

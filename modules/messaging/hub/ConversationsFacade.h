@@ -129,6 +129,8 @@ public:
    *  too): it never waits for the session's thread (SetOnMessagesChanged). Unwiring (nullptr) does not stop a call
    *  already posted: clear it behind the runtime's teardown gate (InboxController::SetOnThreadChanged). */
   void SetOnThreadChanged(std::function<void()> callback);
+  /** The rows of this chat moved: a `display_order` read before is read again (InboxController::SetOnChatOrderMoved). */
+  void SetOnChatOrderMoved(std::function<void(const std::string& thread_id)> callback);
   PeerDisplayLabel ResolveThreadLabel(const Thread& thread);
   /** The name a message's sender (a contact id, or a group member's account id) shows; `trust` says how sure it is. */
   PeerDisplayLabel ResolveSenderLabel(const std::string& sender_contact_id);
@@ -185,9 +187,9 @@ public:
                                    const std::string& emoji);
   /*
    * The receive path's callbacks (SetOnMessagesChanged, SetOnDeliveryNotice, SetOnBackgroundUnread, SetOnInboundMessage,
-   * SetOnThreadChanged, SetOnActionMessage, and the sibling copies') may run on a worker while the session stops the
-   * mesh, and DetachFromMesh waits for them: one may post to the UI, never wait for the UI or the session's thread, nor
-   * take a lock the caller of the session's StopMesh holds.
+   * SetOnThreadChanged, SetOnChatOrderMoved, SetOnActionMessage, and the sibling copies') may run on a worker while the
+   * session stops the mesh, and DetachFromMesh waits for them: one may post to the UI, never wait for the UI or the
+   * session's thread, nor take a lock the caller of the session's StopMesh holds.
    */
   void SetOnMessagesChanged(std::function<void()> callback);
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);

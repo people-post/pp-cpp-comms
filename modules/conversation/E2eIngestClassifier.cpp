@@ -148,6 +148,7 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
         !input.existing_message_id_at_seq) {
       result.decision = IngestDecision::AcceptBackfill;
       result.persist_message = true;
+      result.asked_for = true;
       ApplyBackfillMessage(result.sync_state, input.sender_seq);
       return result;
     }
