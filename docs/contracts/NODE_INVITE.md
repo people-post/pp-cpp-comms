@@ -71,8 +71,10 @@ owner's line: waiting → joined → ended.
 - **Each invite is judged by itself:** what becomes of one is no word on a newer one. A revoke ends the invites the
   device held when it was made; one that came since (another device of the owner sent it) stays, to be revoked by
   itself. An invite given while a revoke of the same account is on its way to that relay is issued once the relay has
-  answered, and refused when that takes longer than 30 s. Each word of a device to one account at a relay is signed
-  later than its last one (by no more than the 5 minutes a relay allows), whatever its clock did since.
+  answered, and refused when that takes longer than 30 s. An invite is signed later than the last one to that account
+  the device holds and, while the app runs, than its last revoke of theirs there; a revoke is signed later than the
+  invite it ends. Only where the device's clock is behind the one before by more than the 5 minutes a relay allows is
+  it signed at the clock's time.
   `"membership": "revoked"` speaks of the registration the relay holds, so it ends the invites up to the one this device
   last registered there with (`OurNodeRelay::joined_by`, kept on this device), and none when this device has not
   registered there since it added the relay. An invite given since stays, and the account joins with it. An answer

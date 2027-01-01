@@ -94,8 +94,8 @@ public:
    * before the line goes out: one that cannot be kept is not sent, one not sent is not kept (an earlier one to them
    * is, as it was), and a relay removed meanwhile takes it along, though the line went out. While a Revoke of theirs is
    * on its way to that relay it waits for its answer, so that the relay takes the new invite, but no longer than
-   * kRevokeWait: then it is refused (kRevokeUnderWay) and nothing is sent. Issued later than that revoke was signed and
-   * than the invite it replaces, whatever our clock did since. Blocking: a worker.
+   * kRevokeWait: then it is refused (kRevokeUnderWay) and nothing is sent. Issued later than the last
+   * revoke of theirs there this object signed and than the invite it replaces (StampAfter). Blocking: a worker.
    */
   Roe<void> Invite(const std::string& invitee, const RelayId& relay_id);
   /**
