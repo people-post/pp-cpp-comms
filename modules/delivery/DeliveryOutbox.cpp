@@ -619,6 +619,7 @@ void DeliveryOutbox::WaitForNodeRelays(NodeRelayWait wait) {
 
 void DeliveryOutbox::KeepQuiet(Quiet item) {
   item.envelope.relay_with_grant_only = true;
+  item.taken_ms = util::NowUnixMs();
   log().info << "a node relay took message_id=" << item.message_id << "; its other relays are tried on";
   std::lock_guard lock(mutex_);
   if (!CancelledLocked(item.thread_id, item.message_id, item.serial)) {
@@ -655,7 +656,8 @@ void DeliveryOutbox::TryQuiet(const std::shared_ptr<const std::vector<uint64_t>>
   if (item) {
     IRelayClient* relay = relay_.load(std::memory_order_acquire);
     bool again = false;
-    if (relay && !Paused(item->thread_id)) {
+    const bool in_time = util::NowUnixMs() - item->taken_ms < quiet_tries_window_.count();
+    if (relay && in_time && !Paused(item->thread_id)) {
       const auto sent = relay->Send(item->envelope);
       again = !sent && QuietTryAgain(item->attempt_count, sent.error());
       log().info << "quiet try message_id=" << item->message_id << " attempt=" << item->attempt_count + 1

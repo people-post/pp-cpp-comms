@@ -792,6 +792,39 @@ TEST_F(RelayDownTest, ACopyOfOneAttemptIsNotTriedOn) {
   }
 }
 
+// Past the window the copy's wake is no longer wanted: the next sync drops the message's tries, and nothing is told.
+TEST_F(RelayDownTest, TheQuietTriesEndWithTheirWindow) {
+  EXPECT_EQ(DeliveryOutbox::kQuietTriesWindow, std::chrono::hours(1));
+  SendTaken("m1");
+  Sync();
+  ASSERT_EQ(https_->Sent().size(), 2u) << "within it";
+  const size_t told = Outcomes().size();
+  Outbox().SetQuietTriesWindowForTest(std::chrono::milliseconds(0));
+  Sync();
+  EXPECT_EQ(https_->Sent().size(), 2u);
+  Outbox().SetQuietTriesWindowForTest(DeliveryOutbox::kQuietTriesWindow);
+  UseHttps(std::nullopt);
+  Sync(2);
+  EXPECT_TRUE(https_->Sent().empty()) << "gone, not waiting";
+  EXPECT_EQ(Outcomes().size(), told);
+}
+
+// A group's messages to a member do not wait for each other, here as at any other send.
+TEST_F(RelayDownTest, AGroupMembersNextMessageDoesNotWaitForOneThatDoes) {
+  Outbox().Send(Message("m1", kBob));
+  Drain();
+  EXPECT_TRUE(Outcomes().empty()) << "waits for the node relays";
+  UseHttps(std::nullopt);
+  Outbox().Send(Message("m2", kBob));
+  Drain();
+  ASSERT_EQ(Outcomes().size(), 1u);
+  EXPECT_EQ(Outcomes()[0].message_id, "m2");
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), 2u);
+  EXPECT_EQ(Outcomes()[1].message_id, "m1");
+  EXPECT_TRUE(Outcomes()[1].ok);
+}
+
 TEST_F(RelayDownTest, AQuietTryHoldsNothingUp) {
   SendTaken("m1");
   std::mutex gate_mu;
