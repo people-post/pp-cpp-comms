@@ -15,4 +15,4 @@ pp_pin(pp-cpp-amp         TAG v10.0.2)        # the Amp links (cmake/PpCppAmp.cm
 pp_pin(pp-cpp-mesh        TAG v16.33.1)       # the mesh host, its services (cmake/PpCppMesh.cmake)
 pp_pin(pp-cpp-core        TAG v9.7.0)         # base, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-cpp-third-party TAG v1.3.0)         # Opus (not built headless; cmake/PpCommsDependencies.cmake); tests: googletest
-pp_pin(pp-specs           TAG v1.18.0)        # tests: the shared contracts' frozen vectors
+pp_pin(pp-specs           TAG v1.19.0)        # tests: the shared contracts' frozen vectors
