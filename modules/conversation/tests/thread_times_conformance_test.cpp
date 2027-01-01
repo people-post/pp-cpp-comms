@@ -9,9 +9,9 @@
 namespace pp::conversation {
 namespace {
 
-INSTANTIATE_TEST_SUITE_P(Memory, ThreadTimesConformance, ::testing::Values(ThreadTimesKind{"Memory", [] {
-                           return std::make_shared<InMemoryConversationStore>();
-                         }}),
+INSTANTIATE_TEST_SUITE_P(Memory, ThreadTimesConformance,
+                         ::testing::Values(ThreadTimesKind{
+                             "Memory", [] { return std::make_shared<InMemoryConversationStore>(); }}),
                          ThreadTimesKindName);
 
 } // namespace

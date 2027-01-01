@@ -9,9 +9,9 @@
 namespace pp::messaging {
 namespace {
 
-INSTANTIATE_TEST_SUITE_P(Memory, ThreadMentionsConformance, ::testing::Values(ThreadMentionsKind{"Memory", [] {
-                           return std::make_shared<InMemoryThreadMentionsStore>();
-                         }}),
+INSTANTIATE_TEST_SUITE_P(Memory, ThreadMentionsConformance,
+                         ::testing::Values(ThreadMentionsKind{
+                             "Memory", [] { return std::make_shared<InMemoryThreadMentionsStore>(); }}),
                          ThreadMentionsKindName);
 
 } // namespace
