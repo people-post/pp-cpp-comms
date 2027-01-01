@@ -356,6 +356,12 @@ OurNodeRelaysList OurNodeRelaysStore::Load() {
   if (auto list = OurNodeRelaysFromJson(*text)) {
     list_ = std::move(*list);
   }
+  for (OurNodeRelay& relay : list_.relays) {
+    // Kept before `joined_by` was noted: the invite held now is the newest that can have brought us in.
+    if (const ReceivedInvite* const held = list_.InviteTo(relay.relay_id); held && !relay.joined_by) {
+      relay.joined_by = held->invite.issued_at;
+    }
+  }
   return list_;
 }
 

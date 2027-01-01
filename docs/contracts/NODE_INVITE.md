@@ -71,7 +71,7 @@ owner's line: waiting → joined → ended.
   (`OurNodeRelay::joined_by`, kept on this device), and none when this device has not registered there since it added
   the relay. An invite given since stays, and the account joins with it. An answer speaks of when it was asked: a
   registration the relay took meanwhile is not what it says was revoked. For a relay kept before `joined_by` was noted,
-  every invite to it ends with it.
+  that invite is the one held when the list is first read; with none held, every invite to it ends.
 - **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
   waiting until the invite runs out.
 

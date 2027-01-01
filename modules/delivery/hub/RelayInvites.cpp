@@ -353,8 +353,8 @@ Roe<void> RelayInvites::OnOpening(const relay_invite::Opening& opening, const st
   return {};
 }
 
-void RelayInvites::Ended(const RelayId& relay_id, const int64_t through) {
-  std::optional<RelayInvite> held;
+void RelayInvites::Ended(const RelayId& relay_id, const std::string& provider, const int64_t through) {
+  int64_t newest = through;
   {
     std::lock_guard lock(mu_);
     (void)store_.Update([&](OurNodeRelaysList& list) -> Roe<bool> {
@@ -362,19 +362,15 @@ void RelayInvites::Ended(const RelayId& relay_id, const int64_t through) {
       if (kept == nullptr) {
         return false;
       }
-      held = kept->invite;
-      if (held->issued_at > through) {
+      if (kept->invite.issued_at > through) {
         return false;
       }
+      newest = kept->invite.issued_at;
       std::erase_if(list.received, [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
       return true;
     });
   }
-  if (!held) {
-    return;
-  }
-  Mark(held->provider, relay_id, held->invitee_account_id, std::min(through, held->issued_at),
-       relay_invite::LineState::Ended);
+  Mark(provider, relay_id, Ours(), newest, relay_invite::LineState::Ended);
   Changed();
 }
 
@@ -396,7 +392,7 @@ Roe<void> RelayInvites::Join(const RelayId& relay_id) {
   }
   if (stale) {
     Log().info << "invite to " << pp::logging::LogId(relay_id.ToString()) << " ended: the Join is refused";
-    Ended(relay_id, held->invite.issued_at);
+    Ended(relay_id, held->invite.provider, held->invite.issued_at);
     return Error(kInviteEnded);
   }
   if (auto joined = ports_.join ? ports_.join(relay_id) : Roe<void>(Error("relay invite: no list")); !joined) {
@@ -443,7 +439,7 @@ void RelayInvites::Revoked(const RelayId& relay_id, const std::optional<int64_t>
   if (ports_.drop_relay) {
     ports_.drop_relay(relay_id);
   }
-  Ended(relay_id, *through);
+  Ended(relay_id, relay->owner, *through);
 }
 
 std::vector<ReceivedInvite> RelayInvites::Pending() const {

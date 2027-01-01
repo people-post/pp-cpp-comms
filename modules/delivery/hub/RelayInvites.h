@@ -153,10 +153,10 @@ private:
   /** Reads the relays of the invites `which` picks (`throttled`: not one read within kReadAgainMs). */
   void ReadAt(const std::function<bool(const IssuedInvite&)>& which, bool throttled);
   /**
-   * Its owner's invites to `relay_id` issued at `through` or before ended: their lines read ended, and the one we hold
-   * is dropped. A newer one we hold was not what was judged: it stays.
+   * The invites of `provider`, its owner, to `relay_id` issued at `through` or before ended: their lines read ended,
+   * and the one we hold is dropped. A newer one we hold was not what was judged: it stays.
    */
-  void Ended(const RelayId& relay_id, int64_t through);
+  void Ended(const RelayId& relay_id, const std::string& provider, int64_t through);
   void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
             relay_invite::LineState state) const;
   void Changed() const;

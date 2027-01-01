@@ -19,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <limits>
 #include <map>
 #include <set>
 #include <random>
@@ -342,7 +343,7 @@ TEST_F(RelayInvitesTest, ARevokeTellsTheRelayWhichTellsTheInviteeAndItsRelayGoes
   // Said again: to the same effect (the list's relay went with drop_relay, NodeRelaysWorkflow's part).
   HearRevoked(bob, bob_);
   EXPECT_EQ(bob_.dropped.size(), 2u) << "asked again while still listed";
-  EXPECT_EQ(bob_.marked.size(), 2u) << "no second mark: no invite held";
+  EXPECT_EQ((*relay_invite::Parse(bob_.rows[0]))->state, LineState::Ended);
 
   // A relay we own never goes by it.
   HearRevoked(ann, ann_);
@@ -654,6 +655,55 @@ TEST_F(RelayInvitesTest, AnInviteNewerThanTheOneWeAreInByStaysWhenTheRelayGoes) 
       EXPECT_EQ(theirs.Pending().size(), 1u);
     }
   }
+}
+
+// The line of the invite we are in by reads ended also when that invite is not held any more (an entry not read).
+TEST_F(RelayInvitesTest, TheLineWeAreInByEndsWithNoInviteHeld) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  RelayInvites bob(bob_.store, bob_.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  Deliver(ann_, bob, bob_);
+  ASSERT_TRUE(bob.Join(IdOf(0x21)));
+  BobAdds(0);
+  Registers(bob_);
+  OurNodeRelaysList list = bob_.store.List();
+  list.received.clear();
+  ASSERT_TRUE(bob_.store.Replace(list));
+  ASSERT_EQ((*relay_invite::Parse(bob_.rows.at(0)))->state, LineState::Joined);
+
+  HearRevoked(bob, bob_);
+  EXPECT_EQ(bob_.dropped.size(), 1u);
+  EXPECT_EQ((*relay_invite::Parse(bob_.rows.at(0)))->state, LineState::Ended);
+}
+
+// A list from before `joined_by`: the invite held as it is read is the one we are in by, and a newer one is not.
+TEST_F(RelayInvitesTest, AListFromBeforeTheInviteWasNotedTakesTheOneHeld) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  {
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+    Deliver(ann_, bob, bob_);
+  }
+  BobAdds();
+  OurNodeRelaysList list = bob_.store.List();
+  list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x22), .peer_id = "QmAnother", .owner = ann_.me.id});
+  ASSERT_TRUE(bob_.store.Replace(list));
+  const int64_t first = list.received.at(0).invite.issued_at;
+  ASSERT_EQ(bob_.store.List().RevokedThrough(IdOf(0x21)), std::numeric_limits<int64_t>::max());
+
+  bob_.store.Load(); // the app starts
+  EXPECT_EQ(bob_.store.List().RevokedThrough(IdOf(0x21)), first);
+  EXPECT_EQ(bob_.store.List().RevokedThrough(IdOf(0x22)), std::numeric_limits<int64_t>::max()) << "none held";
+  RelayInvites bob(bob_.store, bob_.Ports(&known_));
+  ann_.now += kDayMs;
+  bob_.now = ann_.now;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  Deliver(ann_, bob, bob_);
+  bob_.store.Load(); // and again
+  EXPECT_EQ(bob_.store.List().RevokedThrough(IdOf(0x21)), first) << "the newer one is no part of it";
+  HearRevoked(bob, bob_);
+  BobRemoves();
+  EXPECT_EQ(bob.Pending().size(), 1u);
 }
 
 // Two words of the same removal (a poll's, a status's) drop the relay once: the second waits for the first, and when it
