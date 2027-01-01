@@ -3,6 +3,20 @@
 #include "net_binding/AmpChatHistoryTransport.h"
 #include "net_binding/AmpChatBlobTransport.h"
 #include "net_binding/PeerTransports.h"
+#include "PumpedHost.h"
+
+#include "common/runtime/AppRuntime.h"
+#include "conversation/testing/InMemoryGroupStores.h"
+#include "core/net/testing/MockOrgBackendClients.h"
+#include "core/people/ContactsStore.h"
+#include "core/people/DirectoryShadowCache.h"
+#include "delivery/LocalKeysFromIdentity.h"
+#include "delivery/testing/MockRelayClients.h"
+#include "messaging/RelayReceivePipeline.h"
+#include "messaging/hub/ChatSyncWorkflow.h"
+#include "messaging/hub/InboxController.h"
+#include "messaging/hub/PeerDisplaySources.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
@@ -21,8 +35,10 @@
 #include <memory>
 #include <sodium.h>
 
+#include <atomic>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -332,6 +348,147 @@ void ExpectPolicy(const pp::amp::ChannelPolicy& got, const pp::amp::ChannelClass
   EXPECT_EQ(got.max_message_bytes, max_message_bytes);
   EXPECT_EQ(got.read_timeout, read_timeout);
   EXPECT_EQ(got.keepalive, pp::amp::KeepaliveTier::None);
+}
+
+/** A relay that counts the pages asked of it. */
+class CountingHistoryRelay : public MockRelayClient {
+public:
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) override {
+    asked.fetch_add(1);
+    return MockRelayClient::FetchChatHistory(request);
+  }
+  std::atomic<int> asked{0};
+};
+
+/** What a profile holds that a page is taken into; it goes as the profile closes. */
+struct OpenProfile {
+  OpenProfile(HistoryHarness& data, std::shared_ptr<IRelayClient> relay, std::shared_ptr<IChatHistoryPeerClient> pages)
+      : contacts(data.data_dir.string()),
+        shadows(directory),
+        rosters(*data.store),
+        labels(contacts, messaging::PeerDisplaySourcesFrom(shadows)),
+        inbox(*data.store, contacts, labels, &shadows),
+        receive(
+            *data.store, [](const std::string&) { return std::optional<AccountCard>(); }, *data.psk_store,
+            LocalKeysFromIdentity(*data.identity), rosters),
+        sync(*data.store, *data.identity, std::move(relay), receive, inbox, std::move(pages)) {}
+
+  ContactsStore contacts;
+  MockDirectoryClient directory;
+  DirectoryShadowCache shadows;
+  InMemoryGroupRosterStore rosters;
+  PeerDisplayResolver labels;
+  messaging::InboxController inbox;
+  messaging::RelayReceivePipeline receive;
+  messaging::ChatSyncWorkflow sync;
+};
+
+/**
+ * A tail sync's page, asked of a peer that holds the request unanswered: the page's client on the mesh's ports and the
+ * app's workers, as a product has them.
+ */
+class PageUnderAStopTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    AppRuntime::Initialize(AppRuntimeConfig{});
+    data_ = std::make_unique<HistoryHarness>("stop");
+    auto a = MakePumpedHost();
+    ASSERT_TRUE(static_cast<bool>(a)) << a.error().message;
+    a_ = std::make_unique<PumpedHost>(std::move(*a));
+    auto b = MakePumpedHost();
+    ASSERT_TRUE(static_cast<bool>(b)) << b.error().message;
+    b_ = std::make_unique<PumpedHost>(std::move(*b));
+
+    std::future<void> taken = taken_.get_future();
+    server_ = std::make_unique<peer_rpc::PeerRpcServer>(peer_rpc::PeerRpcServer::Options{
+        .inbound_policy = AmpChatHistoryTransport::InboundPolicy(),
+        .handler = [this](std::vector<std::vector<uint8_t>>, const std::string&,
+                          std::shared_ptr<peer_rpc::PeerRpcReply> reply) {
+          held_ = std::move(reply); // asked once: a second page would be a fault, and set_value would say so
+          taken_.set_value();
+        }});
+    ASSERT_TRUE(server_->Attach(b_->ports->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy())));
+    ASSERT_TRUE(static_cast<bool>(a_->host->RegisterEndpoint(b_->peer_id, b_->listen_ma)));
+
+    pages_ = std::make_shared<AmpChatHistoryTransport>(
+        a_->ports->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
+        *data_->psk_store, keys_resolver_,
+        [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); });
+    pages_->SetLocalPeerIdForTest(a_->peer_id);
+    peer_rpc::PeerTargets targets = peer_rpc::PeerTargets::Itself(peer_rpc::PeerReach::Full);
+    targets.peer_ids_of = [this](const std::string&) { return std::vector<std::string>{b_->peer_id}; };
+    pages_->SetTargets(std::move(targets));
+    pages_->Start();
+
+    profile_ = std::make_unique<OpenProfile>(*data_, relay_, pages_);
+    profile_->sync.TailSyncAsync(data_->thread.id, [this](Roe<messaging::ChatSyncResult>) { told_.fetch_add(1); });
+    ASSERT_EQ(taken.wait_for(std::chrono::seconds(30)), std::future_status::ready) << "the page was never asked";
+    ASSERT_EQ(told_.load(), 0);
+    ASSERT_EQ(relay_->asked.load(), 0);
+  }
+
+  void TearDown() override {
+    profile_.reset();
+    if (pages_) {
+      pages_->Stop();
+      pages_.reset();
+    }
+    if (server_) {
+      server_->Stop();
+      server_.reset();
+    }
+    held_.reset();
+    if (b_) {
+      b_->Stop();
+      b_.reset();
+    }
+    if (a_ && !a_stopped_) {
+      a_->Stop();
+    }
+    a_.reset();
+    data_.reset();
+    AppRuntime::Shutdown();
+  }
+
+  void StopTheNode() {
+    a_->Stop();
+    a_stopped_ = true;
+  }
+
+  PeerSigningKeyStore keys_;
+  PeerSigningKeyResolver keys_resolver_{keys_};
+  std::shared_ptr<CountingHistoryRelay> relay_ = std::make_shared<CountingHistoryRelay>();
+  std::unique_ptr<HistoryHarness> data_;
+  std::unique_ptr<PumpedHost> a_;
+  std::unique_ptr<PumpedHost> b_;
+  std::unique_ptr<peer_rpc::PeerRpcServer> server_;
+  std::shared_ptr<peer_rpc::PeerRpcReply> held_;
+  std::promise<void> taken_;
+  std::shared_ptr<AmpChatHistoryTransport> pages_;
+  std::unique_ptr<OpenProfile> profile_;
+  std::atomic<int> told_{0};
+  bool a_stopped_ = false;
+};
+
+// The node stops and the profile stays: the sync goes on to the relay and ends, once.
+TEST_F(PageUnderAStopTest, GoesOnToTheRelay) {
+  StopTheNode();
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::seconds(30)));
+  EXPECT_EQ(relay_->asked.load(), 1);
+  EXPECT_EQ(told_.load(), 1);
+}
+
+// The profile closes first (the runtime's gate, then what it held), the node after it: the answer reaches nothing of
+// the profile, and no relay is asked.
+TEST_F(PageUnderAStopTest, ReachesNothingOfAProfileThatClosed) {
+  ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(30)));
+  profile_.reset();
+  StopTheNode();
+  AppRuntime::ReopenAfterTeardown();
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::seconds(30)));
+  EXPECT_EQ(relay_->asked.load(), 0);
+  EXPECT_EQ(told_.load(), 0);
 }
 
 // The wire as released peers see it: chat history and chat blobs, each its protocol id and the policy its port opens

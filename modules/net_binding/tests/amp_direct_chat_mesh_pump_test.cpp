@@ -1,19 +1,10 @@
 #include "net_binding/AmpDirectChatTransport.h"
 #include "DirectSendWait.h"
-#include "core/runtime/AppRuntimeMeshExecutors.h"
+#include "PumpedHost.h"
 
-#include "amp/L1/Clock.h"
-#include "amp/L1/OsUdpDatagramIo.h"
-#include "amp/link/AdpMultiaddr.h"
-#include "amp/link/AmpStack.h"
 #include "peer_rpc/PeerPort.h"
-#include "mesh/connectivity/MeshConnectivity.h"
-#include "mesh/host/MeshHost.h"
-#include "mesh/testing/host_testing.h"
-#include "mesh/testing/mesh_harness_support.h"
+#include "peer_rpc/PeerRpc.h"
 #include "delivery/testing/TypedBlobFakes.h"
-#include "core/crypto/MlDsa.h"
-#include "crypto/PeerId.h"
 
 #include "common/runtime/AppRuntime.h"
 #include "net_binding/types/Names.h"
@@ -26,78 +17,13 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace pp::net_binding {
 namespace {
-
-struct PumpedHost {
-  std::unique_ptr<mesh::MeshHost> host;
-  /** Its connectivity, wired: the app's ports (MeshPort) are made on it. */
-  std::unique_ptr<mesh::MeshConnectivity> connectivity;
-  std::unique_ptr<PeerPorts> ports;
-  std::string peer_id;
-  std::string listen_ma;
-
-  /** The app's shutdown order. */
-  void Stop() {
-    connectivity->InvalidateAsyncOps();
-    host->Stop();
-    connectivity->ResetAfterMeshStop();
-    connectivity->Clear();
-  }
-};
-
-/**
- * Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (a call probe's threading), its connectivity wired as the
- * app's: the transports open on the mesh's ports (MeshPort), reaching the peer first.
- */
-Roe<PumpedHost> MakePumpedHost() {
-  auto keys = MlDsa::GenerateKeyPair();
-  if (!keys) {
-    return keys.error();
-  }
-  auto peer_id = pp::crypto::PeerIdFromMlDsaPublicKey(keys->public_key);
-  if (!peer_id) {
-    return peer_id.error();
-  }
-  auto bound = pp::adp::OsUdpDatagramIo::Bind(pp::adp::IpEndpoint::V4(127, 0, 0, 1, 0));
-  if (!bound) {
-    return Error(bound.error().message);
-  }
-  pp::amp::AmpStack::Config cfg;
-  cfg.identity.ml_dsa_secret_key = std::move(keys->secret_key);
-  cfg.identity.ml_dsa_public_key = std::move(keys->public_key);
-  cfg.local_peer_id = *peer_id;
-  cfg.link_config = mesh::test::AmpMeshTestLinkConfig();
-  std::shared_ptr<pp::adp::DatagramIo> io = std::move(*bound);
-  auto stack = pp::amp::AmpStack::Create(std::move(io), std::make_shared<pp::adp::WallClock>(), std::move(cfg));
-  if (!stack) {
-    return Error(stack.error().message);
-  }
-  (*stack)->Start();
-  (*stack)->Runtime().SetAcceptInbound(true);
-  auto ma = pp::amp::FormatAdpMultiaddr((*stack)->LocalEndpoint(), *peer_id);
-  if (!ma) {
-    return Error(ma.error().message);
-  }
-  PumpedHost out;
-  out.host = std::make_unique<mesh::MeshHost>(AppRuntimeMeshExecutors(), MetricsRegistry::Global());
-  out.peer_id = *peer_id;
-  out.listen_ma = *ma;
-  if (auto attached = mesh::test::AttachAmpStack(*out.host, std::move(*stack), *ma, mesh::test::AttachDrive::MeshPump);
-      !attached) {
-    return attached.error();
-  }
-  out.connectivity = std::make_unique<mesh::MeshConnectivity>();
-  mesh::MeshConnectivityDeps deps;
-  deps.mesh = [host = out.host.get()]() { return host; };
-  out.connectivity->SetDeps(std::move(deps));
-  out.connectivity->Wire();
-  out.ports = MeshPeerPorts(*out.connectivity);
-  return out;
-}
 
 std::unique_ptr<AmpDirectChatTransport> MakeChat(PumpedHost& host) {
   auto port = host.ports->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
@@ -162,6 +88,55 @@ TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   b_chat.reset();
   a->Stop();
   b->Stop();
+  AppRuntime::Shutdown();
+}
+
+// A node stopped, or its wiring replaced, at any moment of a request: the mesh's port answers what it has not opened, an
+// open channel tells its end, and the request is answered once.
+TEST(AmpDirectChatMeshPumpTest, ARequestIsAnsweredOnceWhenItsNodeStopsOrIsRewired) {
+  ASSERT_GE(sodium_init(), 0);
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  for (const bool rewired : {false, true}) {
+    for (int after_us = 0; after_us <= 30000; after_us = after_us == 0 ? 100 : after_us * 3 / 2) {
+      SCOPED_TRACE((rewired ? "rewired after us=" : "stopped after us=") + std::to_string(after_us));
+      auto a = MakePumpedHost();
+      ASSERT_TRUE(static_cast<bool>(a)) << a.error().message;
+      auto b = MakePumpedHost(); // it serves nothing, or holds the request unanswered
+      ASSERT_TRUE(static_cast<bool>(b)) << b.error().message;
+      auto held = std::make_shared<std::vector<std::shared_ptr<peer_rpc::PeerRpcReply>>>();
+      auto held_mu = std::make_shared<std::mutex>();
+      peer_rpc::PeerRpcServer server(peer_rpc::PeerRpcServer::Options{
+          .inbound_policy = amp::InboundReplyPolicy(AmpDirectChatTransport::OpenPolicy()),
+          .handler = [held, held_mu](std::vector<std::vector<uint8_t>>, const std::string&,
+                                     std::shared_ptr<peer_rpc::PeerRpcReply> reply) {
+            std::lock_guard lock(*held_mu);
+            held->push_back(std::move(reply));
+          }});
+      ASSERT_TRUE(server.Attach(b->ports->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy())));
+      ASSERT_TRUE(static_cast<bool>(a->host->RegisterEndpoint(b->peer_id, b->listen_ma)));
+      auto told = std::make_shared<std::atomic<int>>(0);
+      const auto port = a->ports->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
+      peer_rpc::AskPeer(port,
+                        peer_rpc::PeerRpcRequest{.peer_id = b->peer_id,
+                                                 .reach = PeerReach::Full,
+                                                 .frames = {{1, 2, 3}},
+                                                 .timeout = std::chrono::minutes(2)},
+                        [told](peer_rpc::PeerRpcRoe) { told->fetch_add(1); });
+      std::this_thread::sleep_for(std::chrono::microseconds(after_us));
+      if (rewired) {
+        a->connectivity->ResetDialRegistry();
+        a->connectivity->Wire();
+      }
+      a->Stop(); // a rewire leaves an open channel as it is: its node's end ends it
+      EXPECT_EQ(told->load(), 1);
+      server.Stop();
+      {
+        std::lock_guard lock(*held_mu);
+        held->clear();
+      }
+      b->Stop();
+    }
+  }
   AppRuntime::Shutdown();
 }
 

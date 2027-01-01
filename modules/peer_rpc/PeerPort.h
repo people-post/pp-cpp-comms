@@ -49,6 +49,10 @@ enum class PeerReach {
  * live's paths do (live::LivePathPort). Opens go by PeerId only: an account or other alias is resolved first
  * (PeerTargets).
  *
+ * At the node's stop, or when its wiring is replaced, the mesh's ports answer an open under way with a failure, once.
+ * Amp's own ports do not promise that for an open still waiting for its channel: a host that stops a node under its
+ * callers and waits for each answer uses the mesh's. A channel already open tells its own end on either.
+ *
  * Threading: Open, Warm, ClearWarm and Guest from any thread; callbacks (an open's answer, inbound channels, the
  * handlers) on the io lane; Serve and StopServing are setup and teardown.
  */
