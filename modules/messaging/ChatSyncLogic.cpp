@@ -15,6 +15,9 @@ std::optional<uint64_t> TailMinSeq(const PeerSyncState& state) {
   if (state.loaded_max_seq == 0) {
     return std::nullopt;
   }
+  if (state.phase == PeerSyncPhase::Gap) {
+    return state.contiguous_peer_seq + 1;
+  }
   return state.loaded_max_seq + 1;
 }
 
@@ -60,6 +63,21 @@ void BoundHistoryRequest(ChatHistoryRequest& request, const uint64_t history_flo
 
 size_t HistoryResponseCap(const ChatHistoryRequest& request) {
   return std::min<size_t>(request.limit == 0 ? kMaxPollBatchMessages : request.limit, kMaxPollBatchMessages);
+}
+
+void PutInOrder(std::vector<RelayEnvelope>& messages, const bool older) {
+  std::ranges::stable_sort(messages, [older](const RelayEnvelope& a, const RelayEnvelope& b) {
+    return older ? a.sender_seq > b.sender_seq : a.sender_seq < b.sender_seq;
+  });
+}
+
+std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state,
+                                    const bool has_more) {
+  if (!has_more || !request.min_sender_seq || state.contiguous_peer_seq < *request.min_sender_seq ||
+      (request.max_sender_seq && state.contiguous_peer_seq >= *request.max_sender_seq)) {
+    return std::nullopt;
+  }
+  return state.contiguous_peer_seq + 1;
 }
 
 bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncState& state) {

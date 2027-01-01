@@ -67,6 +67,19 @@ public:
   void SetPeerHistoryClient(std::weak_ptr<IChatHistoryPeerClient> peer_client);
 
 private:
+  /** One answer taken: what it brought, and whether the answerer has more. */
+  struct SyncPage {
+    ChatSyncResult result;
+    bool has_more = false;
+  };
+  void FetchPageAsync(const std::string& thread_id, ChatHistoryRequest request,
+                      std::function<void(Roe<SyncPage>)> on_done);
+  /**
+   * Page after page up from the request's lower bound, while each moves the contiguous run (chat_sync::NextPageMin), at
+   * most kMaxSyncPages. `pages` and `taken`: what this sync did so far.
+   */
+  void FetchUpAsync(const std::string& thread_id, ChatHistoryRequest request,
+                    std::function<void(Roe<ChatSyncResult>)> on_done, size_t pages = 0, ChatSyncResult taken = {});
   Roe<ChatSyncResult> RepairKnownGap(const std::string& thread_id);
   void RepairKnownGapAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void MergeSyncResult(ChatSyncResult& aggregate, const ChatSyncResult& partial) const;
@@ -75,7 +88,7 @@ private:
                                        std::optional<uint64_t> min_sender_seq, std::optional<uint64_t> max_sender_seq,
                                        size_t limit, const std::string& order) const;
   Roe<ChatSyncResult> IngestHistoryResponse(const std::string& thread_id, const ChatHistoryRequest& request,
-                                            const ChatHistoryResponse& response,
+                                            ChatHistoryResponse response,
                                             MessageTransport transport = MessageTransport::Relay);
   bool PassesEmptyGapGuard(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
                            uint64_t gap_max) const;

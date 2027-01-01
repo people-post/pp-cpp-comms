@@ -12,6 +12,8 @@ Chat on top of delivery: its stores (as ports; the SQLite ones are the app's), i
 
 **What a history answer holds** (`ChatHistoryResponder::Serve`): one page, within what its channel takes, in an order the requester can take message by message. What follows a number (a lower bound alone) goes out from that number on, whatever order is asked. The newest page (no bound, newest first) goes out oldest first. What is older than a number goes out newest first. A range (both bounds), and a page asked oldest first, goes out as asked. `has_more` says that the page does not hold all, and the cursor where the next one starts.
 
+**What a history sync asks, and how it takes the answer** (`ChatSyncWorkflow`, its rules in `ChatSyncLogic.h`): opening a chat asks for what follows the contiguous run, oldest first; with nothing held and nothing cleared, for the newest page; scrolling up, for what is older than the oldest message held. An answer's messages are put in the order they are taken before the first is read, whoever answered: above the run oldest first, older rows newest first. A sync going up asks on for the next page while each page moves the run, ten pages at most. A gap lasts until nothing is missing up to the newest message held, and an answerer that has more closes nothing as empty.
+
 ## Docs about it
 
 - Transport under its chat, history and blob channels on the mesh: [pp-cpp-amp's docs](https://github.com/people-post/pp-cpp-amp/blob/main/README.md#docs)

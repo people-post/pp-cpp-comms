@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -29,7 +30,10 @@ struct SeqRange {
 /** Whose sender sequences the thread counts: its first participant, else the peer. */
 std::string SeqOwner(const Thread& thread);
 
-/** A tail sync asks for what follows the newest loaded message (all, when none is loaded). */
+/**
+ * A tail sync asks for what follows the newest loaded message, and while messages before it are missing for what follows
+ * the contiguous run, so that they come first (all, when none is loaded).
+ */
 std::optional<uint64_t> TailMinSeq(const PeerSyncState& state);
 
 /** The known gap: between the contiguous run and the newest loaded message, while in Gap. */
@@ -50,6 +54,19 @@ void BoundHistoryRequest(ChatHistoryRequest& request, uint64_t history_floor_seq
 
 /** No more of an answer is taken than was asked for, and never past a poll batch. */
 size_t HistoryResponseCap(const ChatHistoryRequest& request);
+
+/**
+ * The messages of an answer in the order they are taken, whoever sent them in whichever: above the run oldest first,
+ * each following the last; older rows (AuthorizedOlderBackfill) newest first, each joining on to the oldest loaded.
+ */
+void PutInOrder(std::vector<RelayEnvelope>& messages, bool older);
+
+/**
+ * Where a sync that goes up from a number asks on after a page: past the contiguous run. None when the answer has no
+ * more, the range is done, or the page did not move the run past its lower bound: an answerer that always has more
+ * without bringing what was asked for is asked once.
+ */
+std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state, bool has_more);
 
 /** The request reaches below the oldest loaded message: older rows it brings are wanted. */
 bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncState& state);
