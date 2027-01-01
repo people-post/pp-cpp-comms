@@ -60,18 +60,23 @@ owner's line: waiting → joined → ended.
 - **Every device of the owner** keeps the invite from the opening row it holds: its own, or the sent copy another
   device of ours sent (`RelayInvites::OnOwnOpening`; relay id, invitee, issued and expiry, the relay's link). Nothing is
   synced: each reads the same list from the relay itself, reaching a relay it does not list at the opening's link.
-- **Ended:** the owner revoked it (the relay's signed `invite-revoke`), or it ran out unjoined. The device that
-  revoked ends its line at once; every other device of the owner ends it at its next read, where the relay lists the
-  account `revoked` (the operator's removal shows the same way). An invite issued after that registration (invited
-  again) is a new one: it waits until the account registers with it. The invitee's line reads ended when its relay
-  says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer: the relay goes at once, as for a
-  provider's `receipt_revoked`.
-- **Each invite is judged by itself:** what becomes of one is no word on a newer one. `"membership": "revoked"` speaks
-  of the registration the relay holds, so it ends the invites up to the one this device last registered there with
-  (`OurNodeRelay::joined_by`, kept on this device), and none when this device has not registered there since it added
-  the relay. An invite given since stays, and the account joins with it. An answer speaks of when it was asked: a
-  registration the relay took meanwhile is not what it says was revoked. For a relay kept before `joined_by` was noted,
-  that invite is the one held when the list is first read; with none held, every invite to it ends.
+- **Ended:** the owner revoked it (the relay's signed `invite-revoke`), or it ran out unjoined. Where the relay is not
+  reached, a line that ran out unjoined, as far as the device knows, ends by its clock; the device keeps the invite
+  until the relay says who joined: a member's line then reads joined again, and the member can be revoked meanwhile.
+  The device that revoked ends its line at once; every other device of the owner ends it at its next read, where the
+  relay lists the account `revoked` (the operator's removal shows the same way). An invite issued after that
+  registration (invited again) is a new one: it waits until the account registers with it. The invitee's line reads
+  ended when its relay says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer: the relay goes
+  at once, as for a provider's `receipt_revoked`.
+- **Each invite is judged by itself:** what becomes of one is no word on a newer one. A revoke ends the invites the
+  device held when it was made; one that came since (another device of the owner sent it) stays, to be revoked by
+  itself. An invite given while a revoke of the same account is on its way to that relay is issued once the relay has
+  answered. `"membership": "revoked"` speaks of the registration the relay holds, so it ends the invites up to the one
+  this device last registered there with (`OurNodeRelay::joined_by`, kept on this device), and none when this device
+  has not registered there since it added the relay. An invite given since stays, and the account joins with it. An
+  answer speaks of when it was asked: a registration the relay took meanwhile is not what it says was revoked. For a
+  relay kept before `joined_by` was noted, that invite is the one held when the list is first read; with none held,
+  every invite to it ends.
 - **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
   waiting until the invite runs out.
 
@@ -83,7 +88,8 @@ registration is held.
 A device whose card still offers Join after a revoke (the relay told it nothing yet) asks the relay first (the pay
 status, the invite with it): `invite_required` means it no longer takes the invite, and so does an invite past its
 `expires_at`. The Join is then refused at once with `relay_invite_ended`, nothing is added, the invite is dropped and
-the line reads ended. A relay not reached does not stop the Join: adding the relay meets it there.
+the line reads ended; the line of an earlier invite the account is in by stays joined while the relay is listed. A
+relay not reached does not stop the Join: adding the relay meets it there.
 
 ## Reading the rows
 

@@ -9,7 +9,9 @@
 
 #include "common/Error.h"
 
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include "delivery/types/Names.h"
@@ -65,11 +67,24 @@ Roe<std::optional<Opening>> Parse(const ThreadMessage& message);
 
 /** Marks a received row ours to answer (`to_us`), with its chat actions. */
 void TakeIn(ThreadMessage& row);
+/** The invites of one owner to one account and relay that a word is about, by their `issued_at`. */
+struct IssuedSpan {
+  /** Only the ones issued later than this (the default: every one up to `through`). */
+  int64_t after = std::numeric_limits<int64_t>::min();
+  /** That one and the ones before it: what becomes of an invite is no word on a newer one. */
+  int64_t through = 0;
+
+  bool Holds(const int64_t issued_at) const { return after < issued_at && issued_at <= through; }
+  bool operator==(const IssuedSpan&) const = default;
+};
+
 /**
- * Marks the stored row `row` when it is the opening of `relay_id` to `invitee` with an invite issued at `through` or
- * before: whether it changed. What becomes of one invite is no word on a newer one, and an ended one stays ended.
+ * Marks the stored row `row` when it is the opening of `relay_id` to `invitee` with an invite in `issued`: whether it
+ * changed. An ended one stays ended, but for a line of ours whose own invite (the one `issued` goes through) was joined
+ * with: it ended by our clock alone.
  */
-bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, int64_t through, LineState state);
+bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, const IssuedSpan& issued,
+          LineState state);
 
 /**
  * The family: node_invite and the relay's Local lines (refused from a peer: never sent). Its rows hold data, never

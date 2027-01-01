@@ -125,14 +125,14 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     return open ? open(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
   };
   invites.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                        const int64_t through, const relay_invite::LineState state) {
+                        const relay_invite::IssuedSpan& issued, const relay_invite::LineState state) {
     decltype(account_ports_.mark) mark;
     {
       std::lock_guard lock(mu_);
       mark = account_ports_.mark;
     }
     if (mark) {
-      mark(account, relay_id, invitee, through, state);
+      mark(account, relay_id, invitee, issued, state);
     }
   };
   invites.members = [this](const RelayId& relay_id, const NodeRelayLink& link) { return ReadMembers(relay_id, link); };

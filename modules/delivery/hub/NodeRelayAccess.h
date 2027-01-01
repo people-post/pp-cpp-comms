@@ -110,8 +110,8 @@ public:
     /** An invite's opening into the 1:1 chat with `account` (RelayInvites::Ports::open). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
     /** An opening's line in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
-    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
-                       relay_invite::LineState state)>
+    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                       const relay_invite::IssuedSpan& issued, relay_invite::LineState state)>
         mark;
     std::function<bool(const std::string& account)> invitable;
     /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
