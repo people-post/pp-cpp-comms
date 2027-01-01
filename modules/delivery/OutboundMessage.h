@@ -186,6 +186,19 @@ bool OutboxRetryAgain(int attempts, const Error& failure);
  * does not know, one that charges, or an app it finds too old: those may change.
  */
 bool RelayRefusedForGood(const Error& failure);
+/**
+ * The relay could not be reached or failed itself (a transport failure, a timeout, a 5xx): no answer to the send, and it
+ * may take it later.
+ */
+bool RelayFailedItself(const Error& failure);
+/** No relay is set up for the send, here or by the recipient's card: none was asked (RelaySendCoordinator). */
+bool NoRelayToAsk(const Error& failure);
+/**
+ * After another failed quiet try (DeliveryOutbox: a message a node relay took) of `attempts` so far: tried again only
+ * while the relays fail themselves. Whatever a relay answers ends it: a price is not paid and the recipient's stranger
+ * quota not waited for.
+ */
+bool QuietTryAgain(int attempts, const Error& failure);
 /** The relay answered a send `recipient_not_registered`: the recipient is not on this relay. Final. */
 bool RelayRecipientNotRegistered(const Error& failure);
 /** The relay answered a send `payment_required`: the recipient charges strangers. Final until paid. */

@@ -157,6 +157,24 @@ bool DeliveryOutbox::WaitsBehindEarlierLocked(const std::string& thread_id, cons
   });
 }
 
+std::unordered_map<std::string, uint64_t> DeliveryOutbox::UnderWayLocked(const std::vector<Pending>& queued) const {
+  std::unordered_set<std::string> ids;
+  for (const Pending& item : queued) {
+    ids.insert(item.message_id);
+  }
+  std::unordered_map<std::string, uint64_t> first;
+  for (const auto& [message_id, active] : active_) {
+    if (active.unordered || ids.contains(message_id)) {
+      continue;
+    }
+    const auto [it, added] = first.emplace(active.thread_id, active.first_serial);
+    if (!added) {
+      it->second = std::min(it->second, active.first_serial);
+    }
+  }
+  return first;
+}
+
 std::string DeliveryOutbox::OrderLane(const Pending& item) {
   return item.group_member.empty() ? item.thread_id : item.thread_id + "|" + item.group_member;
 }
@@ -356,45 +374,28 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                                                .after = [background] {}});
           return;
         }
-        if (request.once) {
-          Finish(RelayFailureOutcome(std::move(outcome), *request.relay_recipient, sent.error()));
+        if (NodeRelaysMayHaveIt(request.envelope, sent.error())) {
+          WaitForNodeRelays(
+              NodeRelayWait{.node_relays = request.envelope.node_relays,
+                            .serial = serial,
+                            .outcome = std::move(outcome),
+                            .recipient = *request.relay_recipient,
+                            .taken =
+                                [this, serial, request, failure = sent.error()] {
+                                  if (!request.once && QuietTryAgain(1, failure)) {
+                                    KeepQuiet(Quiet{.envelope = request.envelope,
+                                                    .thread_id = request.thread_id,
+                                                    .message_id = request.message_id,
+                                                    .serial = serial,
+                                                    .attempt_count = 1});
+                                  }
+                                },
+                            .not_taken = [this, serial, request, background,
+                                          failure = sent.error()] { EndFirstTry(request, serial, failure); },
+                            .after = [background] {}});
           return;
         }
-        Pending pending{.envelope = request.envelope,
-                        .message_id = request.message_id,
-                        .thread_id = request.thread_id,
-                        .attempt_count = 1,
-                        .amp_peer_key = request.amp_peer_key,
-                        .amp_fallback_key = request.amp_fallback_key,
-                        .group_member = request.group_member,
-                        .copy_device = request.copy_device,
-                        .relay_recipient = *request.relay_recipient,
-                        .serial = serial,
-                        .last_failure = sent.error(),
-                        .control_window_ms = request.control_window_ms};
-        if (RelayStrangerQuota(sent.error())) {
-          pending.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(1).count();
-        }
-        const bool control_lane = request.thread_id.empty();
-        bool again = false;
-        if (control_lane) {
-          again = RetryControlLater(std::move(pending), sent.error());
-        } else if ((again = OutboxRetryAgain(1, sent.error())) && !Enqueue(std::move(pending))) {
-          return; // Cancelled while it was on the way: it ends here.
-        }
-        log().warning << "relay send failed message_id=" << request.message_id
-                      << " peer=" << pp::logging::LogId(*request.relay_recipient) << " err=" << sent.error().message
-                      << (!again         ? " (not retried)"
-                          : control_lane ? " (retrying shortly)"
-                                         : " (queued for retry)");
-        outcome = RelayFailureOutcome(std::move(outcome), *request.relay_recipient, sent.error());
-        // Queued for a retry: the send goes on, so the failure is reported without ending it (its row stays queued).
-        if (again) {
-          outcome.retrying = true;
-          Report(std::move(outcome));
-        } else {
-          Finish(std::move(outcome));
-        }
+        EndFirstTry(request, serial, sent.error());
         return;
       }
       outcome.ok = true;
@@ -449,6 +450,49 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     AppRuntime::PostWorkerCritical(std::move(work));
   } else {
     AppRuntime::PostWorkerNormal(std::move(work));
+  }
+}
+
+void DeliveryOutbox::EndFirstTry(const DeliveryRequest& request, const uint64_t serial, const Error& failure) {
+  const std::string recipient = request.relay_recipient.value_or("");
+  if (request.once) {
+    Finish(RelayFailureOutcome(UnendedOf(request), recipient, failure));
+    return;
+  }
+  Pending pending{.envelope = request.envelope,
+                  .message_id = request.message_id,
+                  .thread_id = request.thread_id,
+                  .attempt_count = 1,
+                  .amp_peer_key = request.amp_peer_key,
+                  .amp_fallback_key = request.amp_fallback_key,
+                  .group_member = request.group_member,
+                  .copy_device = request.copy_device,
+                  .relay_recipient = recipient,
+                  .serial = serial,
+                  .last_failure = failure,
+                  .control_window_ms = request.control_window_ms};
+  if (RelayStrangerQuota(failure)) {
+    pending.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(1).count();
+  }
+  const bool control_lane = request.thread_id.empty();
+  bool again = false;
+  if (control_lane) {
+    again = RetryControlLater(std::move(pending), failure);
+  } else if ((again = OutboxRetryAgain(1, failure)) && !Enqueue(std::move(pending))) {
+    return; // Cancelled while it was on the way: it ends here.
+  }
+  log().warning << "relay send failed message_id=" << request.message_id << " peer=" << pp::logging::LogId(recipient)
+                << " err=" << failure.message
+                << (!again         ? " (not retried)"
+                    : control_lane ? " (retrying shortly)"
+                                   : " (queued for retry)");
+  DeliveryOutcome outcome = RelayFailureOutcome(UnendedOf(request), recipient, failure);
+  // Queued for a retry: the send goes on, so the failure is reported without ending it (its row stays queued).
+  if (again) {
+    outcome.retrying = true;
+    Report(std::move(outcome));
+  } else {
+    Finish(std::move(outcome));
   }
 }
 
@@ -534,26 +578,104 @@ void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
     EndOverLinks(std::move(send));
     return;
   }
+  WaitForNodeRelays(NodeRelayWait{.node_relays = node_relays,
+                                  .serial = send.serial,
+                                  .outcome = send.outcome,
+                                  .recipient = send.recipient,
+                                  .not_taken = [this, send] { EndOverLinks(send); },
+                                  .after = send.after});
+}
+
+bool DeliveryOutbox::NodeRelaysMayHaveIt(const RelayEnvelope& envelope, const Error& failure) {
+  return (RelayFailedItself(failure) || NoRelayToAsk(failure)) && envelope.node_relays && envelope.node_relays->Asked();
+}
+
+void DeliveryOutbox::WaitForNodeRelays(NodeRelayWait wait) {
+  const std::shared_ptr<NodeRelayAnswer> node_relays = wait.node_relays;
   node_relays->WhenEnded(AnswerWithin<bool>(
       node_relay_answer_wait_, [] { return false; },
-      lifetime_.Bind([this, send = std::move(send)](const bool taken) { // it may be answered after this is gone
-        AppRuntime::PostWorkerNormal(lifetime_.Bind([this, send, taken] {
-          if (EndIfCancelled(send.outcome, send.serial)) {
-            send.after(); // cancelled while it waited: over no link either
+      lifetime_.Bind([this, wait = std::move(wait)](const bool taken) { // it may be answered after this is gone
+        AppRuntime::PostWorkerNormal(lifetime_.Bind([this, wait, taken] {
+          if (EndIfCancelled(wait.outcome, wait.serial)) {
+            wait.after(); // cancelled while it waited: it goes no other way either
             return;
           }
           if (!taken) {
-            EndOverLinks(send);
+            wait.not_taken();
             return;
           }
-          DeliveryOutcome outcome = send.outcome;
+          if (wait.taken) {
+            wait.taken();
+          }
+          DeliveryOutcome outcome = wait.outcome;
           outcome.ok = true;
           outcome.transport = MessageTransport::Relay;
-          outcome.relay_recipient = send.recipient;
+          outcome.relay_recipient = wait.recipient;
           Finish(std::move(outcome));
-          send.after();
+          wait.after();
         }));
       })));
+}
+
+void DeliveryOutbox::KeepQuiet(Quiet item) {
+  item.envelope.relay_with_grant_only = true;
+  log().info << "a node relay took message_id=" << item.message_id << "; its other relays are tried on";
+  std::lock_guard lock(mutex_);
+  if (!CancelledLocked(item.thread_id, item.message_id, item.serial)) {
+    quiet_.push_back(std::move(item));
+  }
+}
+
+void DeliveryOutbox::TryQuiets() {
+  auto round = std::make_shared<std::vector<uint64_t>>();
+  {
+    std::lock_guard lock(mutex_);
+    if (quiet_round_ || quiet_.empty()) {
+      return;
+    }
+    for (const Quiet& item : quiet_) {
+      round->push_back(item.serial);
+    }
+    quiet_round_ = true;
+  }
+  AppRuntime::PostWorkerNormal(lifetime_.Bind([this, round]() { TryQuiet(round, 0); }));
+}
+
+void DeliveryOutbox::TryQuiet(const std::shared_ptr<const std::vector<uint64_t>>& round, const size_t at) {
+  const auto find = [this, serial = (*round)[at]] { // under mutex_: a cancel may take it out at any time
+    return std::find_if(quiet_.begin(), quiet_.end(), [serial](const Quiet& q) { return q.serial == serial; });
+  };
+  std::optional<Quiet> item;
+  {
+    std::lock_guard lock(mutex_);
+    if (const auto it = find(); it != quiet_.end()) {
+      item = *it;
+    }
+  }
+  if (item) {
+    IRelayClient* relay = relay_.load(std::memory_order_acquire);
+    bool again = false;
+    if (relay && !Paused(item->thread_id)) {
+      const auto sent = relay->Send(item->envelope);
+      again = !sent && QuietTryAgain(item->attempt_count, sent.error());
+      log().info << "quiet try message_id=" << item->message_id << " attempt=" << item->attempt_count + 1
+                 << (sent ? " taken" : " err=" + sent.error().message) << (again ? " (tried again later)" : "");
+    }
+    std::lock_guard lock(mutex_);
+    if (const auto it = find(); it != quiet_.end()) {
+      if (again) {
+        ++it->attempt_count;
+      } else {
+        quiet_.erase(it);
+      }
+    }
+  }
+  if (at + 1 < round->size()) {
+    AppRuntime::PostWorkerNormal(lifetime_.Bind([this, round, at]() { TryQuiet(round, at + 1); }));
+    return;
+  }
+  std::lock_guard lock(mutex_);
+  quiet_round_ = false;
 }
 
 void DeliveryOutbox::EndOverLinks(UnknownRecipient send) {
@@ -711,6 +833,7 @@ void DeliveryOutbox::Cancel(const std::string& message_id) {
       }
       return true;
     });
+    std::erase_if(quiet_, [&](const Quiet& item) { return item.message_id == message_id; });
     for (const std::string& thread_id : threads) {
       if (FollowersFreeLocked(thread_id)) {
         wake.push_back(thread_id);
@@ -735,6 +858,7 @@ void DeliveryOutbox::Cancel(const std::string& message_id) {
 
 void DeliveryOutbox::PurgeThread(const std::string& thread_id) {
   std::lock_guard lock(mutex_);
+  std::erase_if(quiet_, [&](const Quiet& item) { return item.thread_id == thread_id; });
   std::erase_if(queue_, [&](const Pending& pending) {
     if (pending.thread_id != thread_id) {
       return false;
@@ -783,6 +907,9 @@ void DeliveryOutbox::ReleaseHeldFor(const std::string& recipient) {
 }
 
 void DeliveryOutbox::Retry(const std::string& only_thread) {
+  if (only_thread.empty()) {
+    TryQuiets();
+  }
   std::vector<Pending> pending;
   std::vector<std::string> lanes;           // the order lanes this batch takes (no other batch runs them meanwhile)
   const int64_t now_ms = util::NowUnixMs(); // wall: the age of a stored send time (envelope.timestamp)
@@ -794,6 +921,7 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
     // In the order they were first sent: a lane's (a 1:1 chat's, a group member's) items go one after another, and one
     // not due yet (a stranger-quota backoff) holds back every later one of its lane.
     std::stable_sort(all.begin(), all.end(), [](const Pending& a, const Pending& b) { return a.serial < b.serial; });
+    const std::unordered_map<std::string, uint64_t> under_way = UnderWayLocked(all);
     std::unordered_map<std::string, std::string> held; // lane -> the message holding it (its other copies may go)
     for (Pending& item : all) {
       const std::string lane = OrderLane(item);
@@ -801,7 +929,9 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
       const bool lane_busy = batch_lanes_.contains(lane); // another batch is sending it: it keeps the order
       const auto holder = held.find(lane);
       const bool held_back = holder != held.end() && holder->second != item.message_id;
-      if (other_thread || lane_busy || held_back || item.not_before_ms > mono_ms) {
+      const auto earlier = item.group_member.empty() ? under_way.find(item.thread_id) : under_way.end();
+      const bool passes = earlier != under_way.end() && earlier->second < item.serial; // one still on its way
+      if (other_thread || lane_busy || held_back || passes || item.not_before_ms > mono_ms) {
         if (!other_thread && holder == held.end()) {
           held.emplace(lane, item.message_id);
         }
@@ -857,6 +987,24 @@ DeliveryOutbox::RetryBatch DeliveryOutbox::TakeLane(RetryBatch& batch, const siz
   }
   std::erase(batch.lanes, lane);
   return own;
+}
+
+void DeliveryOutbox::EndRetry(RetryBatch& batch, Pending item, const Error& failure) {
+  if (!OutboxRetryAgain(item.attempt_count, failure)) {
+    Finish(RelayFailureOutcome(DeliveryOutcome{.thread_id = item.thread_id,
+                                               .message_id = item.message_id,
+                                               .group_member = item.group_member,
+                                               .copy_device = item.copy_device},
+                               item.envelope.recipient_account_id.value_or(""), failure));
+    return;
+  }
+  item.attempt_count += 1;
+  item.last_failure = failure;
+  batch.blocked.emplace(OrderLane(item), item.message_id);
+  if (RelayStrangerQuota(failure)) {
+    item.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(item.attempt_count).count();
+  }
+  batch.still_pending.push_back(std::move(item));
 }
 
 void DeliveryOutbox::RunBatch(RetryBatch run) {
@@ -933,20 +1081,35 @@ void DeliveryOutbox::RunBatch(RetryBatch run) {
                                              .after = [this, background, behind] { RunBatch(std::move(*behind)); }});
         (*process)(index + 1);
         return;
-      } else if (OutboxRetryAgain(item.attempt_count, result.error())) {
-        item.attempt_count += 1;
-        item.last_failure = result.error();
-        batch->blocked.emplace(OrderLane(item), item.message_id);
-        if (RelayStrangerQuota(result.error())) {
-          item.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(item.attempt_count).count();
-        }
-        batch->still_pending.push_back(std::move(item));
+      } else if (NodeRelaysMayHaveIt(item.envelope, result.error())) {
+        // As a first send's; its chat's later items wait as above.
+        auto behind = std::make_shared<RetryBatch>(TakeLane(*batch, index + 1, OrderLane(item)));
+        const auto go_on = [this, background, behind] { RunBatch(std::move(*behind)); };
+        WaitForNodeRelays(NodeRelayWait{.node_relays = item.envelope.node_relays,
+                                        .serial = item.serial,
+                                        .outcome = {.thread_id = item.thread_id,
+                                                    .message_id = item.message_id,
+                                                    .group_member = item.group_member,
+                                                    .copy_device = item.copy_device},
+                                        .recipient = item.relay_recipient,
+                                        .taken =
+                                            [this, item, failure = result.error()] {
+                                              if (QuietTryAgain(item.attempt_count, failure)) {
+                                                KeepQuiet(Quiet{.envelope = item.envelope,
+                                                                .thread_id = item.thread_id,
+                                                                .message_id = item.message_id,
+                                                                .serial = item.serial,
+                                                                .attempt_count = item.attempt_count + 1});
+                                              }
+                                            },
+                                        .not_taken =
+                                            [this, item, behind, go_on, failure = result.error()] {
+                                              EndRetry(*behind, item, failure);
+                                              go_on();
+                                            },
+                                        .after = go_on});
       } else {
-        Finish(RelayFailureOutcome(DeliveryOutcome{.thread_id = item.thread_id,
-                                                   .message_id = item.message_id,
-                                                   .group_member = item.group_member,
-                                                   .copy_device = item.copy_device},
-                                   item.envelope.recipient_account_id.value_or(""), result.error()));
+        EndRetry(*batch, std::move(item), result.error());
       }
       (*process)(index + 1);
     };

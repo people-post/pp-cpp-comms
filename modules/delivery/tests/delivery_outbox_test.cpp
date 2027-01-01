@@ -1648,7 +1648,11 @@ TEST_F(OutboxDeviceTest, ARequestForOneAttemptIsNotQueued) {
 class AnsweringRelay final : public IRelayClient {
 public:
   explicit AnsweringRelay(std::function<Roe<void>(const RelayEnvelope&)> answer) : answer_(std::move(answer)) {}
-  Roe<void> Send(const RelayEnvelope& envelope) override { return answer_(envelope); }
+  Roe<void> Send(const RelayEnvelope& envelope) override {
+    ++asked_;
+    return answer_(envelope);
+  }
+  size_t Asked() const { return asked_; }
   Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
@@ -1656,6 +1660,7 @@ public:
 
 private:
   std::function<Roe<void>(const RelayEnvelope&)> answer_;
+  std::atomic<size_t> asked_{0};
 };
 
 // Who sends for one attempt waits for its end: there is always one, and only one, whatever ends it.
@@ -1667,13 +1672,14 @@ TEST_F(OutboxDeviceTest, ARequestForOneAttemptAlwaysEndsWithOneOutcome) {
     return [error](const RelayEnvelope&) -> Roe<void> { return error; };
   };
   const Error unknown = AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered");
-  const auto node_relays = [&](const std::optional<bool> taken) -> Answer {
-    return [unknown, taken](const RelayEnvelope& envelope) -> Roe<void> {
+  const Error down = AppError::Network(Err::Network::ConnectFailed, "connect failed");
+  const auto node_relays = [](const Error& error, const std::optional<bool> taken) -> Answer {
+    return [error, taken](const RelayEnvelope& envelope) -> Roe<void> {
       envelope.node_relays->Ask();
       if (taken) {
         envelope.node_relays->End(*taken);
       }
-      return unknown;
+      return error;
     };
   };
   const Answer takes = [](const RelayEnvelope&) { return Roe<void>{}; };
@@ -1699,9 +1705,12 @@ TEST_F(OutboxDeviceTest, ARequestForOneAttemptAlwaysEndsWithOneOutcome) {
       {"the stranger quota", Link::None, says(AppError::Auth(Err::Auth::StrangerQuota, "quota")), false},
       {"the relay refuses the grant", Link::None, says(AppError::Auth(Err::Auth::Forbidden, "grant")), false},
       {"the recipient is unknown", Link::None, says(unknown), false},
-      {"unknown, a node relay took it", Link::None, node_relays(true), true},
-      {"unknown, no node relay took it", Link::None, node_relays(false), false},
-      {"unknown, no node relay answers", Link::None, node_relays(std::nullopt), false},
+      {"unknown, a node relay took it", Link::None, node_relays(unknown, true), true},
+      {"unknown, no node relay took it", Link::None, node_relays(unknown, false), false},
+      {"unknown, no node relay answers", Link::None, node_relays(unknown, std::nullopt), false},
+      {"down, a node relay took it", Link::None, node_relays(down, true), true},
+      {"down, no node relay took it", Link::None, node_relays(down, false), false},
+      {"down, no node relay answers", Link::None, node_relays(down, std::nullopt), false},
       {"called off before its work began", Link::Takes, takes, false, Case::BeforeItsWork},
       {"called off while the link is silent", Link::Silent, takes, false, Case::WhileTheLinkIsAsked},
       {"called off while the relay answers", Link::None,
@@ -1764,6 +1773,10 @@ TEST_F(OutboxDeviceTest, ARequestForOneAttemptAlwaysEndsWithOneOutcome) {
     EXPECT_EQ(ended.copy_device, "phone");
     EXPECT_EQ(ended.message_id, "m1");
     EXPECT_FALSE(outbox->SendStartedMs("m1"));
+    const size_t asked = relay.Asked();
+    outbox->Retry();
+    Drain();
+    EXPECT_EQ(relay.Asked(), asked) << "one attempt, and no quiet one";
   }
 }
 

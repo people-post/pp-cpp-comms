@@ -14,6 +14,11 @@ bool NodeRelayAnswer::Asked() const {
   return asked_;
 }
 
+bool NodeRelayAnswer::Taken() const {
+  std::lock_guard lock(mutex_);
+  return taken_.value_or(false);
+}
+
 void NodeRelayAnswer::End(const bool taken) {
   std::function<void(bool)> done;
   {
