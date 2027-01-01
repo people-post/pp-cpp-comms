@@ -724,6 +724,7 @@ private:
   /** The invite links this device made; may be null (a test's stores). */
   IGroupInviteLinkStore* invite_links_ = nullptr;
   IGroupMissedStore* group_missed_ = nullptr;
+  IOwedCopyStore* owed_copies_ = nullptr;
   std::unique_ptr<GroupInviteLinkWorkflow> group_links_;
   /** The groups' pictures (an app without them gives no store). */
   IGroupAssetStore* group_asset_store_ = nullptr;

@@ -10,6 +10,9 @@ the integrity check on the sync state (`E2eIntegrityUtil`). The app's storage im
 conversation keeps a store in memory for tests (`InMemoryConversationStore`: the threads and the peer sessions over
 shared rows, as SQLite's `chat_targets` keeps a direct thread and its account-level session on one row).
 
+Which messages of ours a recipient's device is still owed is kept through `IOwedCopyStore` (ids alone, bounded; messaging
+sends them). An app's store runs `testing/OwedCopyConformance.h`; without one they are in memory (`OwedCopyMemory`).
+
 Step 3b brought the groups' membership, from messaging. Its lib (`lib/conversation`, `pp_lib_conversation`): the
 group's model and its store ports (`GroupTypes`; `IGroupRosterStore`, `IGroupInviteLinkStore`, which the app's SQLite
 stores implement), the owner-signed roster (`GroupRosterStatement`) and the changes members sign on it (`GroupChange`,

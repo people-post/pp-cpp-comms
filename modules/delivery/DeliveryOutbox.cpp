@@ -128,7 +128,8 @@ void DeliveryOutbox::Finish(DeliveryOutcome outcome) {
   }
 }
 
-uint64_t DeliveryOutbox::BeginActive(const std::string& thread_id, const std::string& message_id, const bool group) {
+uint64_t DeliveryOutbox::BeginActive(const std::string& thread_id, const std::string& message_id,
+                                     const bool unordered) {
   std::lock_guard lock(mutex_);
   const uint64_t serial = ++next_serial_;
   if (thread_id.empty() || message_id.empty()) {
@@ -139,7 +140,7 @@ uint64_t DeliveryOutbox::BeginActive(const std::string& thread_id, const std::st
     active.started_ms = util::MonotonicNowMs();
     active.thread_id = thread_id;
     active.first_serial = serial;
-    active.group = group;
+    active.unordered = unordered;
   }
   ++active.requests;
   return serial;
@@ -147,11 +148,11 @@ uint64_t DeliveryOutbox::BeginActive(const std::string& thread_id, const std::st
 
 bool DeliveryOutbox::WaitsBehindEarlierLocked(const std::string& thread_id, const std::string& message_id) const {
   const auto mine = active_.find(message_id);
-  if (thread_id.empty() || mine == active_.end() || mine->second.group) {
+  if (thread_id.empty() || mine == active_.end() || mine->second.unordered) {
     return false;
   }
   return std::any_of(active_.begin(), active_.end(), [&](const auto& entry) {
-    return entry.first != message_id && !entry.second.group && entry.second.thread_id == thread_id &&
+    return entry.first != message_id && !entry.second.unordered && entry.second.thread_id == thread_id &&
            entry.second.first_serial < mine->second.first_serial;
   });
 }
@@ -210,7 +211,7 @@ bool DeliveryOutbox::FollowersFreeLocked(const std::string& thread_id) const {
     return item.thread_id == thread_id && item.group_member.empty() && item.attempt_count == 0;
   });
   return waiting && std::none_of(active_.begin(), active_.end(), [&](const auto& entry) {
-           return !entry.second.group && entry.second.thread_id == thread_id && !queued(entry.first);
+           return !entry.second.unordered && entry.second.thread_id == thread_id && !queued(entry.first);
          });
 }
 
@@ -259,7 +260,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
   request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
   request.envelope.node_relays = NodeRelaysOf(request.thread_id);
   const bool critical = request.critical_lane;
-  const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
+  const uint64_t serial =
+      BeginActive(request.thread_id, request.message_id, request.once || !request.group_member.empty());
   if (!critical && request.relay_recipient) {
     // In a 1:1 chat messages arrive in the order they were sent: one still on its way — or queued for a retry — holds a
     // later one back; it waits in the queue, untried, and goes right after the earlier one (Finish) or with the next
@@ -306,7 +308,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
       DeliveryOutcome outcome{.thread_id = request.thread_id,
                               .message_id = request.message_id,
                               .group_member = request.group_member,
-                              .copy_device = request.copy_device};
+                              .copy_device = request.copy_device,
+                              .once = request.once};
       if (!request.relay_recipient) {
         outcome.failure = direct ? SendFailureFromDirect(direct->GetCode()) : SendFailure::NoAddress;
         outcome.detail = direct ? direct->message : "Peer has no Account ID for the relay";
@@ -329,6 +332,10 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                                                .recipient = *request.relay_recipient,
                                                .failure = sent.error(),
                                                .after = [background] {}});
+          return;
+        }
+        if (request.once) {
+          Finish(RelayFailureOutcome(std::move(outcome), *request.relay_recipient, sent.error()));
           return;
         }
         Pending pending{.envelope = request.envelope,
@@ -408,7 +415,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                                      .ok = true,
                                      .transport = MessageTransport::Direct,
                                      .group_member = request.group_member,
-                                     .copy_device = request.copy_device});
+                                     .copy_device = request.copy_device,
+                                     .once = request.once});
               return;
             }
             log().info << "direct send failed message_id=" << request.message_id
@@ -530,33 +538,41 @@ void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
 }
 
 void DeliveryOutbox::EndOverLinks(UnknownRecipient send) {
-  const auto finish = [this, send](const bool any) {
+  const auto finish = [this, send](const std::vector<std::string>& took) {
     if (!EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
-      FinishFallback(send.outcome, send.recipient, send.failure, any);
+      FinishFallback(send, took);
     }
     send.after();
   };
-  if (!TryAmpFallback(send.envelope, send.links_account,
-                      [finish](const bool any) { AppRuntime::PostWorkerNormal([finish, any] { finish(any); }); })) {
-    finish(false);
+  if (!TryAmpFallback(send.envelope, send.links_account, [finish](const std::vector<std::string>& took) {
+        AppRuntime::PostWorkerNormal([finish, took] { finish(took); });
+      })) {
+    finish({});
   }
 }
 
-void DeliveryOutbox::FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure,
-                                    const bool any) {
-  if (any) {
+void DeliveryOutbox::FinishFallback(const UnknownRecipient& send, const std::vector<std::string>& took) {
+  DeliveryOutcome outcome = send.outcome;
+  for (const RelayCopy& copy : RelayCopiesOf(send.envelope)) {
+    const std::string& device = copy.recipient_device; // empty: the account's copy, for no device by name
+    if (!device.empty() && std::find(took.begin(), took.end(), device) == took.end()) {
+      outcome.unreached_devices.push_back(device);
+    }
+  }
+  if (!took.empty()) {
     outcome.ok = true;
     outcome.transport = MessageTransport::Direct;
     Finish(std::move(outcome));
     return;
   }
-  log().warning << "relay send failed message_id=" << outcome.message_id << " peer=" << pp::logging::LogId(recipient)
-                << " err=" << relay_failure.message << " (not retried)";
-  Finish(RelayFailureOutcome(std::move(outcome), recipient, relay_failure));
+  log().warning << "relay send failed message_id=" << outcome.message_id
+                << " peer=" << pp::logging::LogId(send.recipient) << " err=" << send.failure.message
+                << " (not retried)";
+  Finish(RelayFailureOutcome(std::move(outcome), send.recipient, send.failure));
 }
 
 bool DeliveryOutbox::TryAmpFallback(const RelayEnvelope& envelope, const std::string& account_key,
-                                    std::function<void(bool any)> on_done) {
+                                    std::function<void(const std::vector<std::string>& took)> on_done) {
   const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
   if (account_key.empty() || !chat) {
     return false;
@@ -570,21 +586,26 @@ bool DeliveryOutbox::TryAmpFallback(const RelayEnvelope& envelope, const std::st
              << keys.size() << " of " << pp::logging::LogId(account_key) << "'s devices";
   // Each device gets it over its own link; done when all have answered.
   struct Gather {
-    std::atomic<size_t> left;
-    std::atomic<bool> any{false};
-    std::function<void(bool)> on_done;
+    std::mutex mutex;
+    size_t left = 0;
+    std::vector<std::string> took;
+    std::function<void(const std::vector<std::string>&)> on_done;
   };
   auto gather = std::make_shared<Gather>();
   gather->left = keys.size();
   gather->on_done = std::move(on_done);
   for (const std::string& key : keys) {
-    SendDirect(chat, key, envelope, [gather](DirectSendRoe direct) {
-      if (direct) {
-        gather->any = true;
+    SendDirect(chat, key, envelope, [gather, key](DirectSendRoe direct) {
+      {
+        std::lock_guard lock(gather->mutex);
+        if (direct) {
+          gather->took.push_back(key);
+        }
+        if (--gather->left > 0) {
+          return;
+        }
       }
-      if (gather->left.fetch_sub(1) == 1) {
-        gather->on_done(gather->any);
-      }
+      gather->on_done(gather->took); // the last answer: nobody writes it any more
     });
   }
   return true;

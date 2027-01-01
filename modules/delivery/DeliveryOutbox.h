@@ -56,6 +56,11 @@ struct DeliveryRequest {
    * the row is delivered once any is, and failed only while none is. Names the device, or "relay".
    */
   std::string copy_device;
+  /**
+   * One attempt: what fails is not queued here, and its sender decides whether it goes again. It keeps no place in its
+   * chat's order: it waits for no earlier message, and no later one waits for it.
+   */
+  bool once = false;
 };
 
 /** How a request (or its retry) ended. Reported on a worker thread, in send order per request. */
@@ -69,6 +74,7 @@ struct DeliveryOutcome {
   /** As the request's. */
   std::string group_member;
   std::string copy_device;
+  bool once = false;
   /** The relay recipient (an Account ID) the outcome is for; empty when the relay was not tried. */
   std::string relay_recipient;
   /** `failure` PaymentRequired: the recipient's initiation floor the relay named (pp_credit minor units). */
@@ -82,6 +88,11 @@ struct DeliveryOutcome {
   bool refused = false;
   /** The relay refused it for its stranger quota (the recipient has not added us): the chat is held. */
   bool stranger_quota = false;
+  /**
+   * No relay knows the recipient, and these of its devices the record had a copy for were reached over no link either.
+   * With `ok`: another device was.
+   */
+  std::vector<std::string> unreached_devices;
 };
 
 /**
@@ -198,7 +209,7 @@ private:
   /** A request's last outcome: it leaves `active_` first, then is reported as Report does. */
   void Finish(DeliveryOutcome outcome);
   /** A request starts (Send): its serial. The control lane (no thread) is not tracked. */
-  uint64_t BeginActive(const std::string& thread_id, const std::string& message_id, bool group = false);
+  uint64_t BeginActive(const std::string& thread_id, const std::string& message_id, bool unordered = false);
   /** A 1:1 message of `thread_id` sent earlier than `message_id` is still on its way or queued. Holds `mutex_`. */
   bool WaitsBehindEarlierLocked(const std::string& thread_id, const std::string& message_id) const;
   /** The lane an item keeps its order in: its 1:1 chat, or its group member in a group. */
@@ -268,13 +279,13 @@ private:
   /**
    * The relay does not know `envelope`'s recipient: over a link to each device it has a copy for (an account copy: to
    * `account_key`, the request's `amp_fallback_key`), when one can be had — then true, and `on_done` is called once
-   * every one of them has answered, with whether any took it. Delivered when one device took it; a device that did not
-   * is not tried again (FinishFallback).
+   * every one of them has answered, with the keys of those that took it. Delivered when one device took it; a device
+   * that did not is not tried again here (FinishFallback names it).
    */
   bool TryAmpFallback(const RelayEnvelope& envelope, const std::string& account_key,
-                      std::function<void(bool any)> on_done);
-  /** Its end, final: delivered over a link when `any` device took it, else the relay's failure. */
-  void FinishFallback(DeliveryOutcome outcome, const std::string& recipient, const Error& relay_failure, bool any);
+                      std::function<void(const std::vector<std::string>& took)> on_done);
+  /** Its end, final: delivered over a link when a device `took` it, else the relay's failure; and who was not reached. */
+  void FinishFallback(const UnknownRecipient& send, const std::vector<std::string>& took);
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done);
@@ -295,10 +306,11 @@ private:
   struct ActiveSend {
     int64_t started_ms = 0;
     int requests = 0;
-    /** Its chat, and its first request's serial (its place in the chat's order); a group's message keeps none. */
+    /** Its chat, and its first request's serial (its place in the chat's order). */
     std::string thread_id;
     uint64_t first_serial = 0;
-    bool group = false;
+    /** It keeps no place there: a group's message, or a request for one attempt. */
+    bool unordered = false;
   };
 
   mutable std::mutex mutex_;

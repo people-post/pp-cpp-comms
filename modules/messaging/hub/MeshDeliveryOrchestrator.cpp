@@ -257,6 +257,9 @@ void MeshDeliveryOrchestrator::WireOutbox() {
   };
   // On the worker that finished the send: the row is marked before the UI hears of it.
   ports.sent = [this](const DeliveryOutcome& outcome) {
+    if (TakeOwedOutcome(outcome)) {
+      return;
+    }
     if (!outcome.ok && outcome.retrying) {
       // The outbox tries again (a stranger quota's backoff, a relay that did not answer): the row stays queued, nothing
       // is told yet — only the outbox giving up fails it.
@@ -271,6 +274,7 @@ void MeshDeliveryOrchestrator::WireOutbox() {
       ApplyGroupMemberOutcome(outcome);
     } else {
       ApplySendOutcome(outcome);
+      NoteReach(outcome);
     }
     if (outcome.failure == SendFailure::PaymentRequired && !outcome.ok) {
       NotePaymentRequired(outcome.relay_recipient, outcome.initiation_floor);
@@ -648,7 +652,8 @@ std::optional<std::string> MeshDeliveryOrchestrator::MainDeviceOf(const std::str
 }
 
 Roe<void> MeshDeliveryOrchestrator::ResendDirectCopy(const Thread& thread, const ThreadMessage& message,
-                                                     const std::string& asker, const AccountCardDevice& device) {
+                                                     const std::string& asker, const AccountCardDevice& device,
+                                                     const CopyFor why) {
   auto identity = identity_.Get();
   if (!identity) {
     return identity.error();
@@ -667,29 +672,39 @@ Roe<void> MeshDeliveryOrchestrator::ResendDirectCopy(const Thread& thread, const
   if (!copy) {
     return copy.error();
   }
-  const std::optional<std::string> relay_recipient = RelayRecipientFor(asker);
   RelayEnvelope envelope = BuildDirectEnvelope(message, options, *sender, thread.channel, asker,
                                                {DeviceCopy(device.peer_id, std::move(*copy))}, NextRelayOrderKey());
   if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
     return signed_ok.error();
   }
-  {
-    std::lock_guard lock(asked_copies_mutex_);
-    copy_answer_gate_.Took(asker, RelayRecordBytes(envelope));
-  }
-  const bool linked = LinkedTo(device.peer_id);
-  delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
-                                          .thread_id = thread.id,
-                                          .message_id = message.id,
-                                          .amp_peer_key = linked ? device.peer_id : std::string(),
-                                          .relay_recipient = relay_recipient,
-                                          .amp_fallback_key = asker,
-                                          .copy_device = device.peer_id});
+  SendResentCopy(thread, message, asker, device.peer_id, std::move(envelope), why);
   return {};
 }
 
+void MeshDeliveryOrchestrator::SendResentCopy(const Thread& thread, const ThreadMessage& message,
+                                              const std::string& account, const std::string& device,
+                                              RelayEnvelope envelope, const CopyFor why) {
+  const bool asked = why == CopyFor::Asked;
+  if (asked) {
+    std::lock_guard lock(asked_copies_mutex_);
+    copy_answer_gate_.Took(account, RelayRecordBytes(envelope));
+  }
+  // An owed copy opens no link: it goes over the one that is up, and by relay where one is said to have a mailbox.
+  delivery_.Outbox().Send(
+      DeliveryRequest{.envelope = std::move(envelope),
+                      .thread_id = thread.id,
+                      .message_id = message.id,
+                      .amp_peer_key = LinkedTo(device) ? device : std::string(),
+                      .relay_recipient = why == CopyFor::OwedByLink ? std::nullopt : RelayRecipientFor(account),
+                      .amp_fallback_key = asked ? account : std::string(),
+                      .group_member = thread.kind == ThreadKind::Group ? account : std::string(),
+                      .copy_device = device,
+                      .once = !asked});
+}
+
 Roe<void> MeshDeliveryOrchestrator::ResendGroupCopy(const Thread& thread, const ThreadMessage& message,
-                                                    const std::string& asker, const AccountCardDevice& device) {
+                                                    const std::string& asker, const AccountCardDevice& device,
+                                                    const CopyFor why) {
   if (!thread.group_id) {
     return Error("Not a group thread");
   }
@@ -741,17 +756,7 @@ Roe<void> MeshDeliveryOrchestrator::ResendGroupCopy(const Thread& thread, const 
   if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
     return signed_ok.error();
   }
-  {
-    std::lock_guard lock(asked_copies_mutex_);
-    copy_answer_gate_.Took(asker, RelayRecordBytes(envelope));
-  }
-  delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
-                                          .thread_id = thread.id,
-                                          .message_id = message.id,
-                                          .amp_peer_key = LinkedTo(device.peer_id) ? device.peer_id : std::string(),
-                                          .relay_recipient = RelayRecipientFor(asker),
-                                          .amp_fallback_key = asker,
-                                          .group_member = asker});
+  SendResentCopy(thread, message, asker, device.peer_id, std::move(envelope), why);
   return {};
 }
 
@@ -805,6 +810,9 @@ MeshDeliveryOrchestrator::~MeshDeliveryOrchestrator() {
   if (late_) {
     late_->Stop();
   }
+  if (owed_) {
+    owed_->Stop();
+  }
 }
 
 bool MeshDeliveryOrchestrator::CardKept(const std::string& account_id) {
@@ -820,6 +828,95 @@ void MeshDeliveryOrchestrator::KeepMissedCopies(IGroupMissedStore* kept) {
                         .takes = [this](const LateCopies::Late& late) { return LateCopyTakes(late); },
                         .post = [](std::function<void()> job) { AppRuntime::PostWorkerNormal(std::move(job)); },
                         .now_ms = [] { return util::NowUnixMs(); }});
+}
+
+void MeshDeliveryOrchestrator::KeepOwedCopies(IOwedCopyStore* kept) {
+  owed_ = std::make_unique<OwedCopies>(
+      kept, store_,
+      OwedCopies::Ports{
+          .devices = [this](const std::string& account_id) { return PeerDevices(account_id); },
+          .linked = [this](const std::string& device) { return LinkedTo(device); },
+          .may_send = [this](const Thread& thread,
+                             const std::string& account_id) { return MaySendNow(thread, account_id); },
+          .send =
+              [this](const OwedCopies::Owed& owed, const OwedCopies::Way way) {
+                const CopyFor why = way == OwedCopies::Way::Link ? CopyFor::OwedByLink : CopyFor::OwedByRelay;
+                const PeerSessionKey pair = GroupE2ePayloadCodec::PairTargetKey(owed.account_id, owed.device.peer_id);
+                if (auto restarted = StartNextPairEpochIfRestored(pair); !restarted) { // as a first send
+                  return restarted;
+                }
+                return owed.thread.kind == ThreadKind::Group
+                           ? ResendGroupCopy(owed.thread, owed.message, owed.account_id, owed.device, why)
+                           : ResendDirectCopy(owed.thread, owed.message, owed.account_id, owed.device, why);
+              },
+          .post = [](std::function<void()> job) { AppRuntime::PostWorkerNormal(std::move(job)); },
+          .now_ms = [] { return util::NowUnixMs(); }});
+}
+
+OwedCopies::May MeshDeliveryOrchestrator::MaySendNow(const Thread& thread, const std::string& account_id) {
+  using May = OwedCopies::May;
+  if (thread.kind == ThreadKind::Group) {
+    const auto metadata = group_roster_.LoadMetadata(thread.group_id.value_or(std::string()));
+    const auto member = group_roster_.IsMember(thread.group_id.value_or(std::string()), account_id);
+    if (!metadata || !member) {
+      return May::NotNow; // not read
+    }
+    if (!*metadata || !*member || (*metadata)->sync_state == GroupSyncState::Removed ||
+        (*metadata)->sync_state == GroupSyncState::Dissolved) {
+      return May::Never;
+    }
+    return group_roster_sync::MaySend(**metadata) ? May::Go : May::NotNow;
+  }
+  const auto scope = public_lock_.GetKeyScope(thread.id);
+  if (!scope || !CheckDirectSendAllowed({.direct_thread = true,
+                                         .channel = thread.channel,
+                                         .peer_known = !thread.peer_identity_value.empty(),
+                                         .locked_out = *scope == PublicKeyScope::LockedOut})) {
+    return May::NotNow;
+  }
+  // A person who charges is paid by a message the sender writes, never by one that goes by itself.
+  const auto due = InitiationOffers(initiation_billing_, identity_).OfferTo(account_id);
+  return due && (!*due || (*due)->amount_minor == 0) ? May::Go : May::NotNow;
+}
+
+std::string MeshDeliveryOrchestrator::RecipientOf(const DeliveryOutcome& outcome, const Thread& thread) {
+  return !outcome.group_member.empty() ? outcome.group_member : thread.peer_identity_value;
+}
+
+bool MeshDeliveryOrchestrator::TakeOwedOutcome(const DeliveryOutcome& outcome) {
+  if (outcome.once) {
+    if (owed_) {
+      owed_->Ended(outcome.copy_device, outcome.message_id,
+                   outcome.ok        ? OwedCopies::End::Took
+                   : outcome.refused ? OwedCopies::End::Refused
+                                     : OwedCopies::End::NotNow);
+    }
+    return true;
+  }
+  if (outcome.ok && !outcome.copy_device.empty() && owed_ && owed_->Any()) {
+    if (const auto thread = store_.GetThread(outcome.thread_id); thread && *thread) {
+      owed_->Reached(RecipientOf(outcome, **thread), outcome.copy_device, outcome.message_id);
+    }
+  }
+  return false;
+}
+
+void MeshDeliveryOrchestrator::NoteReach(const DeliveryOutcome& outcome) {
+  const bool by_relay = outcome.ok && outcome.transport == MessageTransport::Relay;
+  if (!owed_ || outcome.thread_id.empty() || (!by_relay && outcome.unreached_devices.empty())) {
+    return;
+  }
+  const auto thread = store_.GetThread(outcome.thread_id);
+  if (!thread || !*thread) {
+    return;
+  }
+  const std::string account = RecipientOf(outcome, **thread);
+  if (!outcome.unreached_devices.empty()) {
+    owed_->Unreached(**thread, account, outcome.message_id, outcome.unreached_devices);
+  }
+  if (by_relay) {
+    owed_->RelayTook(account);
+  }
 }
 
 std::function<void(const RelayEnvelope& envelope, const std::string& relay_key)>
@@ -1442,6 +1539,9 @@ void MeshDeliveryOrchestrator::PurgeRetryQueueForThread(const std::string& threa
   delivery_.Outbox().PurgeThread(thread_id);
   if (late_) {
     late_->ThreadDropped(thread_id);
+  }
+  if (owed_) {
+    owed_->ThreadDropped(thread_id);
   }
 }
 
@@ -2359,6 +2459,9 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
         on_messages_changed_) {
       AppRuntime::PostUI([this]() { on_messages_changed_(); });
     }
+    if (!late) { // a late copy that went to none of the member's devices goes again whole
+      NoteReach(outcome);
+    }
     return;
   }
   if (groups_ && group_id) {
@@ -2375,6 +2478,7 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
   if (row.changed && on_messages_changed_) {
     AppRuntime::PostUI([this]() { on_messages_changed_(); });
   }
+  NoteReach(outcome);
 }
 
 namespace {
@@ -2460,6 +2564,9 @@ void MeshDeliveryOrchestrator::CancelPendingSend(const std::string& message_id) 
   delivery_.Outbox().Cancel(message_id);
   if (late_) {
     late_->Cancelled(message_id);
+  }
+  if (owed_) {
+    owed_->Cancelled(message_id);
   }
 }
 
@@ -2669,6 +2776,9 @@ void MeshDeliveryOrchestrator::SyncInboxFromWake(const bool force) {
     if (late_) {
       late_->Start();
     }
+  }
+  if (owed_) {
+    owed_->LinksUp();
   }
   delivery_.SyncInbox(force); // what the outbox holds goes again, then the inboxes are polled
 }

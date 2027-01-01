@@ -545,6 +545,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   group_roster_ = profile.rosters.get();
   invite_links_ = profile.invite_links.get();
   group_missed_ = profile.group_missed.get();
+  owed_copies_ = profile.owed_copies.get();
   group_asset_store_ = profile.group_assets.get();
   thread_prefs_ = profile.thread_prefs.get();
   thread_mentions_ = profile.thread_mentions.get();
@@ -935,6 +936,7 @@ void ConversationsHub::BuildMessagingObjects() {
   mesh_messaging_->SetContent(content_);
   mesh_messaging_->SetControlLaneSeen(control_lane_seen_);
   mesh_messaging_->KeepMissedCopies(group_missed_);
+  mesh_messaging_->KeepOwedCopies(owed_copies_);
   if (watched_cards_) {
     LateCopies* late = mesh_messaging_->Late();
     watched_cards_->Watch([late](const std::string& account) { return late->WaitsFor(account); },
@@ -2202,6 +2204,7 @@ void ConversationsHub::Shutdown() {
   group_roster_ = nullptr;
   invite_links_ = nullptr;
   group_missed_ = nullptr;
+  owed_copies_ = nullptr;
   group_asset_store_ = nullptr;
   thread_prefs_ = nullptr;
   if (inbox_) {

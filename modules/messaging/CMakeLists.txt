@@ -143,6 +143,7 @@ if(NOT PP_HEADLESS)
       hub/ConversationsFacade.cpp
       hub/MessagingCompatPorts.cpp
       hub/LateCopies.cpp
+      hub/OwedCopies.cpp
       hub/MeshDeliveryOrchestrator.cpp
       hub/QueuedResend.cpp
       hub/RecordsNetwork.cpp
