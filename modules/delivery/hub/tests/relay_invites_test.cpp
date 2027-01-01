@@ -188,6 +188,23 @@ protected:
   }
   void Deliver(Side& from, RelayInvites& to_invites, Side& to) { Deliver(from, {{&to_invites, &to}}); }
 
+  /** Ann's invite to Bob, issued and ending when it says. */
+  ThreadMessage AnnsOpening(const int64_t issued_at, const int64_t expires_at) const {
+    auto invite = SignRelayInvite(RelayInvite{.relay_id = IdOf(0x21),
+                                              .provider = ann_.me.id,
+                                              .invitee_account_id = bob_.me.id,
+                                              .issued_at = issued_at,
+                                              .expires_at = expires_at},
+                                  ann_.me.Signer());
+    EXPECT_TRUE(invite);
+    auto opening =
+        relay_invite::BuildOpening(*invite, NodeRelayLink{.peer_id = "QmAnnsRelay",
+                                                          .relay_id = IdOf(0x21),
+                                                          .addrs = {"/ip4/10.0.0.2/udp/443/adp/2/p2p/QmAnnsRelay"}});
+    EXPECT_TRUE(opening);
+    return *opening;
+  }
+
   /** Bob added Ann's relay (NodeRelaysWorkflow's part). */
   void BobAdds(const std::optional<int64_t> joined_by = std::nullopt) {
     OurNodeRelaysList list = bob_.store.List();
@@ -510,21 +527,7 @@ TEST_F(RelayInvitesTest, EachWordToAnAccountIsSignedLaterThanTheOneBeforeIt) {
 TEST_F(RelayInvitesTest, AnInviteIssuedAtTheLeastOrTheMostIsJudgedAsAnyOther) {
   constexpr int64_t kLeast = std::numeric_limits<int64_t>::min();
   constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
-  const auto opening_at = [this](const int64_t issued_at) {
-    auto invite = SignRelayInvite(RelayInvite{.relay_id = IdOf(0x21),
-                                              .provider = ann_.me.id,
-                                              .invitee_account_id = bob_.me.id,
-                                              .issued_at = issued_at,
-                                              .expires_at = kMost},
-                                  ann_.me.Signer());
-    EXPECT_TRUE(invite);
-    auto opening =
-        relay_invite::BuildOpening(*invite, NodeRelayLink{.peer_id = "QmAnnsRelay",
-                                                          .relay_id = IdOf(0x21),
-                                                          .addrs = {"/ip4/10.0.0.2/udp/443/adp/2/p2p/QmAnnsRelay"}});
-    EXPECT_TRUE(opening);
-    return *opening;
-  };
+  const auto opening_at = [this](const int64_t issued_at) { return AnnsOpening(issued_at, kMost); };
   enum class In { No, NotNoted, ByIt, ByTheLeast, ByTheMost };
   for (const int64_t issued_at : {kLeast, kLeast + 1, int64_t{0}, kMost - 1, kMost}) {
     for (const In in : {In::No, In::NotNoted, In::ByIt, In::ByTheLeast, In::ByTheMost}) {
@@ -564,6 +567,70 @@ TEST_F(RelayInvitesTest, AnInviteIssuedAtTheLeastOrTheMostIsJudgedAsAnyOther) {
     ann.OnOwnOpening(**relay_invite::Parse(opening_at(issued_at)));
     ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
     EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
+  }
+}
+
+constexpr int64_t kSkew = 5LL * 60 * 1000;
+
+// Which invite is the newest is its owner's count, and a date further ahead of this device's clock than the skew holds
+// the owner to nothing: the next invite takes its place, at the invitee and at the owner's other device.
+TEST_F(RelayInvitesTest, AnInviteDatedAheadGivesWayToTheNextOne) {
+  for (const int64_t ahead : {int64_t{0}, kSkew, kSkew + 1, 1000 * kSkew}) {
+    SCOPED_TRACE(ahead);
+    const int64_t first_at = kNow + ahead;
+    ASSERT_TRUE(bob_.store.Replace(OurNodeRelaysList{}));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    Side ann_phone(ann_.me, (dir_ / ("ann_phone_" + std::to_string(ahead))).string());
+    RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+    for (const int64_t issued_at : {first_at, kNow - 1, first_at}) {
+      ThreadMessage message = AnnsOpening(issued_at, kNow + kSkew);
+      const auto opening = relay_invite::Parse(message);
+      ASSERT_TRUE(opening && *opening);
+      ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, message));
+      ann_other.OnOwnOpening(**opening);
+      if (issued_at == kNow - 1) {
+        const int64_t kept = ahead <= kSkew ? first_at : issued_at;
+        EXPECT_EQ(bob_.store.List().InviteTo(IdOf(0x21))->invite.issued_at, kept);
+        EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21)).at(0).issued_at, kept);
+      }
+    }
+    EXPECT_EQ(bob_.store.List().InviteTo(IdOf(0x21))->invite.issued_at, first_at) << "the newer of the two";
+  }
+}
+
+// An invite lasts 90 days at most: one that states a later end is held to that from when it came, and the skew between
+// two clocks. It is kept with the invite, and the same opening again adds nothing to it.
+TEST_F(RelayInvitesTest, AnInviteIsHeldNoLongerThanAnInviteLives) {
+  constexpr int64_t kLast = kNow + kMaxRelayInviteLifetimeMs + kSkew;
+  for (const int64_t stated : {kNow + 1, kLast, kLast + 1, std::numeric_limits<int64_t>::max()}) {
+    SCOPED_TRACE(stated);
+    const int64_t end = std::min(stated, kLast);
+    bob_.now = kNow;
+    ASSERT_TRUE(bob_.store.Replace(OurNodeRelaysList{}));
+    ThreadMessage message = AnnsOpening(kNow, stated);
+    const auto opening = relay_invite::Parse(message);
+    ASSERT_TRUE(opening && *opening);
+    {
+      RelayInvites bob(bob_.store, bob_.Ports(&known_));
+      ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, message));
+    }
+    Side again(bob_.me, (dir_ / "bob").string()); // the app started again
+    RelayInvites bob(again.store, again.Ports(&known_));
+    again.now = end - 1;
+    ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, message));
+    EXPECT_EQ(bob.Pending().size(), 1u);
+    again.now = end;
+    EXPECT_TRUE(bob.Pending().empty());
+    EXPECT_EQ(bob.Join(IdOf(0x21)).error().message, RelayInvites::kInviteEnded);
+    EXPECT_TRUE(again.joined.empty());
+
+    Side ann_phone(ann_.me, (dir_ / ("ann_phone_" + std::to_string(stated))).string());
+    RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+    ann_other.OnOwnOpening(**opening);
+    ann_phone.now = end - 1;
+    EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21)).size(), 1u);
+    ann_phone.now = end;
+    EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21)).empty());
   }
 }
 
@@ -626,6 +693,7 @@ TEST_F(RelayInvitesTest, AnOlderOpeningAgainIsAppliedToTheSameEffect) {
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   const ThreadMessage first = ann_.opened[0].second;
   ann_.now += kDayMs;
+  bob_.now = ann_.now;
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "one invite per invitee: the new one";
   Deliver(ann_, bob, bob_);

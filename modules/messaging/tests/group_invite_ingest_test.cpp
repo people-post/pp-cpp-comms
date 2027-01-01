@@ -310,6 +310,49 @@ TEST(GroupInviteIngestTest, AReDeliveredInviteLeavesTheLiveInviteAlone) {
   EXPECT_TRUE(again_second.superseded_invite_cards.empty());
 }
 
+// An invite is open for a day from when it came, and the skew between two clocks, whatever end its inviter stated.
+TEST(GroupInviteIngestTest, AnInviteIsOpenNoLongerThanADayFromWhenItCame) {
+  PartyHarness invitee("invite_end", "account:bob", "account:alice");
+  constexpr int64_t kDay = 24LL * 60 * 60 * 1000;
+  constexpr int64_t kSkew = 5LL * 60 * 1000;
+  const int64_t sent_at = util::NowUnixMs();
+  uint64_t seq = 0;
+  for (const std::optional<int64_t> stated :
+       {std::optional<int64_t>(sent_at + kDay), std::optional<int64_t>(sent_at + 30 * kDay),
+        std::optional<int64_t>(std::numeric_limits<int64_t>::max()), std::optional<int64_t>()}) {
+    SCOPED_TRACE(stated ? std::to_string(*stated) : "no end");
+    GroupInvitePayload invite;
+    invite.group_id = "group:hike-" + std::to_string(++seq);
+    invite.group_title = "Weekend hike";
+    invite.inviter_identity = "account:alice";
+    invite.invitee_identity = "account:bob";
+    invite.invite_nonce = "nonce-" + std::to_string(seq);
+    invite.roster_epoch = 1;
+    invite.expires_at = stated;
+    invite.context = kGroupInviteContextLiveSession;
+    invite.call_id = "call:live";
+    auto detail = GroupMembershipCodec::EncodeInvite(invite);
+    ASSERT_TRUE(detail);
+    const int64_t before = util::NowUnixMs();
+    (void)invitee.pipeline.ProcessEnvelope(
+        invitee.MakeSystemEnvelope("group_invite", *detail, "Group invitation: Weekend hike", seq), "account:bob");
+    const int64_t after = util::NowUnixMs();
+
+    auto pending = invitee.roster.LoadPendingInvite(invite.invite_nonce);
+    ASSERT_TRUE(pending && pending->has_value());
+    ASSERT_TRUE((*pending)->expires_at);
+    if (stated == sent_at + kDay) {
+      EXPECT_EQ((*pending)->expires_at, stated) << "a day: as its inviter said";
+    } else {
+      EXPECT_GE(*(*pending)->expires_at, before + kDay + kSkew);
+      EXPECT_LE(*(*pending)->expires_at, after + kDay + kSkew);
+    }
+    EXPECT_EQ(invitee.gate.InvitesInSession("call:live", after).size(), seq);
+  }
+  EXPECT_TRUE(invitee.gate.InvitesInSession("call:live", util::NowUnixMs() + kDay + kSkew + 1).empty())
+      << "the call shows none of them any longer either";
+}
+
 // Someone met in a call (not a contact) invites us from it: kept, and shown in that call, only while we are in the call
 // with them; it stays the ordinary invite (Accept / Decline / Block on the card).
 TEST(GroupInviteIngestTest, AStrangersInviteFromOurLiveCallIsKeptAndShownInTheCall) {

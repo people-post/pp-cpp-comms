@@ -42,6 +42,11 @@ still arrives (its detail has no `invite`) is taken and dropped.
 - The opening is taken from the account the invite names as its provider, the invite checked under that account's
   kept key, naming us. It keeps the invite (`ReceivedInvite`: the invite, its link), the newest per relay, which
   `PendingRelayInvites` lists while it is live, not put off here and its relay not added.
+- An invite is live until its own `expires_at`, and no longer than 90 days and 5 minutes from when this device took it
+  (`ReceivedInvite::ends_at`; pp-specs programs/outside-time, rule 2b). One kept before `ends_at` was noted goes by its
+  own end. The newest is the one with the latest `issued_at`; a kept one whose `issued_at` is more than 5 minutes ahead
+  of this device's clock gives way to the next that comes (rule 2c). The owner's other devices keep an invite from its
+  opening row by the same two rules.
 - The invitee's row is marked as its own to answer (`to_us` in the stored payload, never on the wire) and offers two
   chat actions, `accept_node_invite` (Join) and `decline_node_invite` (Not now), each with `relay_id`, while its line
   is open.
@@ -90,8 +95,8 @@ registration is held.
 ## Stale-safe
 
 A device whose card still offers Join after a revoke (the relay told it nothing yet) asks the relay first (the pay
-status, the invite with it): `invite_required` means it no longer takes the invite, and so does an invite past its
-`expires_at`. The Join is then refused at once with `relay_invite_ended`, nothing is added, the invite is dropped and
+status, the invite with it): `invite_required` means it no longer takes the invite, and so does an invite no longer
+live here ([Receiving](#receiving)). The Join is then refused at once with `relay_invite_ended`, nothing is added, the invite is dropped and
 the line reads ended; the line of an earlier invite the account is in by stays joined while the relay is listed. A
 relay not reached does not stop the Join: adding the relay meets it there.
 

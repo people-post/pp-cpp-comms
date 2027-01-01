@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -82,6 +83,29 @@ TEST(FileOffersTest, PlacesNewestFirstOnceEachUntilTheyExpire) {
                   kNow);
   EXPECT_EQ(book.Places(kFile, kNow + FileOfferBook::kDefaultPlaceMs - 1).size(), 1u)
       << "an offer with no end lives as a link does";
+}
+
+// Whatever end an offer states, a place is kept no longer than one of its kind lives: a share link a week, a node's
+// hold 30 days, and the skew between two clocks.
+TEST(FileOffersTest, APlaceIsKeptNoLongerThanItsKindLives) {
+  constexpr int64_t kSkew = 5LL * 60 * 1000;
+  constexpr int64_t kDay = 24 * kHour;
+  struct Kind {
+    std::string relay;
+    std::string url;
+    int64_t longest_ms;
+  };
+  for (const Kind& kind : {Kind{"", "https://relay.invalid/f/1", 7 * kDay}, Kind{Relay(1).ToString(), "", 30 * kDay}}) {
+    const int64_t last = kNow + kind.longest_ms + kSkew;
+    for (const int64_t stated : {last, last + 1, std::numeric_limits<int64_t>::max()}) {
+      SCOPED_TRACE(kind.url + " " + std::to_string(stated));
+      FileOfferBook book;
+      (void)book.Take(Placed(kind.relay, kind.url, stated), kNow);
+      EXPECT_EQ(book.Places(kFile, last - 1).size(), 1u);
+      (void)book.Take(Placed(kind.relay, kind.url, stated), last - 1); // the lane brought it again
+      EXPECT_TRUE(book.Places(kFile, last).empty());
+    }
+  }
 }
 
 TEST(FileOffersTest, AnAnswerWithNoPlaceIsKeptUntilAPlaceComes) {
