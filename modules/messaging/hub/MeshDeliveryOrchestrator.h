@@ -544,6 +544,8 @@ private:
    * newer one; a card that says another price, or none, is fetched again (RecipientRelays::Refresh).
    */
   void NotePaymentRequired(const std::string& recipient, int64_t floor);
+  /** The contact of `account_id`, when there is one, to the network again: a device of it is newly proven. UI. */
+  void NoteContactOf(const std::string& account_id);
   /** After an inbound envelope: a verified sender is online (its grants). */
   void NoteVerifiedSender(const RelayEnvelope& envelope, bool sender_verified);
 

@@ -7,6 +7,7 @@
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/hub/tests/InMemoryProfileStorage.h"
 
+#include "delivery/testing/FakePeerReach.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/directory/DirectoryCodecs.h"
@@ -30,10 +31,11 @@ namespace {
 constexpr int64_t kCardAt = 1'000;
 constexpr int64_t kLater = 2'000;
 
-/** No network, but for its inbound port: the test hands the hub a peer's envelope as a link would. */
+/** No network, but for its inbound port and what its reach is told: the test hands the hub a peer's envelope as a link
+ *  would. */
 class HandingNetwork final : public RecordsNetwork {
 public:
-  explicit HandingNetwork(Ports& ports) : ports_(ports) {}
+  HandingNetwork(Ports& ports, delivery::FakePeerReach& reach) : ports_(ports), reach_(reach) {}
   void SetPorts(Ports ports) override { ports_ = std::move(ports); }
   void SetProfileDataDir(std::string dir) override { none_->SetProfileDataDir(std::move(dir)); }
   void SetContent(std::shared_ptr<CasStore> content) override { none_->SetContent(std::move(content)); }
@@ -46,8 +48,8 @@ public:
   std::shared_ptr<IChatBlobPeerClient> BlobClient() const override { return none_->BlobClient(); }
   std::shared_ptr<IChatBlobPeerService> BlobService() const override { return none_->BlobService(); }
   std::shared_ptr<delivery::IRelayLinks> RelayLinks() override { return none_->RelayLinks(); }
-  IPeerReach& Reach() override { return none_->Reach(); }
-  const IPeerReach& Reach() const override { return std::as_const(*none_).Reach(); }
+  IPeerReach& Reach() override { return reach_; }
+  const IPeerReach& Reach() const override { return reach_; }
   delivery::Audience CardAudience() const override { return none_->CardAudience(); }
   void RegisterEndpoint(const std::string& key, const std::string& at) override { none_->RegisterEndpoint(key, at); }
   void RegisterEndpoints(const std::string& key, const std::vector<std::string>& at) override {
@@ -60,19 +62,21 @@ public:
 
 private:
   Ports& ports_;
+  delivery::FakePeerReach& reach_;
   std::unique_ptr<RecordsNetwork> none_ = NoRecordsNetwork();
 };
 
 class HandingOwner final : public HubNetworkOwner {
 public:
   std::unique_ptr<RecordsNetwork> BuildRecordsNetwork(RecordsNetwork::Stores) override {
-    return std::make_unique<HandingNetwork>(ports);
+    return std::make_unique<HandingNetwork>(ports, reach);
   }
   bool Running() override { return false; }
   std::vector<std::string> PublishedAddresses() override { return {}; }
   bool AutomaticDownloadsWait() const override { return false; }
 
   RecordsNetwork::Ports ports;
+  delivery::FakePeerReach reach;
 };
 
 /** The ways a peer's message comes. */
@@ -178,6 +182,25 @@ TEST_P(DeviceProofsTest, AMessageItsDeviceSignedProvesTheDevice) {
   EXPECT_EQ(Told(), 1);
   Hand(SignedBy(bo_.device, kLater + 1));
   EXPECT_EQ(Told(), 0) << "proven already: nothing changed";
+}
+
+// A contact's addresses are booked for its proven devices, so the network is told of the contact again at the proof.
+TEST_P(DeviceProofsTest, ANewlyProvenDeviceHasItsContactNotedAgain) {
+  ASSERT_TRUE(network_.ports.proven_devices_of);
+  EXPECT_EQ(network_.ports.proven_devices_of(bo_.account_id), Names{});
+  const size_t before = network_.reach.ContactsNoted().size();
+  const auto noted = [this, before] {
+    EXPECT_TRUE(AppRuntime::DrainWorkersThenUI());
+    const Names all = network_.reach.ContactsNoted();
+    return Names(all.begin() + static_cast<std::ptrdiff_t>(before), all.end());
+  };
+  Hand(SignedBy(bo_.device, kCardAt - 1));
+  EXPECT_EQ(noted(), Names{}) << "it proved nothing";
+  Hand(SignedBy(bo_.device, kLater));
+  EXPECT_EQ(noted(), Names{"bo"});
+  EXPECT_EQ(network_.ports.proven_devices_of(bo_.account_id), Names{bo_.device.peer_id});
+  Hand(SignedBy(bo_.device, kLater + 1));
+  EXPECT_EQ(noted(), Names{"bo"}) << "proven already: not again";
 }
 
 TEST_P(DeviceProofsTest, ABlockedAccountsDroppedMessageProvesItsDeviceAndDoesNothingElse) {

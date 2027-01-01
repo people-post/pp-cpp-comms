@@ -10,7 +10,8 @@ nothing a record means.
 **What it holds:**
 
 - The records' network on the mesh (`MeshRecordsNetwork`, messaging's `RecordsNetwork` bundle): delivery's peer reach
-  (`PeerAccess`: who a key names, the dial book, the address-disclosure gate, the warm marks — `PeerWarmMarks`) and the
+  (`PeerAccess`: who a key names, the dial book, the address-disclosure gate, the warm marks — `PeerWarmMarks`; a
+  contact's device is dialed at the addresses its contact gives once it has written to us) and the
   transports on the node's ports — direct chat (`AmpDirectChatTransport`), the account cards
   (`AmpAccountCardTransport`), chat history (`AmpChatHistoryTransport`), chat blobs (`AmpChatBlobTransport`; the two
   messaging's, `PeerTransports`) — and our node relays' links (`AmpRelayLinks`: `AmpRelayTransport`, `AmpRelayWatch`,

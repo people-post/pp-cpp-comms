@@ -33,6 +33,7 @@ public:
     PeerAccess::Ports reach;
     reach.inbound = std::move(ports.inbound);
     reach.devices_of = std::move(ports.devices_of);
+    reach.proven_devices_of = std::move(ports.proven_devices_of);
     peers_.SetPorts(std::move(reach));
   }
   void SetProfileDataDir(std::string profile_data_dir) override {

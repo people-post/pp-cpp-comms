@@ -241,7 +241,7 @@ TEST(TransportSourceRulesTest, AContactsRegistrationReadsNoLinkState) {
   for (const char* read : {"PreferredMultiaddr(", "GetLinkSnapshot(", "IsConnected(", "WithIoLock", "RunOnLane"}) {
     EXPECT_FALSE(Contains(body, read)) << "NoteContact reads " << read;
   }
-  EXPECT_TRUE(Contains(body, "RegisterEndpoints(")) << "it registers";
+  EXPECT_TRUE(Contains(body, "Book(")) << "it registers";
 }
 
 // The app's status bar is drawn inside the window system's event watch during a live resize: its ports must never wait

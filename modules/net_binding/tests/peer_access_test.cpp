@@ -1,7 +1,7 @@
 // Reaching peers directly (PeerAccess): the transports serve their ports on the node and stop serving them, a key is
 // resolved to the PeerIds a port opens by (an account's devices: its kept card's, or with no card the ones named for
 // it), where peers listen reaches the dial book under the PeerId each address names (ranked, undialable hosts dropped,
-// ADP lists at once), the disclosure gate says how each PeerId may be reached, and warming marks and dials the
+// ADP lists at once; a contact's for the devices proven its account's), the disclosure gate says how each PeerId may be reached, and warming marks and dials the
 // resolved PeerIds.
 #include "net_binding/PeerAccess.h"
 
@@ -104,6 +104,7 @@ protected:
     public_ = "/ip4/203.0.113.7/udp/443/adp/2/p2p/" + bob_;
     public2_ = "/ip4/203.0.113.8/udp/443/adp/2/p2p/" + bob_;
     wildcard_ = "/ip4/0.0.0.0/udp/443/adp/2/p2p/" + bob_;
+    reach_.SetPorts(PeerAccess::Ports{.proven_devices_of = ProvenDevicesOf()});
   }
   void TearDown() override {
     reach_.Detach();
@@ -111,6 +112,9 @@ protected:
     mesh_.reset();
   }
 
+  std::function<Addrs(const std::string&)> ProvenDevicesOf() {
+    return [this](const std::string& account) { return proven_[account]; };
+  }
   bool Booked(const std::string& key) const { return mesh_->runtime_a->GetLinkSnapshot(key).has_endpoint; }
   std::optional<std::string> Preferred(const std::string& key) const {
     return mesh_->runtime_a->PreferredMultiaddr(key);
@@ -126,6 +130,8 @@ protected:
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
   std::unique_ptr<RecordingPorts> node_;
   PeerAccess reach_;
+  /** An account's devices that proved themselves its own. */
+  std::map<std::string, Addrs> proven_;
   std::string bob_;
   std::string public_;
   std::string public2_;
@@ -355,11 +361,22 @@ TEST_F(PeerAccessTest, DirectoryNodesAreBookedRankedForThisDevice) {
   EXPECT_FALSE(Booked(mesh_->peer_id_a)) << "a node with no addresses is skipped";
 }
 
-TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderTheDevicesItNames) {
+Contact ContactAt(const std::string& account, std::vector<core::DirectoryDevice> endpoints) {
+  Contact contact;
+  contact.ids = {core::ContactId{.kind = core::ContactIdKind::Account, .value = account, .primary = true}};
+  contact.remote.endpoints = std::move(endpoints);
+  return contact;
+}
+
+TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderItsProvenDevices) {
   ASSERT_TRUE(reach_.Attach(node_.get()));
-  Contact bob;
-  bob.ids = {core::ContactId{.kind = core::ContactIdKind::Account, .value = "account:bob", .primary = true}};
-  bob.remote.endpoints = {core::DirectoryDevice{.peer_id = bob_, .multiaddrs = {public2_, public_}}};
+  const Contact bob =
+      ContactAt("account:bob", {core::DirectoryDevice{.peer_id = bob_, .multiaddrs = {public2_, public_}}});
+  reach_.NoteContact(bob);
+  EXPECT_FALSE(Booked(bob_)) << "the contact names it; nothing proved it yet";
+  EXPECT_EQ(reach_.PeerIdsOf("account:bob"), (std::vector<std::string>{bob_}));
+
+  proven_["account:bob"] = {bob_};
   reach_.NoteContact(bob);
   EXPECT_EQ(Preferred(bob_), Ranked({public2_, public_}).front());
   EXPECT_FALSE(Booked("account:bob"));
@@ -369,6 +386,44 @@ TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderTheDevicesItNames) {
   nobody.multiaddrs = {public_};
   reach_.NoteContact(nobody);
   EXPECT_TRUE(reach_.PeerIdsOf("").empty());
+}
+
+// A contact's addresses are for its account's proven devices: nothing it says books an address for another PeerId.
+TEST_F(PeerAccessTest, AContactsAddressesAreBookedForItsOwnDevicesAlone) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  const std::string carol = mesh_->peer_id_a; // another PeerId
+  const std::string carols = "/ip4/203.0.113.20/udp/443/adp/2/p2p/" + carol;
+  proven_ = {{"account:bob", {bob_}}, {"account:carol", {carol}}};
+  reach_.RegisterEndpoints(bob_, {public_});
+  const core::DirectoryDevice own{.peer_id = carol, .multiaddrs = {public2_, carols}};
+  const core::DirectoryDevice stated{.peer_id = bob_, .multiaddrs = {public2_}};
+  const core::DirectoryDevice crossed{.peer_id = bob_, .multiaddrs = {carols}};
+  Contact flat = ContactAt("account:carol", {});
+  flat.multiaddrs = {public2_, carols};
+
+  reach_.NoteContact(ContactAt("account:carol", {stated, crossed}));
+  EXPECT_EQ(Preferred(bob_), public_);
+  EXPECT_FALSE(Booked(carol)) << "an address is taken under the PeerId it is stated for";
+  reach_.NoteContact(flat);
+  EXPECT_EQ(Preferred(bob_), public_);
+  EXPECT_EQ(Preferred(carol), carols) << "a list that states no PeerId: each address by the one it names";
+  reach_.NoteContact(ContactAt("account:carol", {own}));
+  EXPECT_EQ(Preferred(bob_), public_);
+  EXPECT_EQ(Preferred(carol), carols);
+}
+
+// Whoever lists them: an address registered for a PeerId is that PeerId's or nobody's.
+TEST_F(PeerAccessTest, AnAddressForAPeerIdNamesThatPeerId) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  const std::string other = mesh_->peer_id_a;
+  mesh::MeshDirectoryNode node;
+  node.peer_id = other;
+  node.multiaddrs = {public_};
+  reach_.RegisterNodeEndpoints({node});
+  reach_.RegisterRankedEndpoints(other, {public_});
+  reach_.RegisterEndpoint(other, public_);
+  EXPECT_FALSE(Booked(bob_));
+  EXPECT_FALSE(Booked(other));
 }
 
 // A peer outside the address-disclosure audience is reached only over a link already up; the audience (by its account
@@ -503,10 +558,13 @@ class AccountDevicesTest : public PeerAccessTest {
 protected:
   void SetUp() override {
     PeerAccessTest::SetUp();
-    reach_.SetPorts(PeerAccess::Ports{.inbound = {}, .devices_of = [this](const std::string& account) {
-                                        asked_.push_back(account);
-                                        return account == kBob ? devices_ : Addrs{};
-                                      }});
+    reach_.SetPorts(PeerAccess::Ports{.inbound = {},
+                                      .devices_of =
+                                          [this](const std::string& account) {
+                                            asked_.push_back(account);
+                                            return account == kBob ? devices_ : Addrs{};
+                                          },
+                                      .proven_devices_of = ProvenDevicesOf()});
     ASSERT_TRUE(reach_.Attach(node_.get()));
     other_ = mesh_->peer_id_a; // another PeerId, with no link to it
     other_addr_ = "/ip4/203.0.113.20/udp/443/adp/2/p2p/" + other_;
@@ -567,12 +625,9 @@ TEST_F(AccountDevicesTest, ANewDeviceIsPickedOnceTheCardThatListsItIsKept) {
   EXPECT_EQ(reach_.LinkOf(kBob).device, bob_);
 }
 
-// A PeerId is itself alone: an address registered under it that names another PeerId is booked under that one, and a
-// link to it is not a link to the first.
+// A PeerId is itself alone: a link to another is not a link to it.
 TEST_F(AccountDevicesTest, APeerIdNamesItselfAlone) {
   devices_ = {bob_};
-  reach_.RegisterEndpoints(other_, {public_});
-  EXPECT_EQ(Preferred(bob_), public_);
   Link();
   EXPECT_EQ(reach_.PeerIdsOf(other_), (Addrs{other_}));
   EXPECT_FALSE(reach_.Linked(other_));
