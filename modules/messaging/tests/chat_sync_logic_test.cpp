@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <optional>
 #include <vector>
 #include "messaging/types/Names.h"
@@ -24,7 +25,6 @@ TEST(ChatSyncLogicTest, WhatEachSyncAsksFor) {
   EXPECT_EQ(chat_sync::KnownGap(state), std::nullopt) << "not in Gap";
   state.phase = PeerSyncPhase::Gap;
   EXPECT_EQ(chat_sync::KnownGap(state), (SeqRange{45, 49}));
-  EXPECT_EQ(chat_sync::TailMinSeq(state), std::optional<uint64_t>(45)) << "the missing ones first";
   state.contiguous_peer_seq = 49;
   EXPECT_EQ(chat_sync::KnownGap(state), std::nullopt) << "only the newest is past the run";
 
@@ -82,21 +82,34 @@ TEST(ChatSyncLogicTest, APageIsPutInTheOrderItIsTaken) {
 }
 
 TEST(ChatSyncLogicTest, TheNextPageStartsPastTheRunThePageMoved) {
+  using Seq = std::optional<uint64_t>;
   ChatHistoryRequest request;
   PeerSyncState state;
   state.contiguous_peer_seq = 9;
   EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "no lower bound: not a sync going up";
-  request.min_sender_seq = 5;
-  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::optional<uint64_t>(10));
+
+  // What follows a number.
+  request.min_sender_seq = 9;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), Seq(10));
   EXPECT_EQ(chat_sync::NextPageMin(request, state, false), std::nullopt) << "no more";
+  state.phase = PeerSyncPhase::Gap;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "one is missing below what the page brought";
+  state.phase = PeerSyncPhase::Ok;
+  request.min_sender_seq = 10;
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the page did not move the run";
+  state.contiguous_peer_seq = std::numeric_limits<uint64_t>::max();
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "no number after the last";
+
+  // A gap's range.
+  state.contiguous_peer_seq = 9;
+  state.phase = PeerSyncPhase::Gap;
+  request.min_sender_seq = 5;
   request.max_sender_seq = 10;
-  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::optional<uint64_t>(10));
+  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), Seq(10));
   request.max_sender_seq = 9;
   EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the range is done";
-  request.max_sender_seq.reset();
-  request.min_sender_seq = 9;
-  EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::optional<uint64_t>(10));
   request.min_sender_seq = 10;
+  request.max_sender_seq = 30;
   EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the page did not move the run";
 }
 

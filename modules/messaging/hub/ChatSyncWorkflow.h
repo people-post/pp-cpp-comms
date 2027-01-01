@@ -38,12 +38,13 @@ public:
   Roe<ChatSyncResult> FetchChatTargetMessages(const std::string& thread_id, ChatHistoryRequest request);
   void FetchChatTargetMessagesAsync(const std::string& thread_id, ChatHistoryRequest request,
                                     std::function<void(Roe<ChatSyncResult>)> on_done);
+  /** The known gap, then what follows the newest message held: in a private chat only once nothing before is missing. */
   Roe<ChatSyncResult> TailSync(const std::string& thread_id);
   void TailSyncAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   Roe<ChatSyncResult> RepairGap(const std::string& thread_id, uint64_t gap_min, uint64_t gap_max);
   void RepairGapAsync(const std::string& thread_id, uint64_t gap_min, uint64_t gap_max,
                       std::function<void(Roe<ChatSyncResult>)> on_done);
-  /** Tail + known gap repair + one older-history page when applicable. */
+  /** TailSync, then one older-history page when applicable. */
   Roe<ChatSyncResult> UserInitiatedSync(const std::string& thread_id);
   void UserInitiatedSyncAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   /** Gap banner: repair known gap range only (not unsent outbox). */
@@ -82,6 +83,8 @@ private:
                     std::function<void(Roe<ChatSyncResult>)> on_done, size_t pages = 0, ChatSyncResult taken = {});
   Roe<ChatSyncResult> RepairKnownGap(const std::string& thread_id);
   void RepairKnownGapAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
+  void FollowNewestAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done,
+                         ChatSyncResult taken);
   void MergeSyncResult(ChatSyncResult& aggregate, const ChatSyncResult& partial) const;
   void AdvanceContiguousThroughStoredSeqs(const std::string& thread_id, uint32_t session_epoch);
   Roe<ChatHistoryRequest> BuildRequest(const Thread& thread, uint32_t session_epoch, uint64_t history_floor_seq,

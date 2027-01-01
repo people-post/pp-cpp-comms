@@ -382,54 +382,68 @@ Roe<ChatSyncResult> ChatSyncWorkflow::TailSync(const std::string& thread_id) {
 }
 
 void ChatSyncWorkflow::TailSyncAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done) {
-  auto thread = store_.GetThread(thread_id);
-  if (!thread || !*thread) {
-    if (on_done) {
-      on_done(Error("Thread not found"));
-    }
-    return;
-  }
-  auto session_epoch = store_.GetChatTargetSessionEpoch(thread_id);
-  if (!session_epoch) {
-    if (on_done) {
-      on_done(session_epoch.error());
-    }
-    return;
-  }
-  auto sync_state = store_.GetPeerSyncState(thread_id, *session_epoch);
-  if (!sync_state) {
-    if (on_done) {
-      on_done(sync_state.error());
-    }
-    return;
-  }
-  if (sync_state->phase == PeerSyncPhase::Compromised) {
-    if (on_done) {
-      on_done(Error("Sync disabled while thread is compromised"));
-    }
-    return;
-  }
-
-  auto request = BuildRequest(**thread, *session_epoch, sync_state->history_floor_seq,
-                              chat_sync::TailMinSeq(*sync_state), std::nullopt, kDefaultTailSyncLimit, "desc");
-  if (!request) {
-    if (on_done) {
-      on_done(request.error());
-    }
-    return;
-  }
   auto finish = [on_done = std::move(on_done)](Roe<ChatSyncResult> value) {
     if (on_done) {
       on_done(std::move(value));
     }
   };
-  if (!request->min_sender_seq) {
-    // Nothing held and nothing cleared: the newest page; the older ones come by scrolling up.
-    FetchChatTargetMessagesAsync(thread_id, *request, std::move(finish));
+  RepairKnownGapAsync(thread_id, [this, thread_id, finish = std::move(finish)](Roe<ChatSyncResult> gap) mutable {
+    if (!gap) {
+      finish(gap.error());
+      return;
+    }
+    FollowNewestAsync(thread_id, std::move(finish), *gap);
+  });
+}
+
+void ChatSyncWorkflow::FollowNewestAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done,
+                                         ChatSyncResult taken) {
+  auto thread = store_.GetThread(thread_id);
+  if (!thread || !*thread) {
+    on_done(Error("Thread not found"));
     return;
   }
-  request->order = "asc"; // what follows comes oldest first, each message after the last one held
-  FetchUpAsync(thread_id, *request, std::move(finish));
+  auto session_epoch = store_.GetChatTargetSessionEpoch(thread_id);
+  if (!session_epoch) {
+    on_done(session_epoch.error());
+    return;
+  }
+  auto sync_state = store_.GetPeerSyncState(thread_id, *session_epoch);
+  if (!sync_state) {
+    on_done(sync_state.error());
+    return;
+  }
+  if (sync_state->phase == PeerSyncPhase::Compromised) {
+    on_done(Error("Sync disabled while thread is compromised"));
+    return;
+  }
+  // A private chat's messages are taken in turn: what follows only once nothing before it is missing.
+  const bool in_turn = (*thread)->channel == ThreadChannel::E2e;
+  if (in_turn && sync_state->phase == PeerSyncPhase::Gap) {
+    on_done(taken);
+    return;
+  }
+
+  auto request = BuildRequest(**thread, *session_epoch, sync_state->history_floor_seq,
+                              chat_sync::TailMinSeq(*sync_state), std::nullopt, kDefaultTailSyncLimit, "asc");
+  if (!request) {
+    on_done(request.error());
+    return;
+  }
+  if (!in_turn || !request->min_sender_seq) {
+    // A public chat, or nothing held and nothing cleared: the newest page.
+    request->order = "desc";
+    FetchChatTargetMessagesAsync(thread_id, *request,
+                                 [this, taken, on_done = std::move(on_done)](Roe<ChatSyncResult> page) mutable {
+                                   if (page) {
+                                     MergeSyncResult(taken, *page);
+                                     page = taken;
+                                   }
+                                   on_done(std::move(page));
+                                 });
+    return;
+  }
+  FetchUpAsync(thread_id, *request, std::move(on_done), 0, taken);
 }
 
 Roe<ChatSyncResult> ChatSyncWorkflow::RepairGap(const std::string& thread_id, const uint64_t gap_min,
@@ -627,39 +641,25 @@ Roe<ChatSyncResult> ChatSyncWorkflow::UserInitiatedSync(const std::string& threa
 
 void ChatSyncWorkflow::UserInitiatedSyncAsync(const std::string& thread_id,
                                               std::function<void(Roe<ChatSyncResult>)> on_done) {
-  auto aggregate = std::make_shared<ChatSyncResult>();
-  TailSyncAsync(
-      thread_id, [this, thread_id, aggregate, on_done = std::move(on_done)](Roe<ChatSyncResult> tail) mutable {
-        if (!tail) {
-          if (on_done) {
-            on_done(tail.error());
-          }
-          return;
-        }
-        MergeSyncResult(*aggregate, *tail);
-        RepairKnownGapAsync(thread_id, [this, thread_id, aggregate,
-                                        on_done = std::move(on_done)](Roe<ChatSyncResult> gap) mutable {
-          if (!gap) {
-            if (on_done) {
-              on_done(gap.error());
-            }
-            return;
-          }
-          MergeSyncResult(*aggregate, *gap);
-          ScrollBackfillAsync(thread_id, [this, aggregate, on_done = std::move(on_done)](Roe<ChatSyncResult> older) {
-            if (!older) {
-              if (on_done) {
-                on_done(older.error());
-              }
-              return;
-            }
-            MergeSyncResult(*aggregate, *older);
-            if (on_done) {
-              on_done(*aggregate);
-            }
-          });
-        });
-      });
+  auto finish = [on_done = std::move(on_done)](Roe<ChatSyncResult> value) {
+    if (on_done) {
+      on_done(std::move(value));
+    }
+  };
+  TailSyncAsync(thread_id, [this, thread_id, finish = std::move(finish)](Roe<ChatSyncResult> tail) mutable {
+    if (!tail) {
+      finish(tail.error());
+      return;
+    }
+    ScrollBackfillAsync(thread_id, [this, tail = *tail, finish = std::move(finish)](Roe<ChatSyncResult> older) mutable {
+      if (!older) {
+        finish(older.error());
+        return;
+      }
+      MergeSyncResult(tail, *older);
+      finish(tail);
+    });
+  });
 }
 
 Roe<ChatSyncResult> ChatSyncWorkflow::RetryGapSync(const std::string& thread_id) {

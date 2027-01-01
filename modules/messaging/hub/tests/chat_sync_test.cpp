@@ -84,8 +84,9 @@ public:
 
 class SyncTestHarness {
 public:
-  explicit SyncTestHarness(const std::string& suffix)
+  explicit SyncTestHarness(const std::string& suffix, ThreadChannel chat = ThreadChannel::E2e)
       : data_dir(std::filesystem::temp_directory_path() / ("pp_comms_chat_sync_" + suffix)),
+        channel(chat),
         store(),
         identity(data_dir.string(), "test"),
         psk_store(store),
@@ -119,7 +120,7 @@ public:
     DirectChatTarget target;
     target.peer_identity_kind = "account";
     target.peer_identity_value = "account:peer";
-    target.channel = ThreadChannel::E2e;
+    target.channel = channel;
 
     auto created = store.FindOrCreateDirectThread(target, "contact-peer", "Peer");
     if (!created) {
@@ -159,7 +160,7 @@ public:
     envelope.message_id = "peer-msg-" + std::to_string(seq);
     envelope.sender_contact_id = "account:peer";
     envelope.route.kind = "direct";
-    envelope.route.channel = ThreadChannel::E2e;
+    envelope.route.channel = channel;
 
     const auto master = HexToBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
     if (!master) {
@@ -167,7 +168,7 @@ public:
     }
     E2eEncryptParams params;
     params.text = text;
-    params.channel = CryptoChannel::E2e;
+    params.channel = channel == ThreadChannel::E2e ? CryptoChannel::E2e : CryptoChannel::E2ePublic;
     params.peer_contact_id = local_account_id;
     params.sender_contact_id = "account:peer";
     params.message_id = envelope.message_id;
@@ -183,7 +184,7 @@ public:
     envelope.session_epoch = 1;
     envelope.timestamp = static_cast<int64_t>(seq);
     envelope.stream_key =
-        BuildCanonicalRelayStreamKey(local_account_id, "account:peer", ThreadChannel::E2e, envelope.session_epoch);
+        BuildCanonicalRelayStreamKey(local_account_id, "account:peer", channel, envelope.session_epoch);
     test::SignEnvelopeAs(peer, envelope);
     return envelope;
   }
@@ -214,6 +215,7 @@ public:
   }
 
   std::filesystem::path data_dir;
+  ThreadChannel channel;
   HookedStore store;
   IdentityStore identity;
   InMemoryPeerSessions psk_store;
@@ -1103,4 +1105,74 @@ TEST(ChatSyncTest, WithAGapOpeningTheChatTakesTheMissingOnesFirst) {
   const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
   EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
   EXPECT_EQ(state.contiguous_peer_seq, kSent);
+}
+
+// A hole that nobody can fill: in a private chat the missing ones come first, and nothing past the newest message is
+// asked for while one is missing.
+TEST(ChatSyncTest, AHoleNobodyCanFillStaysAGapInAPrivateChat) {
+  SyncTestHarness harness("hole_private");
+  harness.SeedPeerSeq(1, "one");
+  const auto peer = std::make_shared<ShortPages>(50);
+  peer->SetPeerReachable("account:peer");
+  for (uint64_t seq = 3; seq <= 80; ++seq) {
+    peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  ASSERT_TRUE(harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(20, "text"), harness.local_account_id)
+                  .persisted);
+  harness.sync.SetPeerHistoryClient(peer);
+  std::vector<uint64_t> held = SeqsFromTo(3, 20);
+  held.insert(held.begin(), 1);
+  for (int opening = 0; opening < 2; ++opening) {
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+    EXPECT_EQ(state.phase, PeerSyncPhase::Gap) << "2 is still missing";
+    EXPECT_EQ(state.loaded_max_seq, 20u);
+    EXPECT_EQ(HeldSeqs(harness), held);
+  }
+}
+
+// Opening a public chat takes its newest page, whatever is missing below it: its copies are numbered by the sending
+// device and leave the account's numbering where it is, and a gap kept in that one holds nothing up.
+TEST(ChatSyncTest, OpeningAPublicChatTakesItsNewestPageOverAHole) {
+  for (const bool gap_kept : {false, true}) {
+    SCOPED_TRACE(gap_kept ? "a gap in the account's numbering" : "nothing in the account's numbering");
+    SyncTestHarness harness("hole_public", ThreadChannel::E2ePublic);
+    std::vector<uint64_t> held = SeqsFromTo(40, 99);
+    held.insert(held.begin(), 1);
+    for (const uint64_t seq : held) {
+      if (gap_kept) {
+        harness.SeedPeerSeq(seq, "text");
+      } else {
+        ASSERT_TRUE(
+            harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(seq, "text"), harness.local_account_id)
+                .persisted);
+      }
+    }
+    PeerSyncState kept = DefaultPeerSyncState();
+    if (gap_kept) {
+      kept.contiguous_peer_seq = 1;
+      kept.loaded_min_seq = 1;
+      kept.loaded_max_seq = 99;
+      kept.phase = PeerSyncPhase::Gap;
+      ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, kept));
+    }
+    EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->loaded_max_seq, kept.loaded_max_seq);
+
+    const auto peer = std::make_shared<MockChatHistoryPeerClient>();
+    peer->SetPeerReachable("account:peer");
+    peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(2, "text")); // in the hole: asked for with the gap only
+    for (uint64_t seq = 100; seq <= 160; ++seq) {
+      peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+    }
+    harness.sync.SetPeerHistoryClient(peer);
+    const auto taken = harness.sync.TailSync(harness.thread.id);
+    ASSERT_TRUE(taken) << taken.error().message;
+    EXPECT_EQ(taken->ingested, gap_kept ? 51u : 50u);
+    if (gap_kept) {
+      held.insert(held.begin() + 1, 2);
+    }
+    const std::vector<uint64_t> newest = SeqsFromTo(111, 160);
+    held.insert(held.end(), newest.begin(), newest.end());
+    EXPECT_EQ(HeldSeqs(harness), held);
+  }
 }

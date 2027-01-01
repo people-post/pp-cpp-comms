@@ -15,9 +15,6 @@ std::optional<uint64_t> TailMinSeq(const PeerSyncState& state) {
   if (state.loaded_max_seq == 0) {
     return std::nullopt;
   }
-  if (state.phase == PeerSyncPhase::Gap) {
-    return state.contiguous_peer_seq + 1;
-  }
   return state.loaded_max_seq + 1;
 }
 
@@ -73,11 +70,12 @@ void PutInOrder(std::vector<RelayEnvelope>& messages, const bool older) {
 
 std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state,
                                     const bool has_more) {
-  if (!has_more || !request.min_sender_seq || state.contiguous_peer_seq < *request.min_sender_seq ||
-      (request.max_sender_seq && state.contiguous_peer_seq >= *request.max_sender_seq)) {
+  if (!has_more || !request.min_sender_seq) {
     return std::nullopt;
   }
-  return state.contiguous_peer_seq + 1;
+  const uint64_t next = state.contiguous_peer_seq + 1;
+  const bool done = request.max_sender_seq ? next > *request.max_sender_seq : state.phase == PeerSyncPhase::Gap;
+  return next > *request.min_sender_seq && !done ? std::optional<uint64_t>(next) : std::nullopt;
 }
 
 bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncState& state) {

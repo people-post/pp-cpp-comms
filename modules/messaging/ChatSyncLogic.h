@@ -30,10 +30,7 @@ struct SeqRange {
 /** Whose sender sequences the thread counts: its first participant, else the peer. */
 std::string SeqOwner(const Thread& thread);
 
-/**
- * A tail sync asks for what follows the newest loaded message, and while messages before it are missing for what follows
- * the contiguous run, so that they come first (all, when none is loaded).
- */
+/** A tail sync asks for what follows the newest loaded message (all, when none is loaded). */
 std::optional<uint64_t> TailMinSeq(const PeerSyncState& state);
 
 /** The known gap: between the contiguous run and the newest loaded message, while in Gap. */
@@ -63,8 +60,9 @@ void PutInOrder(std::vector<RelayEnvelope>& messages, bool older);
 
 /**
  * Where a sync that goes up from a number asks on after a page: past the contiguous run. None when the answer has no
- * more, the range is done, or the page did not move the run past its lower bound: an answerer that always has more
- * without bringing what was asked for is asked once.
+ * more, the range is done, the page left one missing below the newest it brought (no upper bound: the gap is its own
+ * ask), or the run did not get past the lower bound: an answerer that always has more without bringing what was asked
+ * for is asked once.
  */
 std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state, bool has_more);
 
