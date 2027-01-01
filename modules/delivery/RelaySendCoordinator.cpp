@@ -30,17 +30,6 @@ bool IsNetworkCode(const Error& failure, const Err::Network code) {
   return AppError::CategoryOf(failure) == ErrorCategory::Network && static_cast<Err::Network>(failure.code) == code;
 }
 
-/**
- * The relay could not be reached or failed itself (a transport failure, a timeout, a 5xx): the next relay is tried
- * and this one is remembered as failed. A refusal the relay made on purpose is the send's answer.
- */
-bool RelayFailedItself(const Error& failure) {
-  return AppError::CategoryOf(failure) == ErrorCategory::Network &&
-         !IsNetworkCode(failure, Err::Network::HttpRejected) &&
-         !IsNetworkCode(failure, Err::Network::RecipientNotRegistered) &&
-         !IsNetworkCode(failure, Err::Network::PaymentRequired);
-}
-
 bool IsAuthCode(const Error& failure, const Err::Auth code) {
   return AppError::CategoryOf(failure) == ErrorCategory::Auth && static_cast<Err::Auth>(failure.code) == code;
 }
@@ -241,7 +230,7 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   if (IsAuthCode(failure, Err::Auth::RelayIdentityMismatch) || IsAuthCode(failure, Err::Auth::RelayIdentityTaken)) {
     return Try::Skipped; // nothing is signed for it until the person accepts its identity
   }
-  if (RelayFailedItself(failure)) {
+  if (RelayFailedItself(failure)) { // the next relay is tried; a refusal made on purpose is the send's answer
     health_.NoteFailed(relay.origin, Now());
     log().warning << "relay send: " << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin)) << " failed ("
                   << failure.message << "); the next relay of the list";
@@ -458,7 +447,7 @@ Roe<void> RelaySendCoordinator::Send(const RelayEnvelope& envelope) {
   const bool every = mode == DeliveryMode::All;
   const std::vector<AccountCardRelay> tried = ListFor(recipient, to_self);
   Pass first = SendAlong(tried, envelope, every);
-  if (copies) {
+  if (copies && !(envelope.node_relays && envelope.node_relays->Taken())) { // not again where one has it
     SendAmpCopies(recipient, mode, envelope);
   }
   if (first.against_the_card && !to_self) {

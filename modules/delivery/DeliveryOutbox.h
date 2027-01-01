@@ -107,8 +107,10 @@ struct DeliveryOutcome {
  *
  * A message whose recipient no https relay knows ends with the recipient's node relays' answer, when it left a copy with
  * them: delivered when one took it (pp-specs contracts/relay/CARD_ENTRIES.md § delivery), else as with no node relay,
- * over links (EndUnknownRecipient). The control lane waits for no such answer: its records have no row, and nothing
- * reads how they end.
+ * over links (EndUnknownRecipient). So does one whose https relays failed themselves (RelayFailedItself), or that has
+ * none to go to (NoRelayToAsk), but for what follows: delivered when a node relay took it, and its chat goes on, while
+ * the tries it has left at relays that failed go on quietly (Quiet); else queued as with no node relay. The control
+ * lane waits for no such answer: its records have no row, and nothing reads how they end.
  *
  * Thread-safe. The outcome handler runs on a worker: the owner updates its rows there, before it
  * tells the UI, so a retract or cancel cannot race the mark.
@@ -131,7 +133,8 @@ public:
    * Send what is queued again (when the inbox is synced: the relay is likely reachable) — only `only_thread`'s when
    * named. In the order the messages were first sent, one after another per 1:1 chat (or group member): an item not
    * due, or failing and queued again, holds back the later ones of its chat (they arrive in the order sent).
-   * A record of one copy goes over a link to whom it is for first; one of several copies goes by the relay.
+   * A record of one copy goes over a link to whom it is for first; one of several copies goes by the relay. The quiet
+   * tries (Quiet) go beside them, when no thread is named.
    */
   void Retry(const std::string& only_thread = {});
   /**
@@ -160,13 +163,20 @@ public:
   /** How long a direct (Amp) send may go unanswered before it counts as a retryable failure (tests: shorter). */
   void SetDirectSendTimeoutForTest(const std::chrono::milliseconds timeout) { direct_send_timeout_ = timeout; }
   /**
-   * How long a message whose recipient no https relay knows waits for the recipient's node relays' answer: room for one
-   * relay's identity check and its answer, each at its own deadline (AmpRelayTransport), and a little more. A relay that
-   * takes it later than that, asked after others that did not answer, leaves the message failed; sent again, it goes to
-   * that relay first (RelayHealth).
+   * How long a message no https relay took waits for the recipient's node relays' answer: room for one relay's identity
+   * check and its answer, each at its own deadline (AmpRelayTransport), and a little more. A relay that takes it later
+   * than that, asked after others that did not answer, leaves the message failed or queued; sent again, it goes to that
+   * relay first (RelayHealth).
    */
   static constexpr std::chrono::milliseconds kNodeRelayAnswerWait{20000};
   void SetNodeRelayAnswerWaitForTest(const std::chrono::milliseconds wait) { node_relay_answer_wait_ = wait; }
+  /**
+   * How long after a node relay took a message its quiet tries (Quiet) go on. All they still bring is the copy with the
+   * wake. An hour, a judgement: long enough for a relay that restarts or a network that comes back; after it the
+   * recipient has most likely had the message, and a wake for it is only noise.
+   */
+  static constexpr std::chrono::milliseconds kQuietTriesWindow{60 * 60 * 1000};
+  void SetQuietTriesWindowForTest(const std::chrono::milliseconds window) { quiet_tries_window_ = window; }
   /** How many messages are remembered as cancelled (tests: the record stays bounded). */
   size_t CancelledCountForTest() const {
     std::lock_guard lock(mutex_);
@@ -196,6 +206,24 @@ private:
     int64_t control_window_ms = 0;
   };
 
+  /**
+   * A message a node relay took while the https relays failed themselves: what is left of its tries, for the copy with
+   * the wake that only they serve. Its request has ended, delivered, and nothing of this is told, however it ends. It
+   * goes with the recipient's grant or not at all, so it takes nothing of what the recipient allows a stranger, and no
+   * answer but the relays' failure brings another try (QuietTryAgain). It holds nothing up, a cancel drops it, and it
+   * ends with kQuietTriesWindow. In memory only: none after a restart.
+   */
+  struct Quiet {
+    RelayEnvelope envelope;
+    std::string thread_id;
+    std::string message_id;
+    /** Its request's, which no other has. */
+    uint64_t serial = 0;
+    int attempt_count = 0;
+    /** When the node relay took it (util::NowUnixMs: a device's sleep counts, which the monotonic clock may leave out). */
+    int64_t taken_ms = 0;
+  };
+
   /** A control-lane retry waiting on its timer: the item it sends (taken by the timer, or by ReleaseHeldFor). */
   struct ControlRetry {
     uint64_t timer_id = 0;
@@ -213,6 +241,12 @@ private:
   uint64_t BeginActive(const std::string& thread_id, const std::string& message_id, bool unordered = false);
   /** A 1:1 message of `thread_id` sent earlier than `message_id` is still on its way or queued. Holds `mutex_`. */
   bool WaitsBehindEarlierLocked(const std::string& thread_id, const std::string& message_id) const;
+  /**
+   * The 1:1 chats with a message on its way that is not among `queued`, and the first such one's serial: a retry leaves
+   * the later ones be (its end sends them, Finish). Not a group's: a member's messages are first sent without waiting
+   * for each other (BeginActive, `unordered`), and the member takes them in whatever order they come. Holds `mutex_`.
+   */
+  std::unordered_map<std::string, uint64_t> UnderWayLocked(const std::vector<Pending>& queued) const;
   /** The lane an item keeps its order in: its 1:1 chat, or its group member in a group. */
   static std::string OrderLane(const Pending& item);
   /** What one Retry sends again, one item after another; no other batch runs its lanes meanwhile. */
@@ -272,6 +306,37 @@ private:
    */
   void EndUnknownRecipient(UnknownRecipient send);
   void EndOverLinks(UnknownRecipient send);
+  /** An attempt no https relay took, its copy left with the recipient's node relays. */
+  struct NodeRelayWait {
+    std::shared_ptr<NodeRelayAnswer> node_relays;
+    uint64_t serial = 0;
+    /** The request's part of the outcome (no result yet), and the recipient. */
+    DeliveryOutcome outcome;
+    std::string recipient;
+    /** One took it, before its end is told; may be empty. */
+    std::function<void()> taken;
+    /** None did, or none answered: what ends the attempt then. */
+    std::function<void()> not_taken;
+    /** Once it ended delivered, or was cancelled. */
+    std::function<void()> after;
+  };
+  /** Their answer, for node_relay_answer_wait_ at most, and then one of its ends, on a worker. */
+  void WaitForNodeRelays(NodeRelayWait wait);
+  /**
+   * Whether an attempt that ended in `failure` waits for them: the https relays failed themselves, or there is none, and
+   * the node relays were asked.
+   */
+  static bool NodeRelaysMayHaveIt(const RelayEnvelope& envelope, const Error& failure);
+  /** A first send's end in `failure`: queued for a retry, or failed. */
+  void EndFirstTry(const DeliveryRequest& request, uint64_t serial, const Error& failure);
+  /** A queued item's try ended in `failure`: back into `batch` for a later retry, its lane behind it, or failed. */
+  void EndRetry(RetryBatch& batch, Pending item, const Error& failure);
+  /** Its tries left are quiet ones from now on, unless it was cancelled. */
+  void KeepQuiet(Quiet item);
+  /** One quiet try of each there is now, unless an earlier round still runs. */
+  void TryQuiets();
+  /** The round's item `at`, and then the next one. Blocking (a relay send). */
+  void TryQuiet(const std::shared_ptr<const std::vector<uint64_t>>& round, size_t at);
   /**
    * `on_done` with the first of the answer given to the function returned and, `limit` from now, `late()`; whatever
    * comes second is dropped.
@@ -302,6 +367,7 @@ private:
   /** A direct send's answer is waited for this long (the transport's own deadline is a few seconds). */
   std::chrono::milliseconds direct_send_timeout_{30000};
   std::chrono::milliseconds node_relay_answer_wait_ = kNodeRelayAnswerWait;
+  std::chrono::milliseconds quiet_tries_window_ = kQuietTriesWindow;
   std::atomic<IRelayClient*> relay_{nullptr};
   std::function<void(const DeliveryOutcome&)> on_outcome_;
   std::function<bool(const std::string&)> paused_;
@@ -318,6 +384,9 @@ private:
 
   mutable std::mutex mutex_;
   std::vector<Pending> queue_;
+  std::vector<Quiet> quiet_;
+  /** A round of quiet tries is on (TryQuiets). */
+  bool quiet_round_ = false;
   /** By message id (SendStartedMs). */
   std::unordered_map<std::string, ActiveSend> active_;
   /** Order lanes a retry batch is sending now: another batch leaves them alone. */

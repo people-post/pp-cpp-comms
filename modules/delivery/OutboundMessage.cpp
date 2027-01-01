@@ -413,6 +413,22 @@ bool RelayRefusedForGood(const Error& failure) {
   return IsNetworkCode(failure, Err::Network::HttpRejected);
 }
 
+bool RelayFailedItself(const Error& failure) {
+  return AppError::CategoryOf(failure) == ErrorCategory::Network &&
+         !IsNetworkCode(failure, Err::Network::HttpRejected) &&
+         !IsNetworkCode(failure, Err::Network::RecipientNotRegistered) &&
+         !IsNetworkCode(failure, Err::Network::PaymentRequired);
+}
+
+bool NoRelayToAsk(const Error& failure) {
+  return AppError::CategoryOf(failure) == ErrorCategory::Config &&
+         static_cast<Err::Config>(failure.code) == Err::Config::MissingKey;
+}
+
+bool QuietTryAgain(const int attempts, const Error& failure) {
+  return RelayFailedItself(failure) && attempts < kMaxOutboxRetryAttempts;
+}
+
 bool RelayRecipientNotRegistered(const Error& failure) {
   return IsNetworkCode(failure, Err::Network::RecipientNotRegistered);
 }

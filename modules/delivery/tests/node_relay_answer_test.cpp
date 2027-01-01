@@ -1,6 +1,7 @@
 // A message whose recipient no https relay knows ends with the recipient's node relays' answer: delivered when one took
-// it (pp-specs contracts/relay/CARD_ENTRIES.md § delivery), else over links as with no node relay. Any other send, and
-// the control lane, waits for no such answer.
+// it (pp-specs contracts/relay/CARD_ENTRIES.md § delivery), else over links as with no node relay. One whose https relays
+// failed themselves does too, and is queued when no node relay took it; when one did, the tries it has left go on
+// quietly. Any other send, and the control lane, waits for no such answer.
 
 #include "delivery/NodeRelayAnswer.h"
 
@@ -13,12 +14,17 @@
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/error/AppError.h"
 #include "core/net/OrgBackendClients.h"
+#include "delivery/OutboundMessage.h"
+#include "delivery/DeliveryRowMark.h"
+#include "delivery/testing/InMemoryDeliveryStores.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -52,8 +58,15 @@ public:
     next_.push_back(std::move(refusal));
   }
   Roe<void> Send(const RelayEnvelope& envelope) override {
+    if (on_send) {
+      on_send(envelope);
+    }
     std::lock_guard lock(mu_);
     sent_.push_back(envelope.message_id);
+    with_grant_only_.push_back(envelope.relay_with_grant_only);
+    if (envelope.relay_with_grant_only && envelope.relay_as_stranger) {
+      return AppError::Auth(Err::Auth::StrangerQuota, "not without the recipient's grant"); // as RelayMailboxClient
+    }
     if (!next_.empty()) {
       const Error refusal = next_.front();
       next_.pop_front();
@@ -68,6 +81,12 @@ public:
     std::lock_guard lock(mu_);
     return sent_;
   }
+  std::vector<bool> WithGrantOnly() {
+    std::lock_guard lock(mu_);
+    return with_grant_only_;
+  }
+  /** Before it answers; set before anything is sent. */
+  std::function<void(const RelayEnvelope&)> on_send;
   Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
@@ -78,6 +97,7 @@ private:
   std::optional<Error> always_;
   std::deque<Error> next_;
   std::vector<std::string> sent_;
+  std::vector<bool> with_grant_only_;
 };
 
 /** Links to `linked`'s devices; each takes what it is sent, at once or, held, when released. */
@@ -342,7 +362,7 @@ TEST_F(NodeRelayAnswerTest, WhereAnHttpsRelayAnswersTheNodeCopyStaysInTheBackgro
   RunNodeCopies();
   EXPECT_EQ(Outcomes().size(), 1u) << "its answer is nobody's";
 
-  https_->Next(Down()); // not a word about the recipient: tried again, as ever
+  https_->Next(AppError::Auth(Err::Auth::StrangerQuota, "stranger_quota_exceeded")); // an answer, and not the last
   Outbox().Send(Message("m2"));
   Drain();
   ASSERT_EQ(Outcomes().size(), 2u);
@@ -364,6 +384,16 @@ TEST_F(NodeRelayAnswerTest, TheControlLaneDoesNotWait) {
   RunNodeCopies();
   EXPECT_EQ(first_->Sent(), std::vector<std::string>{"invite"});
   EXPECT_EQ(Outcomes().size(), 1u);
+
+  https_->Next(Down());
+  DeliveryRequest ring = Message("ring");
+  ring.thread_id.clear();
+  ring.critical_lane = true;
+  Outbox().Send(std::move(ring));
+  Drain();
+  EXPECT_EQ(NodeCopiesWaiting(), 1u);
+  ASSERT_EQ(Outcomes().size(), 2u);
+  EXPECT_TRUE(Outcomes()[1].retrying) << "on its own backoff, whatever a node relay says";
 }
 
 // A message tried again, and one that waited behind it, end the same way, in order.
@@ -452,7 +482,9 @@ TEST_F(NodeRelayAnswerTest, WhatIsToBeTriedAgainStillHoldsTheChatWhenTheWaitEnde
     }
     RunNodeCopies();
     const size_t tried = https_->Sent().size();
-    https_->Next(Down()); // the first record again; the second is not known there, and waits
+    https_->Next(Down()); // the first record again, taken by none; the second is not known there, and waits
+    first_->Next(Down());
+    second_->Next(Down());
     Outbox().Retry();
     Drain();
     RunNodeCopies();
@@ -549,6 +581,476 @@ TEST_F(NodeRelayAnswerTest, AnAnswerAfterTheOutboxIsGoneReachesNothing) {
   EXPECT_TRUE(Outcomes().empty());
 }
 
+/** Bob's https relay does not work (Down) until `Up`; his node relays do. */
+class RelayDownTest : public NodeRelayAnswerTest {
+protected:
+  void SetUp() override {
+    NodeRelayAnswerTest::SetUp();
+    UseHttps(Down());
+  }
+  void UseHttps(std::optional<Error> always) {
+    https_ = std::make_shared<ScriptedRelay>(std::move(always));
+    sender_.SetOurRelays({{"https://ours.example/api/relay", https_}});
+  }
+  /** `id` sent, and taken by a node relay: its quiet tries are left. */
+  void SendTaken(const std::string& id) {
+    Outbox().Send(Message(id));
+    Drain();
+    RunNodeCopies();
+    ASSERT_FALSE(Outbox().SendStartedMs(id));
+    ASSERT_FALSE(Outcomes().empty());
+    ASSERT_TRUE(Outcomes().back().ok);
+  }
+  /** The inbox syncs `times`: what may be tried is. */
+  void Sync(const int times = 1) {
+    for (int i = 0; i < times; ++i) {
+      Outbox().Retry();
+      Drain();
+      RunNodeCopies();
+    }
+  }
+};
+
+TEST_F(RelayDownTest, AMessageANodeRelayTookIsDeliveredAndTheChatGoesOn) {
+  const std::vector<Error> failures = {Down(), AppError::Network(Err::Network::Timeout, "no answer"),
+                                       AppError::Network(Err::Network::HttpError, "503")};
+  for (size_t i = 0; i < failures.size(); ++i) {
+    for (const char* member : {"", kBob}) {
+      const std::string id = "m" + std::to_string(i) + member;
+      SCOPED_TRACE(id);
+      UseHttps(failures[i]);
+      const size_t before = Outcomes().size();
+      Outbox().Send(Message(id, member));
+      Outbox().Send(Message(id + "-next", member));
+      Drain();
+      EXPECT_EQ(Outcomes().size(), before) << "no answer yet: nothing is told";
+      EXPECT_TRUE(Outbox().SendStartedMs(id));
+      RunNodeCopies();
+      RunNodeCopies();
+      ASSERT_EQ(Outcomes().size(), before + 2) << "the next went with no sync";
+      if (*member == '\0') { // a group member's keep no order between two messages
+        EXPECT_EQ(Outcomes()[before].message_id, id);
+      }
+      for (size_t at = before; at < before + 2; ++at) {
+        const DeliveryOutcome outcome = Outcomes()[at];
+        EXPECT_TRUE(outcome.ok);
+        EXPECT_EQ(outcome.transport, MessageTransport::Relay);
+        EXPECT_EQ(outcome.relay_recipient, kBob);
+        EXPECT_EQ(outcome.group_member, member);
+        EXPECT_FALSE(Outbox().SendStartedMs(outcome.message_id));
+      }
+    }
+  }
+}
+
+TEST_F(RelayDownTest, TakenByNoneOrUnansweredItIsQueuedAndTriedAgain) {
+  for (const bool answered : {true, false}) {
+    SCOPED_TRACE(answered);
+    const std::string id = answered ? "m1" : "m2";
+    if (answered) {
+      first_->Next(Down());
+      second_->Next(Down());
+    } else {
+      Outbox().SetNodeRelayAnswerWaitForTest(std::chrono::milliseconds(1));
+    }
+    const size_t before = Outcomes().size();
+    Outbox().Send(Message(id));
+    Drain();
+    if (answered) {
+      RunNodeCopies();
+    } else {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (Outcomes().size() == before && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      Outbox().SetNodeRelayAnswerWaitForTest(DeliveryOutbox::kNodeRelayAnswerWait);
+      Drain();
+    }
+    ASSERT_EQ(Outcomes().size(), before + 1);
+    EXPECT_FALSE(Outcomes()[before].ok);
+    EXPECT_TRUE(Outcomes()[before].retrying);
+    EXPECT_EQ(Outcomes()[before].detail, Down().message);
+    EXPECT_TRUE(Outbox().SendStartedMs(id)) << "queued";
+    Sync();
+    RunNodeCopies();
+    ASSERT_EQ(Outcomes().size(), before + 2);
+    EXPECT_TRUE(Outcomes()[before + 1].ok) << "a node relay took the next try";
+    EXPECT_FALSE(Outbox().SendStartedMs(id));
+  }
+}
+
+// The tries left go on to the https relay, with the grant or not at all, and leave no other copy with the node relays.
+TEST_F(RelayDownTest, TheTriesLeftGoOnQuietlyUntilARelayTakesIt) {
+  SendTaken("m1");
+  const size_t told = Outcomes().size();
+  Sync(2);
+  EXPECT_EQ(https_->Sent(), (std::vector<std::string>{"m1", "m1", "m1"}));
+  EXPECT_EQ(https_->WithGrantOnly(), (std::vector<bool>{false, true, true}));
+  UseHttps(std::nullopt);
+  Sync(3);
+  EXPECT_EQ(https_->Sent(), std::vector<std::string>{"m1"}) << "taken: no more";
+  EXPECT_EQ(first_->Sent(), std::vector<std::string>{"m1"}) << "one copy there";
+  EXPECT_TRUE(second_->Sent().empty());
+  EXPECT_EQ(Outcomes().size(), told) << "nothing is told";
+}
+
+// As many tries as with no node relay, whichever of them a node relay took it at; the last one's failure leaves the row
+// sent.
+TEST_F(RelayDownTest, WhenTheTriesAreUsedUpTheMessageStaysSent) {
+  for (const int taken_at : {0, 1, kMaxOutboxRetryAttempts}) {
+    SCOPED_TRACE(taken_at);
+    UseHttps(Down());
+    InMemoryMessageRows rows;
+    ThreadMessage row;
+    row.id = "m" + std::to_string(taken_at);
+    row.thread_id = "t1";
+    row.sender_contact_id = kLocalSelfContactId;
+    row.text = "hello";
+    row.timestamp = util::NowUnixMs();
+    row.delivery = MessageDelivery::Pending;
+    row.relay_visible = true;
+    ASSERT_TRUE(rows.AppendMessage(row));
+    bool failed = false;
+    Outbox().SetOnOutcome([&](const DeliveryOutcome& outcome) {
+      std::lock_guard lock(mu_);
+      const bool under_way = Outbox().SendStartedMs(outcome.message_id).has_value();
+      failed = ApplyOutcomeToRow(rows, outcome, under_way).failed || failed;
+      outcomes_.push_back(outcome);
+    });
+    const auto delivery = [&] { return rows.GetMessage("t1", row.id).value()->delivery; };
+    for (int refused = 0; refused < taken_at; ++refused) {
+      first_->Next(Down());
+      second_->Next(Down());
+    }
+    Outbox().Send(Message(row.id));
+    Drain();
+    RunNodeCopies();
+    for (int sync = 0; sync < taken_at; ++sync) {
+      EXPECT_EQ(delivery(), MessageDelivery::Pending);
+      Sync();
+    }
+    EXPECT_EQ(delivery(), MessageDelivery::Relayed);
+    const size_t told = Outcomes().size();
+    Sync(kMaxOutboxRetryAttempts + 3);
+    EXPECT_EQ(https_->Sent().size(), static_cast<size_t>(kMaxOutboxRetryAttempts + 1));
+    EXPECT_EQ(delivery(), MessageDelivery::Relayed);
+    EXPECT_FALSE(failed);
+    EXPECT_EQ(Outcomes().size(), told);
+    EXPECT_FALSE(Outbox().SendStartedMs(row.id));
+  }
+}
+
+// A relay that answers a quiet try ends it, whatever it says: no payment, no wait for the quota, no try as a stranger.
+TEST_F(RelayDownTest, AnyAnswerEndsTheQuietTries) {
+  const std::vector<std::pair<const char*, Error>> answers = {
+      {"price", AppError::Network(Err::Network::PaymentRequired, "payment_required initiation_floor=5")},
+      {"quota", AppError::Auth(Err::Auth::StrangerQuota, "stranger_quota_exceeded")},
+      {"grant", AppError::Auth(Err::Auth::Forbidden, "invalid_grant")},
+      {"refused", AppError::Network(Err::Network::HttpRejected, "400")},
+      {"unknown", NotRegistered()},
+  };
+  for (const auto& [name, answer] : answers) {
+    SCOPED_TRACE(name);
+    UseHttps(Down());
+    SendTaken(name);
+    const size_t told = Outcomes().size();
+    UseHttps(answer);
+    Sync();
+    const std::vector<bool> with_grant_only = https_->WithGrantOnly();
+    ASSERT_FALSE(with_grant_only.empty()) << "tried";
+    EXPECT_EQ(std::count(with_grant_only.begin(), with_grant_only.end(), false), 0);
+    Outbox().ReleaseHeldFor(kBob);
+    Sync(3);
+    EXPECT_EQ(https_->Sent().size(), with_grant_only.size()) << "and not again";
+    EXPECT_EQ(Outcomes().size(), told) << "nothing is told";
+  }
+}
+
+// A copy of one attempt (DeliveryRequest::once) ends with their answer too, and has no tries left either way.
+TEST_F(RelayDownTest, ACopyOfOneAttemptIsNotTriedOn) {
+  for (const bool taken : {true, false}) {
+    SCOPED_TRACE(taken);
+    if (!taken) {
+      first_->Next(Down());
+      second_->Next(Down());
+    }
+    const size_t before = Outcomes().size();
+    DeliveryRequest copy = Message(taken ? "m1" : "m2");
+    copy.once = true;
+    Outbox().Send(std::move(copy));
+    Drain();
+    EXPECT_EQ(Outcomes().size(), before) << "no answer yet";
+    RunNodeCopies();
+    ASSERT_EQ(Outcomes().size(), before + 1);
+    EXPECT_TRUE(Outcomes()[before].once);
+    EXPECT_EQ(Outcomes()[before].ok, taken);
+    EXPECT_FALSE(Outcomes()[before].retrying);
+    const size_t tried = https_->Sent().size();
+    Sync(2);
+    EXPECT_EQ(https_->Sent().size(), tried);
+    EXPECT_EQ(Outcomes().size(), before + 1);
+  }
+}
+
+// Past the window the copy's wake is no longer wanted: the next sync drops the message's tries, and nothing is told.
+TEST_F(RelayDownTest, TheQuietTriesEndWithTheirWindow) {
+  EXPECT_EQ(DeliveryOutbox::kQuietTriesWindow, std::chrono::hours(1));
+  SendTaken("m1");
+  Sync();
+  ASSERT_EQ(https_->Sent().size(), 2u) << "within it";
+  const size_t told = Outcomes().size();
+  Outbox().SetQuietTriesWindowForTest(std::chrono::milliseconds(0));
+  Sync();
+  EXPECT_EQ(https_->Sent().size(), 2u);
+  Outbox().SetQuietTriesWindowForTest(DeliveryOutbox::kQuietTriesWindow);
+  UseHttps(std::nullopt);
+  Sync(2);
+  EXPECT_TRUE(https_->Sent().empty()) << "gone, not waiting";
+  EXPECT_EQ(Outcomes().size(), told);
+}
+
+// A group's messages to a member do not wait for each other, here as at any other send.
+TEST_F(RelayDownTest, AGroupMembersNextMessageDoesNotWaitForOneThatDoes) {
+  Outbox().Send(Message("m1", kBob));
+  Drain();
+  EXPECT_TRUE(Outcomes().empty()) << "waits for the node relays";
+  UseHttps(std::nullopt);
+  Outbox().Send(Message("m2", kBob));
+  Drain();
+  ASSERT_EQ(Outcomes().size(), 1u);
+  EXPECT_EQ(Outcomes()[0].message_id, "m2");
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), 2u);
+  EXPECT_EQ(Outcomes()[1].message_id, "m1");
+  EXPECT_TRUE(Outcomes()[1].ok);
+}
+
+TEST_F(RelayDownTest, AQuietTryHoldsNothingUp) {
+  SendTaken("m1");
+  std::mutex gate_mu;
+  std::condition_variable gate;
+  bool open = false;
+  bool held = false;
+  UseHttps(std::nullopt);
+  https_->on_send = [&](const RelayEnvelope& envelope) {
+    if (envelope.message_id == "m1") {
+      std::unique_lock lock(gate_mu);
+      held = true;
+      gate.notify_all();
+      gate.wait(lock, [&] { return open; });
+    }
+  };
+  Outbox().Retry();
+  {
+    std::unique_lock lock(gate_mu);
+    ASSERT_TRUE(gate.wait_for(lock, std::chrono::seconds(10), [&] { return held; }));
+  }
+  const size_t told = Outcomes().size();
+  Outbox().Retry();             // a sync meanwhile starts no second round
+  Outbox().Send(Message("m2")); // the same chat's next
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (Outcomes().size() == told && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(Outcomes().size(), told + 1) << "delivered while the quiet try is on its way";
+  {
+    std::lock_guard lock(gate_mu);
+    open = true;
+  }
+  gate.notify_all();
+  Drain();
+  EXPECT_EQ(https_->Sent(), (std::vector<std::string>{"m2", "m1"}));
+  Sync();
+  EXPECT_EQ(https_->Sent().size(), 2u);
+}
+
+TEST_F(RelayDownTest, EachQuietMessageIsTriedOnceASync) {
+  SendTaken("m1");
+  SendTaken("m2");
+  SendTaken("m3");
+  const size_t before = https_->Sent().size();
+  Sync();
+  Sync();
+  const std::vector<std::string> sent = https_->Sent();
+  EXPECT_EQ(std::vector<std::string>(sent.begin() + static_cast<std::ptrdiff_t>(before), sent.end()),
+            (std::vector<std::string>{"m1", "m2", "m3", "m1", "m2", "m3"}));
+}
+
+TEST_F(RelayDownTest, ACancelEndsItWhileItWaitsAndWhenItsTriesAreQuiet) {
+  Outbox().Send(Message("m1"));
+  Outbox().Send(Message("m2"));
+  Drain();
+  Outbox().Cancel("m1");
+  RunNodeCopies();
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), 1u) << "nothing is told of m1";
+  EXPECT_EQ(Outcomes()[0].message_id, "m2");
+  Outbox().Cancel("m2");
+  Sync(2);
+  EXPECT_EQ(https_->Sent(), (std::vector<std::string>{"m1", "m2"})) << "no quiet try of either";
+
+  SendTaken("m3");
+  https_->on_send = [this](const RelayEnvelope& envelope) { Outbox().Cancel(envelope.message_id); };
+  Sync(2);
+  EXPECT_EQ(https_->Sent(), (std::vector<std::string>{"m1", "m2", "m3", "m3"})) << "cancelled on its way: no other";
+}
+
+TEST_F(RelayDownTest, AChatPurgedOrPausedIsNotTriedOn) {
+  SendTaken("m1");
+  Outbox().PurgeThread("t1");
+  Sync();
+  EXPECT_EQ(https_->Sent().size(), 1u);
+
+  std::atomic<bool> paused{false};
+  Outbox().SetThreadPaused([&paused](const std::string&) { return paused.load(); });
+  SendTaken("m2");
+  const size_t told = Outcomes().size();
+  paused = true;
+  Sync();
+  paused = false;
+  Sync();
+  EXPECT_EQ(https_->Sent().size(), 2u) << "dropped, as a queued one is";
+  EXPECT_EQ(Outcomes().size(), told);
+  Outbox().SetThreadPaused(nullptr);
+}
+
+// A message tried again ends the same way, and so does the one behind it; the retry's other chats go on meanwhile.
+TEST_F(RelayDownTest, ARetryThatMeetsItWaitsForThemToo) {
+  first_->Next(Down());
+  second_->Next(Down());
+  Outbox().Send(Message("b1"));
+  Outbox().Send(Message("b2"));
+  Outbox().Send(ToCarol("c1"));
+  Drain();
+  RunNodeCopies();
+  const size_t before = Outcomes().size();
+  Outbox().Retry();
+  Drain();
+  EXPECT_EQ(https_->Sent().back(), "c1") << "carol's went on meanwhile";
+  EXPECT_EQ(Outcomes().size(), before) << "and is queued again, which is not told twice";
+  EXPECT_TRUE(Outbox().SendStartedMs("b1")) << "waits";
+  RunNodeCopies();
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), before + 2);
+  EXPECT_EQ(Outcomes()[before].message_id, "b1");
+  EXPECT_TRUE(Outcomes()[before].ok);
+  EXPECT_EQ(Outcomes()[before + 1].message_id, "b2");
+  EXPECT_TRUE(Outcomes()[before + 1].ok);
+}
+
+// With no https relay to go to there is none to try on: taken by a node relay it is delivered, at the first try or a
+// later one, and by none it is queued and fails at the last.
+TEST_F(RelayDownTest, WithNoHttpsRelayTheNodeRelaysAnswerIsTheSends) {
+  sender_.SetOurRelays({});
+  for (const char* member : {"", kBob}) {
+    SCOPED_TRACE(member);
+    const size_t before = Outcomes().size();
+    const std::string id = std::string("m1") + member;
+    Outbox().Send(Message(id, member));
+    Drain();
+    EXPECT_EQ(Outcomes().size(), before) << "no answer yet: nothing is told";
+    RunNodeCopies();
+    ASSERT_EQ(Outcomes().size(), before + 1);
+    EXPECT_TRUE(Outcomes()[before].ok);
+    EXPECT_EQ(Outcomes()[before].group_member, member);
+    EXPECT_FALSE(Outbox().SendStartedMs(id));
+  }
+  const size_t taken = first_->Sent().size();
+  UseHttps(std::nullopt); // one is set up later: what is delivered is not sent to it
+  Sync(2);
+  EXPECT_TRUE(https_->Sent().empty());
+  EXPECT_EQ(first_->Sent().size(), taken);
+
+  sender_.SetOurRelays({});
+  first_->Next(Down());
+  second_->Next(Down());
+  Outbox().Send(Message("m2"));
+  Drain();
+  RunNodeCopies();
+  EXPECT_TRUE(Outcomes().back().retrying);
+  Sync();
+  EXPECT_EQ(Outcomes().back().message_id, "m2");
+  EXPECT_TRUE(Outcomes().back().ok) << "at a later try";
+
+  for (int i = 0; i <= kMaxOutboxRetryAttempts; ++i) {
+    first_->Next(Down());
+    second_->Next(Down());
+  }
+  Outbox().Send(Message("m3"));
+  Drain();
+  RunNodeCopies();
+  Sync(kMaxOutboxRetryAttempts);
+  EXPECT_EQ(Outcomes().back().message_id, "m3");
+  EXPECT_FALSE(Outcomes().back().ok);
+  EXPECT_FALSE(Outcomes().back().retrying);
+}
+
+// No node relay takes the retry: the message is tried again later, or failed when that was its last, as with none.
+TEST_F(RelayDownTest, ARetryTheyDoNotTakeIsTriedAgainAndFailsAtTheLast) {
+  for (int i = 0; i <= kMaxOutboxRetryAttempts; ++i) {
+    first_->Next(Down());
+    second_->Next(Down());
+  }
+  Outbox().Send(Message("m1"));
+  Outbox().Send(Message("m2"));
+  Drain();
+  RunNodeCopies();
+  for (int sync = 1; sync <= kMaxOutboxRetryAttempts; ++sync) {
+    EXPECT_TRUE(Outbox().SendStartedMs("m1"));
+    EXPECT_EQ(Outcomes().size(), 1u) << "told once, until it ends";
+    Sync();
+  }
+  RunNodeCopies();
+  ASSERT_EQ(Outcomes().size(), 3u);
+  EXPECT_EQ(Outcomes()[1].message_id, "m1");
+  EXPECT_FALSE(Outcomes()[1].ok);
+  EXPECT_FALSE(Outcomes()[1].retrying);
+  EXPECT_EQ(Outcomes()[2].message_id, "m2");
+  EXPECT_TRUE(Outcomes()[2].ok);
+}
+
+// While a message waits for them, a sync sends nothing of its chat past it.
+TEST_F(RelayDownTest, ASyncMeanwhileLetsNothingPass) {
+  Outbox().Send(Message("m1"));
+  Outbox().Send(Message("m2"));
+  Outbox().Send(Message("m3"));
+  Drain();
+  Outbox().Retry();
+  Drain();
+  EXPECT_EQ(https_->Sent(), std::vector<std::string>{"m1"});
+  for (int i = 0; i < 3; ++i) {
+    RunNodeCopies();
+  }
+  EXPECT_EQ(https_->Sent(), (std::vector<std::string>{"m1", "m2", "m3"}));
+  ASSERT_EQ(Outcomes().size(), 3u);
+}
+
+TEST_F(RelayDownTest, AnAnswerOrASyncAfterTheOutboxIsGoneReachesNothing) {
+  SendTaken("m1");
+  Outbox().Send(Message("m2"));
+  Drain();
+  const size_t told = Outcomes().size();
+  Outbox().Retry();
+  outbox_.reset();
+  RunNodeCopies();
+  EXPECT_EQ(Outcomes().size(), told);
+}
+
+TEST(QuietTryAgainTest, OnlyWhileTheRelaysFailThemselvesAndTriesAreLeft) {
+  for (const auto code :
+       {Err::Network::Generic, Err::Network::Unreachable, Err::Network::Timeout, Err::Network::HttpError,
+        Err::Network::DnsFailed, Err::Network::ConnectFailed, Err::Network::TlsFailed}) {
+    EXPECT_TRUE(QuietTryAgain(kMaxOutboxRetryAttempts - 1, AppError::Network(code, "down")));
+    EXPECT_FALSE(QuietTryAgain(kMaxOutboxRetryAttempts, AppError::Network(code, "down")));
+  }
+  for (const Error& answer :
+       {AppError::Network(Err::Network::HttpRejected, "400"), AppError::Network(Err::Network::PaymentRequired, "402"),
+        NotRegistered(), AppError::Auth(Err::Auth::StrangerQuota, "quota"), AppError::Auth(Err::Auth::Forbidden, "no"),
+        AppError::Config(Err::Config::MissingKey, "none"), Error("other")}) {
+    EXPECT_FALSE(QuietTryAgain(1, answer)) << answer.message;
+  }
+}
+
 TEST(NodeRelayAnswerWordTest, TheFirstWordStandsAndIsToldOnce) {
   for (const bool asked_first : {true, false}) {
     NodeRelayAnswer answer;
@@ -560,8 +1062,10 @@ TEST(NodeRelayAnswerWordTest, TheFirstWordStandsAndIsToldOnce) {
       answer.WhenEnded([&told](const bool taken) { told.push_back(taken); });
       EXPECT_TRUE(told.empty());
     }
+    EXPECT_FALSE(answer.Taken());
     answer.End(true);
     answer.End(false);
+    EXPECT_TRUE(answer.Taken());
     if (!asked_first) {
       answer.WhenEnded([&told](const bool taken) { told.push_back(taken); });
     }

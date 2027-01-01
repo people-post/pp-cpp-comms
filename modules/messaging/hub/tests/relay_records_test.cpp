@@ -32,6 +32,7 @@
 #include "core/people/testing/InMemoryPeerCards.h"
 #include "delivery/CardAhead.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "delivery/RelaySendCoordinator.h"
 #include "delivery/TextSpans.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 #include "delivery/types/MessagingJson.h"
@@ -107,6 +108,9 @@ public:
     std::lock_guard lock(mu_);
     largest_ = std::max(largest_, bytes);
     ++asked_;
+    if (down) {
+      return AppError::Network(Err::Network::ConnectFailed, "connect failed");
+    }
     if (bytes > 128 * 1024) {
       return AppError::Network(Err::Network::HttpRejected, "blob_b64 exceeds max size"); // as a 400 is read
     }
@@ -149,6 +153,7 @@ public:
     std::lock_guard lock(mu_);
     return largest_;
   }
+  std::atomic<bool> down{false};
   std::function<bool(const RelayEnvelope&)> refuses;
   std::function<bool(const RelayEnvelope&)> refuses_for_good;
   Meeting answers;
@@ -311,6 +316,20 @@ protected:
     mesh_->SetProfileDataDir(dir_.string());
     mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
         .preferred = relay_, .history = relay_, .sender = relay_.get(), .inboxes = {RelayInbox{"https://r", relay_}}});
+  }
+
+  /** What goes out goes by the real sender: to `relay_`, and for `peer` to a node relay of theirs as well. */
+  void UseNodeRelayOf(const std::string& peer) {
+    sender_.SetOurRelays({{"https://r", relay_}});
+    sender_.SetAmpClients([this](const AmpRelay&) -> std::shared_ptr<IRelayClient> { return node_relay_; });
+    RelayRoutes routes;
+    routes.amp_relays_of = [peer](const std::string& account) {
+      return account == peer ? std::vector<AmpRelay>{{.relay_id = test::RelayIdOf(1)}} : std::vector<AmpRelay>{};
+    };
+    routes.grant_held = [peer](const std::string& account) { return account == peer; };
+    sender_.SetRoutes(std::move(routes));
+    mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
+        .preferred = relay_, .history = relay_, .sender = &sender_, .inboxes = {RelayInbox{"https://r", relay_}}});
   }
 
   void TearDown() override {
@@ -500,6 +519,8 @@ protected:
   PeerCards cards_;
   AccountKeyResolver keys_;
   std::shared_ptr<KeepingRelay> relay_;
+  std::shared_ptr<KeepingRelay> node_relay_ = std::make_shared<KeepingRelay>();
+  RelaySendCoordinator sender_; // UseNodeRelayOf
   std::unique_ptr<MeshDeliveryOrchestrator> mesh_;
 };
 
@@ -698,6 +719,37 @@ TEST_F(RelayRecordsTest, AGroupMembersCopiesAreSplitTheSameWay) {
   for (const Peer& peer : peers) {
     EXPECT_EQ(devices[peer.account.account_id].size(), peer.devices.size());
   }
+}
+
+// A group's messages to a member need not come in the order they were sent: each is taken in once.
+TEST_F(RelayRecordsTest, AGroupMemberTakesItsMessagesInWhateverOrderTheyCome) {
+  const Peer peer = Someone(1);
+  const std::string chat = GroupOf({&peer});
+  const std::vector<std::string> texts = {"one", "two", "three", "four"};
+  std::vector<RelayEnvelope> records;
+  for (const std::string& text : texts) {
+    ASSERT_TRUE(mesh_->SendGroupMessage(chat, text));
+    Settle(1);
+    const std::vector<RelayEnvelope> taken = relay_->Take();
+    ASSERT_EQ(taken.size(), 1u);
+    records.push_back(taken.front());
+  }
+  const AccountCard ours = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+  std::vector<size_t> order = {0, 1, 2, 3};
+  do {
+    SCOPED_TRACE(testing::PrintToString(order));
+    Reader reader(peer.account, *peer.devices[0], ours);
+    reader.BelongsTo("group:g", ours.keys.account_id);
+    std::vector<std::string> expected;
+    for (const size_t at : order) {
+      reader.Reads({records[at]});
+      expected.push_back(texts[at]);
+    }
+    reader.Reads(records);
+    EXPECT_EQ(reader.Texts(), expected);
+    EXPECT_EQ(reader.taken, 4);
+    EXPECT_EQ(reader.twice, 4);
+  } while (std::next_permutation(order.begin(), order.end()));
 }
 
 TEST_F(RelayRecordsTest, TheControlLanesCopiesAreSplitTheSameWay) {
@@ -943,6 +995,28 @@ TEST_F(RelayRecordsTest, AMessageDeletedOnOurOtherDeviceIsNotSentAnyMore) {
   relay_->refuses = nullptr;
   EXPECT_EQ(TakenInTheNextSyncs(),
             (std::set<std::pair<std::string, std::string>>{{next->id, peer.account.account_id}}));
+}
+
+// One a node relay took is delivered, and tried on at the relay that was down: no more once it is deleted there.
+TEST_F(RelayRecordsTest, AMessageANodeRelayTookIsTriedNoMoreOnceOurOtherDeviceDeletedIt) {
+  WeHave(2);
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  UseNodeRelayOf(peer.account.account_id);
+  relay_->down = true;
+  const auto deleted = mesh_->SendUserMessage(chat, "deleted");
+  const auto kept = mesh_->SendUserMessage(chat, "kept");
+  ASSERT_TRUE(deleted && kept);
+  Settle(2);
+  for (const std::string& id : {deleted->id, kept->id}) {
+    EXPECT_FALSE(mesh_->SendStartedMs(id));
+    EXPECT_EQ(DeliveryOf(chat, id), MessageDelivery::Relayed);
+  }
+  DeleteOnOurOtherDevice(chat, deleted->id, {.peer_account = peer.account.account_id});
+  relay_->down = false;
+  EXPECT_EQ(TakenInTheNextSyncs(),
+            (std::set<std::pair<std::string, std::string>>{{kept->id, peer.account.account_id}}));
+  EXPECT_EQ(node_relay_->Take().size(), 2u) << "one copy of each there";
 }
 
 // In a group: one member has it, the other's copy waits to be tried again.
