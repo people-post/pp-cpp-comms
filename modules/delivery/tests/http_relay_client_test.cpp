@@ -286,6 +286,21 @@ TEST_F(HttpRelayClientTest, AGrantTheRelayRefusesIsTheSendsErrorAndIsReported) {
   }
 }
 
+TEST_F(HttpRelayClientTest, ASendWithTheGrantOnlyIsNotMadeAsAStranger) {
+  RelayEnvelope envelope = EnvelopeTo(kBob);
+  envelope.relay_with_grant_only = true;
+  Script({Reply{.status = 200, .headers = {}, .body = "{}"}});
+  EXPECT_FALSE(client_.Send(envelope)) << "no grant is held";
+  held_grant_ = BobsGrant();
+  envelope.relay_as_stranger = true;
+  EXPECT_FALSE(client_.Send(envelope)) << "held, and not to go with it";
+  EXPECT_TRUE(Bodies().empty()) << "the relay hears of neither";
+  envelope.relay_as_stranger = false;
+  EXPECT_TRUE(client_.Send(envelope));
+  ASSERT_EQ(Bodies().size(), 1u);
+  EXPECT_TRUE(Bodies()[0].contains("grant"));
+}
+
 TEST_F(HttpRelayClientTest, AStrangersSendCarriesNoGrantThoughWeHoldOne) {
   held_grant_ = BobsGrant();
   RelayEnvelope envelope = EnvelopeTo(kBob);

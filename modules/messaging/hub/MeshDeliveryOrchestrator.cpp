@@ -689,7 +689,9 @@ void MeshDeliveryOrchestrator::SendResentCopy(const Thread& thread, const Thread
     std::lock_guard lock(asked_copies_mutex_);
     copy_answer_gate_.Took(account, RelayRecordBytes(envelope));
   }
-  // An owed copy opens no link: it goes over the one that is up, and by relay where one is said to have a mailbox.
+  // An owed copy opens no link: it goes over the one that is up, and by relay where one is said to have a mailbox, as a
+  // contact's send alone.
+  envelope.relay_with_grant_only = !asked;
   delivery_.Outbox().Send(
       DeliveryRequest{.envelope = std::move(envelope),
                       .thread_id = thread.id,
@@ -838,6 +840,10 @@ void MeshDeliveryOrchestrator::KeepOwedCopies(IOwedCopyStore* kept) {
           .linked = [this](const std::string& device) { return LinkedTo(device); },
           .may_send = [this](const Thread& thread,
                              const std::string& account_id) { return MaySendNow(thread, account_id); },
+          .grant_held =
+              [this](const std::string& account_id) {
+                return delivery_.RelayGrants().GrantFor(account_id).has_value();
+              },
           .send =
               [this](const OwedCopies::Owed& owed, const OwedCopies::Way way) {
                 const CopyFor why = way == OwedCopies::Way::Link ? CopyFor::OwedByLink : CopyFor::OwedByRelay;
@@ -903,7 +909,8 @@ bool MeshDeliveryOrchestrator::TakeOwedOutcome(const DeliveryOutcome& outcome) {
 
 void MeshDeliveryOrchestrator::NoteReach(const DeliveryOutcome& outcome) {
   const bool by_relay = outcome.ok && outcome.transport == MessageTransport::Relay;
-  if (!owed_ || outcome.thread_id.empty() || (!by_relay && outcome.unreached_devices.empty())) {
+  const bool unreached = !outcome.unreached_devices.empty();
+  if (!owed_ || outcome.thread_id.empty() || !(unreached || (by_relay && owed_->Any()))) {
     return;
   }
   const auto thread = store_.GetThread(outcome.thread_id);
@@ -911,7 +918,7 @@ void MeshDeliveryOrchestrator::NoteReach(const DeliveryOutcome& outcome) {
     return;
   }
   const std::string account = RecipientOf(outcome, **thread);
-  if (!outcome.unreached_devices.empty()) {
+  if (unreached) {
     owed_->Unreached(**thread, account, outcome.message_id, outcome.unreached_devices);
   }
   if (by_relay) {
@@ -1539,9 +1546,6 @@ void MeshDeliveryOrchestrator::PurgeRetryQueueForThread(const std::string& threa
   delivery_.Outbox().PurgeThread(thread_id);
   if (late_) {
     late_->ThreadDropped(thread_id);
-  }
-  if (owed_) {
-    owed_->ThreadDropped(thread_id);
   }
 }
 
@@ -2564,9 +2568,6 @@ void MeshDeliveryOrchestrator::CancelPendingSend(const std::string& message_id) 
   delivery_.Outbox().Cancel(message_id);
   if (late_) {
     late_->Cancelled(message_id);
-  }
-  if (owed_) {
-    owed_->Cancelled(message_id);
   }
 }
 

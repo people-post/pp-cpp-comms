@@ -199,6 +199,19 @@ bool DeliveryOutbox::EndIfCancelled(const std::string& thread_id, const std::str
   return true;
 }
 
+bool DeliveryOutbox::EndIfCancelled(const DeliveryOutcome& unended, const uint64_t serial) {
+  if (!EndIfCancelled(unended.thread_id, unended.message_id, serial)) {
+    return false;
+  }
+  if (unended.once) {
+    DeliveryOutcome outcome = unended;
+    outcome.ok = false;
+    outcome.detail = "Called off";
+    Report(std::move(outcome));
+  }
+  return true;
+}
+
 bool DeliveryOutbox::FollowersFreeLocked(const std::string& thread_id) const {
   if (thread_id.empty()) {
     return false;
@@ -256,6 +269,19 @@ bool DeliveryOutbox::EnqueueLocked(Pending pending) {
   return true;
 }
 
+namespace {
+
+/** What `request`'s outcomes say of it, before it ended. */
+DeliveryOutcome UnendedOf(const DeliveryRequest& request) {
+  return {.thread_id = request.thread_id,
+          .message_id = request.message_id,
+          .group_member = request.group_member,
+          .copy_device = request.copy_device,
+          .once = request.once};
+}
+
+} // namespace
+
 void DeliveryOutbox::Send(DeliveryRequest request) {
   request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
   request.envelope.node_relays = NodeRelaysOf(request.thread_id);
@@ -284,7 +310,7 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     }
   }
   auto work = [this, serial, request = std::move(request)]() mutable {
-    if (EndIfCancelled(request.thread_id, request.message_id, serial)) {
+    if (EndIfCancelled(UnendedOf(request), serial)) {
       return;
     }
     // From the attempt's start until its outcome is written (the row marked, in the outcome handler): an app going to
@@ -302,14 +328,10 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     // cannot carry the envelope either.
     auto finish_relay = [this, serial, request, background](std::optional<DirectSendFailure> direct) {
       // After a direct failure the relay is a new attempt.
-      if (direct && EndIfCancelled(request.thread_id, request.message_id, serial)) {
+      if (direct && EndIfCancelled(UnendedOf(request), serial)) {
         return;
       }
-      DeliveryOutcome outcome{.thread_id = request.thread_id,
-                              .message_id = request.message_id,
-                              .group_member = request.group_member,
-                              .copy_device = request.copy_device,
-                              .once = request.once};
+      DeliveryOutcome outcome = UnendedOf(request);
       if (!request.relay_recipient) {
         outcome.failure = direct ? SendFailureFromDirect(direct->GetCode()) : SendFailure::NoAddress;
         outcome.detail = direct ? direct->message : "Peer has no Account ID for the relay";
@@ -410,13 +432,10 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
         [this, request, post_continue, finish_relay = std::move(finish_relay)](DirectSendRoe direct) mutable {
           post_continue([this, request, direct = std::move(direct), finish_relay = std::move(finish_relay)]() mutable {
             if (direct) {
-              Finish(DeliveryOutcome{.thread_id = request.thread_id,
-                                     .message_id = request.message_id,
-                                     .ok = true,
-                                     .transport = MessageTransport::Direct,
-                                     .group_member = request.group_member,
-                                     .copy_device = request.copy_device,
-                                     .once = request.once});
+              DeliveryOutcome outcome = UnendedOf(request);
+              outcome.ok = true;
+              outcome.transport = MessageTransport::Direct;
+              Finish(std::move(outcome));
               return;
             }
             log().info << "direct send failed message_id=" << request.message_id
@@ -519,7 +538,7 @@ void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
       node_relay_answer_wait_, [] { return false; },
       lifetime_.Bind([this, send = std::move(send)](const bool taken) { // it may be answered after this is gone
         AppRuntime::PostWorkerNormal(lifetime_.Bind([this, send, taken] {
-          if (EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
+          if (EndIfCancelled(send.outcome, send.serial)) {
             send.after(); // cancelled while it waited: over no link either
             return;
           }
@@ -539,7 +558,7 @@ void DeliveryOutbox::EndUnknownRecipient(UnknownRecipient send) {
 
 void DeliveryOutbox::EndOverLinks(UnknownRecipient send) {
   const auto finish = [this, send](const std::vector<std::string>& took) {
-    if (!EndIfCancelled(send.outcome.thread_id, send.outcome.message_id, send.serial)) {
+    if (!EndIfCancelled(send.outcome, send.serial)) {
       FinishFallback(send, took);
     }
     send.after();

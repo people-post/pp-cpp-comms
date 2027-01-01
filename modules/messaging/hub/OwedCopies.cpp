@@ -160,7 +160,9 @@ std::vector<std::pair<OwedCopy, OwedCopies::Owed>> OwedCopies::Batch(const std::
   return batch;
 }
 
-void OwedCopies::HandOver(const std::string& account_id, const Way way) {
+void OwedCopies::HandOver(const std::string& account_id, const Way asked) {
+  // Without their grant a relay takes few of our messages, and those are for what the person writes: over links alone.
+  const Way way = asked == Way::Relay && !ports_.grant_held(account_id) ? Way::Link : asked;
   const auto batch = Batch(account_id, way);
   size_t handed = 0;
   bool failed = false;
@@ -168,7 +170,7 @@ void OwedCopies::HandOver(const std::string& account_id, const Way way) {
     const Key key{row.device, row.message_id};
     {
       std::lock_guard lock(mutex_);
-      runs_[account_id].flying[key] = Flight{.row = row, .thread_id = owed.thread.id};
+      runs_[account_id].flying[key] = row;
     }
     if (auto sent = ports_.send(owed, way); !sent) {
       log().info << "an owed copy not handed over message_id=" << row.message_id << ": " << sent.error().message;
@@ -197,7 +199,7 @@ void OwedCopies::Ended(const std::string& device, const std::string& message_id,
     if (flight == run.flying.end()) {
       continue;
     }
-    if (end == End::NotNow || !rows_.Forget(flight->second.row)) {
+    if (end == End::NotNow || !rows_.Forget(flight->second)) {
       run.stopped = true; // a row that does not go must not bring the message again at once
     }
     run.flying.erase(flight);
@@ -227,29 +229,6 @@ void OwedCopies::SettleLocked(const std::string& account_id) {
   const Way way = run.again.value_or(run.way);
   found->second = Run{.way = way};
   lifetime_.Post(ports_.post, [this, account_id, way]() { HandOver(account_id, way); });
-}
-
-void OwedCopies::Cancelled(const std::string& message_id) {
-  CutFlights([&](const Flight& flight) { return flight.row.message_id == message_id; });
-}
-
-void OwedCopies::ThreadDropped(const std::string& thread_id) {
-  CutFlights([&](const Flight& flight) { return flight.thread_id == thread_id; });
-}
-
-void OwedCopies::CutFlights(const std::function<bool(const Flight& flight)>& cut) {
-  std::lock_guard lock(mutex_);
-  std::vector<std::string> accounts;
-  for (auto& [account_id, run] : runs_) {
-    // The row stays for a later Batch to judge: it goes there when the message or the chat is gone.
-    if (std::erase_if(run.flying, [&](const auto& entry) { return cut(entry.second); }) > 0) {
-      run.stopped = true;
-      accounts.push_back(account_id);
-    }
-  }
-  for (const std::string& account_id : accounts) {
-    SettleLocked(account_id);
-  }
 }
 
 void OwedCopies::RefreshWaitingLocked(const std::string& account_id) {

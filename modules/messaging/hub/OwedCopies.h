@@ -31,8 +31,9 @@ inline constexpr size_t kOwedAtOnce = 10;
  * and stays so.
  *
  * When: over a link to the device that is up when the inbox is synced (LinksUp); and by relay, to every device owed
- * one, once a relay took a message of ours for the account (RelayTook), which says it has a mailbox again. It opens no
- * link of its own. A link that goes down between the look and the send may be dialled by that send; an ordinary open
+ * one, once a relay took a message of ours for the account (RelayTook), which says it has a mailbox again — with the
+ * account's grant alone: of a stranger a relay takes few, and those are for what the person writes. It opens no link of
+ * its own. A link that goes down between the look and the send may be dialled by that send; an ordinary open
  * still passes the address gate, so the cost is a dial, not a disclosure.
  *
  * One rule says what goes, judged when it goes: an owed copy goes only where the same message, sent now, would still go
@@ -45,7 +46,18 @@ inline constexpr size_t kOwedAtOnce = 10;
  * The recipient's devices only: our own have the sent copies and the history. Beside LateCopies, which is for a group's
  * member of whom no card was known, and counts per member.
  *
+ * Of a group's chats and the public 1:1 chat with an account. A private 1:1 chat (ThreadChannel::E2e) is sealed to the
+ * account, not to its devices, so no device of it is ever named; nothing would be kept of one.
+ *
+ * Every copy handed over ends by Ended, one whose send was called off too (DeliveryRequest::once). Until then the
+ * account's run goes on, and the next waits for it.
+ *
  * Bounds: kMaxOwedToDevice, kMaxOwedCopies, kOwedCopyKeptMs. Thread-safe. Sending runs on a worker.
+ *
+ * Locks: `mutex_` is held across the rows' store and, in Batch, across the threads' store and the ports `linked`,
+ * `may_send` and `now_ms`. Those read (the links' table, the roster, the chat's key scope, the billing and the identity)
+ * under their own locks, and nothing that holds one of those calls in here. `post` only queues.
+ * `devices`, `grant_held` and `send` are called without it.
  */
 class OwedCopies : public Module {
 public:
@@ -73,7 +85,9 @@ public:
     std::function<std::vector<AccountCardDevice>(const std::string& account_id)> devices;
     std::function<bool(const std::string& device)> linked;
     std::function<May(const Thread& thread, const std::string& account_id)> may_send;
-    /** Hands the copy to the outbox, for one attempt; its end comes by Ended. */
+    /** Whether a relay takes what we send the account as a contact's: we hold its grant. */
+    std::function<bool(const std::string& account_id)> grant_held;
+    /** Hands the copy to the outbox, for one attempt; its end always comes, by Ended. */
     std::function<Roe<void>(const Owed& owed, Way way)> send;
     /** Runs `job` on a worker. */
     std::function<void(std::function<void()> job)> post;
@@ -106,22 +120,14 @@ public:
   void Ended(const std::string& device, const std::string& message_id, End end);
   /** Another send of the message reached that device (it asked for it): it is owed no more. */
   void Reached(const std::string& account_id, const std::string& device, const std::string& message_id);
-  /** The message was deleted, or its send called off: its sends end without a word. */
-  void Cancelled(const std::string& message_id);
-  /** The chat's sends were dropped: they end without a word. */
-  void ThreadDropped(const std::string& thread_id);
   /** Nothing of this runs any more once it returns. */
   void Stop() { lifetime_.InvalidateAndWait(); }
 
 private:
   using Key = std::pair<std::string, std::string>; // the device, the message
-  struct Flight {
-    OwedCopy row;
-    std::string thread_id;
-  };
   struct Run {
     Way way = Way::Link;
-    std::map<Key, Flight> flying;
+    std::map<Key, OwedCopy> flying;
     bool handing_over = true;
     bool stopped = false;     // the rest waits for the next occasion
     std::optional<Way> again; // asked for while it ran
@@ -141,7 +147,6 @@ private:
   Chat ChatOf(const OwedCopy& row) const;
   /** After a flight of the account changed: goes on, or ends the run, once none is left. */
   void SettleLocked(const std::string& account_id);
-  void CutFlights(const std::function<bool(const Flight& flight)>& cut);
   void RefreshWaitingLocked(const std::string& account_id);
 
   OwedCopyMemory memory_;

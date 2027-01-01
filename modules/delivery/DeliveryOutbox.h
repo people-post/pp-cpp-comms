@@ -58,7 +58,8 @@ struct DeliveryRequest {
   std::string copy_device;
   /**
    * One attempt: what fails is not queued here, and its sender decides whether it goes again. It keeps no place in its
-   * chat's order: it waits for no earlier message, and no later one waits for it.
+   * chat's order: it waits for no earlier message, and no later one waits for it. It always ends with an outcome, a
+   * failed one when it was called off (Cancel), which for any other request is no outcome.
    */
   bool once = false;
 };
@@ -234,6 +235,8 @@ private:
   bool CancelledLocked(const std::string& thread_id, const std::string& message_id, uint64_t serial) const;
   /** Before an attempt: true (and the request ended, nothing reported) when it was cancelled. */
   bool EndIfCancelled(const std::string& thread_id, const std::string& message_id, uint64_t serial);
+  /** So for a first send; `unended` names its request (UnendedOf). One for a single attempt is told of it. */
+  bool EndIfCancelled(const DeliveryOutcome& unended, uint64_t serial);
   /**
    * `thread_id`'s 1:1 messages that wait, untried, behind an earlier one, and nothing of the chat still on its way
    * outside the queue (whose end wakes them, Finish): they may go now. Holds `mutex_`.

@@ -167,6 +167,9 @@ Roe<void> RelayMailboxClient::Send(const RelayEnvelope& envelope) {
   if (record->recipient_account_id != record->sender_account_id && hooks.grant_for && !envelope.relay_as_stranger) {
     record->grant = hooks.grant_for(record->recipient_account_id);
   }
+  if (envelope.relay_with_grant_only && !record->grant) {
+    return AppError::Auth(Err::Auth::StrangerQuota, "Relay send: not without the recipient's grant");
+  }
   SendRetry retry = SendRetry::None;
   auto sent = PostSend(*record, envelope, retry);
   if (!sent && retry == SendRetry::WithKey) { // our key goes with it, once

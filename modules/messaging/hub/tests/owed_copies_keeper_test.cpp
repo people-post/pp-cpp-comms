@@ -53,29 +53,30 @@ protected:
     jobs_.clear();
     owed_ = std::make_unique<OwedCopies>(
         &rows_, store_,
-        OwedCopies::Ports{.devices =
-                              [this](const std::string&) {
-                                std::vector<AccountCardDevice> listed;
-                                for (const std::string& device : card_) {
-                                  listed.push_back({.peer_id = device});
-                                }
-                                return listed;
-                              },
-                          .linked = [this](const std::string& device) { return links_.contains(device); },
-                          .may_send = [this](const Thread& thread, const std::string&) {
-                            return thread.kind == ThreadKind::Group ? may_group_ : may_chat_;
-                          },
-                          .send = [this](const OwedCopies::Owed& owed, const Way way) -> Roe<void> {
-                            if (!sends_) {
-                              return Error("not sealed");
-                            }
-                            EXPECT_EQ(owed.message.thread_id, owed.thread.id);
-                            sent_.push_back(owed.device.peer_id + " " + owed.message.id +
-                                            (way == Way::Link ? " link" : " relay"));
-                            return {};
-                          },
-                          .post = [this](std::function<void()> job) { jobs_.push_back(std::move(job)); },
-                          .now_ms = [this] { return now_; }});
+        OwedCopies::Ports{
+            .devices =
+                [this](const std::string&) {
+                  std::vector<AccountCardDevice> listed;
+                  for (const std::string& device : card_) {
+                    listed.push_back({.peer_id = device});
+                  }
+                  return listed;
+                },
+            .linked = [this](const std::string& device) { return links_.contains(device); },
+            .may_send = [this](
+                            const Thread& thread,
+                            const std::string&) { return thread.kind == ThreadKind::Group ? may_group_ : may_chat_; },
+            .grant_held = [this](const std::string&) { return grant_; },
+            .send = [this](const OwedCopies::Owed& owed, const Way way) -> Roe<void> {
+              if (!sends_) {
+                return Error("not sealed");
+              }
+              EXPECT_EQ(owed.message.thread_id, owed.thread.id);
+              sent_.push_back(owed.device.peer_id + " " + owed.message.id + (way == Way::Link ? " link" : " relay"));
+              return {};
+            },
+            .post = [this](std::function<void()> job) { jobs_.push_back(std::move(job)); },
+            .now_ms = [this] { return now_; }});
   }
 
   void Run() {
@@ -133,6 +134,7 @@ protected:
   May may_chat_ = May::Go;
   May may_group_ = May::Go;
   bool sends_ = true;
+  bool grant_ = true;
   int64_t now_ = kNow;
   std::deque<std::function<void()>> jobs_;
   Sent sent_;
@@ -298,19 +300,32 @@ TEST_F(OwedCopiesKeeperTest, ARefusalForGoodAndACopyTheDeviceGotAnotherWayEndIt)
   EXPECT_FALSE(owed_->Any());
 }
 
-TEST_F(OwedCopiesKeeperTest, SendsThatEndWithoutAWordHoldNothingBack) {
+// Without the account's grant a relay takes few of our messages: what goes by itself goes over links alone.
+TEST_F(OwedCopiesKeeperTest, WithoutTheirGrantNothingGoesByRelay) {
   Owe("m1", {"laptop"}, kNow - 1);
-  Owe("m2", {"laptop"});
+  Owe("m2", {"phone"});
+  grant_ = false;
   RelayTakesMail();
-  EXPECT_EQ(TakeSent().size(), 2u);
-  owed_->Cancelled("m1");
-  Ends("laptop", "m2", End::Took);
+  EXPECT_EQ(TakeSent(), Sent{});
+  links_ = {"phone"};
+  RelayTakesMail();
+  EXPECT_EQ(TakeSent(), (Sent{"phone m2 link"}));
+  Ends("phone", "m2", End::Took);
+  EXPECT_EQ(RowCount(), 1u);
+  grant_ = true;
   RelayTakesMail();
   EXPECT_EQ(TakeSent(), (Sent{"laptop m1 relay"}));
-  owed_->ThreadDropped(chat_.id);
-  Run();
-  RelayTakesMail();
-  EXPECT_EQ(TakeSent(), (Sent{"laptop m1 relay"}));
+}
+
+TEST_F(OwedCopiesKeeperTest, NothingIsKeptOfAPrivateChat) {
+  Thread secret = chat_;
+  secret.id = "private";
+  secret.channel = ThreadChannel::E2e;
+  secret = store_.UpsertThread(secret).value();
+  Write("m1", secret);
+  owed_->Unreached(secret, kBo, "m1", {"laptop"});
+  EXPECT_EQ(RowCount(), 0u);
+  EXPECT_FALSE(owed_->Any());
 }
 
 TEST_F(OwedCopiesKeeperTest, WhatAnEarlierRunLeftGoesAfterTheFirstSync) {

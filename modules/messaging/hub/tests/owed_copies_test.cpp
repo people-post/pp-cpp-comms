@@ -2,6 +2,8 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/PeerDisplaySources.h"
+#include "core/people/RelayGrantSigner.h"
+#include "delivery/testing/InMemoryDeliveryStores.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "messaging/GroupE2ePayloadCodec.h"
 
@@ -192,6 +194,8 @@ protected:
         store_, contacts_, identity_, relay_, inbox_, keys_, psk_, roster_, nullptr,
         [this](RecordsNetwork::Stores) { return std::make_unique<LinkedNetwork>(reach_, links_); });
     mesh_->KeepOwedCopies(&rows_);
+    mesh_->SetRelayGrantStore(&grants_);
+    GrantUs();
     chat_ = store_
                 .FindOrCreateDirectThread({.peer_identity_kind = "account",
                                            .peer_identity_value = bo_.account_id,
@@ -219,6 +223,12 @@ protected:
   void Settle() {
     ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
     ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  }
+  /** Bo lets us write to his mailbox, as a contact of his. */
+  void GrantUs() {
+    ASSERT_TRUE(grants_.PutReceived(IssueRelayGrant(bo_.account_id, identity_.Get()->account_id, util::NowUnixMs(),
+                                                    [this](const ByteVector& bytes) { return bo_.Sign(bytes); })
+                                        .value()));
   }
   static Error NoAnswer() { return AppError::Network(Err::Network::Timeout, "no answer"); }
   bool HasRows() { return !rows_.ListAccounts()->empty(); }
@@ -248,6 +258,7 @@ protected:
   PeerCards cards_;
   AccountKeyResolver keys_;
   OwedCopyMemory rows_;
+  InMemoryRelayGrantStore grants_;
   std::unique_ptr<MeshDeliveryOrchestrator> mesh_;
   std::string chat_;
 };
@@ -528,6 +539,53 @@ TEST_F(OwedCopiesTest, AnOwedCopyInARestoredPairStartsItsNextEpoch) {
   ASSERT_TRUE(after && *after);
   EXPECT_EQ((*after)->session_epoch, restored.session_epoch + 1);
   EXPECT_FALSE((*after)->restart_pending);
+}
+
+// A relay takes few messages of a stranger, and those are for what the person writes: nothing goes by itself as one.
+TEST_F(OwedCopiesTest, NothingGoesByItselfAsAStranger) {
+  const auto first = mesh_->SendUserMessage(chat_, "first");
+  ASSERT_TRUE(first);
+  Settle();
+  ASSERT_TRUE(grants_.DropReceived(bo_.account_id));
+  relay_->knows_them = true;
+  std::atomic<int> without_grant_only{0};
+  relay_->on_send = [&](const RelayEnvelope& envelope) {
+    without_grant_only += envelope.relay_with_grant_only ? 0 : 1;
+  };
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_, "second"));
+  Settle();
+  EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 0u);
+  EXPECT_TRUE(HasRows());
+  EXPECT_EQ(without_grant_only, 1) << "what the person wrote goes as ever";
+  GrantUs();
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_, "third"));
+  Settle();
+  EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 1u);
+  EXPECT_EQ(without_grant_only, 2) << "the owed copy is marked as one that goes with the grant only";
+}
+
+// A send of an owed copy that is called off ends too: the account's next ones go.
+TEST_F(OwedCopiesTest, ACopyCalledOffOnItsWayHoldsNothingUp) {
+  const auto first = mesh_->SendUserMessage(chat_, "first");
+  ASSERT_TRUE(first);
+  Settle();
+  relay_->knows_them = true;
+  relay_->refusals.emplace(first->id,
+                           AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
+  relay_->on_send = [&](const RelayEnvelope& envelope) {
+    if (envelope.message_id == first->id) {
+      mesh_->CancelPendingSend(first->id);
+    }
+  };
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_, "second"));
+  Settle();
+  relay_->on_send = nullptr;
+  relay_->refusals.clear();
+  EXPECT_TRUE(HasRows());
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_, "third"));
+  Settle();
+  EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 1u);
+  EXPECT_FALSE(HasRows());
 }
 
 TEST_F(OwedCopiesTest, WhoLeftTheGroupGetsNothingOfItMore) {
