@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -50,6 +51,20 @@ void BoundHistoryRequest(ChatHistoryRequest& request, uint64_t history_floor_seq
 
 /** No more of an answer is taken than was asked for, and never past a poll batch. */
 size_t HistoryResponseCap(const ChatHistoryRequest& request);
+
+/**
+ * The messages of an answer in the order they are taken, whoever sent them in whichever: above the run oldest first,
+ * each following the last; older rows (AuthorizedOlderBackfill) newest first, each joining on to the oldest loaded.
+ */
+void PutInOrder(std::vector<RelayEnvelope>& messages, bool older);
+
+/**
+ * Where a sync that goes up from a number asks on after a page: past the contiguous run. None when the answer has no
+ * more, the range is done, the page left one missing below the newest it brought (no upper bound: the gap is its own
+ * ask), or the run did not get past the lower bound: an answerer that always has more without bringing what was asked
+ * for is asked once.
+ */
+std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state, bool has_more);
 
 /** The request reaches below the oldest loaded message: older rows it brings are wanted. */
 bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncState& state);
