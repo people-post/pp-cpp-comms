@@ -42,7 +42,7 @@ ByteVector TestDek() {
 
 class ResponderHarness {
 public:
-  explicit ResponderHarness(const std::string& suffix)
+  explicit ResponderHarness(const std::string& suffix, ThreadChannel chat = ThreadChannel::E2e)
       : data_dir(std::filesystem::temp_directory_path() /
                  ("pp_comms_chat_history_" + suffix + "_" + util::GenerateUuid())),
         store(),
@@ -63,7 +63,7 @@ public:
     DirectChatTarget target;
     target.peer_identity_kind = "account";
     target.peer_identity_value = requester_account;
-    target.channel = ThreadChannel::E2e;
+    target.channel = chat;
     auto created = store.FindOrCreateDirectThread(target, "contact-peer", "Peer");
     if (!created) {
       throw std::runtime_error("thread create failed");
@@ -109,7 +109,7 @@ public:
     request.requester_identity_value = requester_account;
     request.peer_identity_kind = "account";
     request.peer_identity_value = local.account_id;
-    request.channel = ThreadChannel::E2e;
+    request.channel = thread.channel;
     request.session_epoch = 1;
     request.limit = 10;
     request.order = order;
@@ -170,13 +170,9 @@ TEST(ChatHistoryResponderTest, ServesSignedOutboundRows) {
   EXPECT_TRUE(verified.accepted()) << verified.detail;
 }
 
-// What a page holds and in which order: what follows a number from that number on, the newest page oldest first, what is
-// older than a number newest first, a range as asked. The cursor goes on from there.
+// What a page holds and in which order: what follows a number from that number on in a private chat, the newest page
+// oldest first, what is older than a number newest first, a range as asked. The cursor goes on from there.
 TEST(ChatHistoryResponderTest, APageGoesOutInTheOrderItIsTaken) {
-  ResponderHarness harness("order");
-  for (uint64_t seq = 1; seq <= 14; ++seq) {
-    harness.SeedOutbound(seq, "text");
-  }
   using Seq = std::optional<uint64_t>;
   constexpr uint64_t kMost = std::numeric_limits<uint64_t>::max();
   struct Case {
@@ -193,28 +189,45 @@ TEST(ChatHistoryResponderTest, APageGoesOutInTheOrderItIsTaken) {
   const std::vector<uint64_t> down(up.rbegin(), up.rend());
   const std::vector<uint64_t> first = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
   const std::vector<uint64_t> newest = {5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
-  const std::vector<Case> cases = {
+  const std::vector<Case> private_chat = {
       {"after a number", "desc", 3, {}, up, true, 13, {}},
       {"after a number, oldest first", "asc", 3, {}, up, true, 13, {}},
       {"the last after a number", "desc", 13, {}, {13, 14}, false, 15, {}},
       {"after the last", "desc", 15, {}, {}, false, {}, {}},
       {"from number 0", "desc", 0, {}, first, true, 11, {}},
       {"from the type's most", "desc", kMost, {}, {}, false, {}, {}},
+  };
+  const std::vector<Case> public_chat = {
+      {"the newest after a number", "desc", 3, {}, newest, true, {}, 4},
+      {"after a number, oldest first", "asc", 3, {}, up, true, 13, {}},
+      {"the last after a number", "desc", 13, {}, {13, 14}, false, {}, 12},
+      {"after the last", "desc", 15, {}, {}, false, {}, {}},
+  };
+  const std::vector<Case> either = {
       {"the newest", "desc", {}, {}, newest, true, {}, 4},
       {"from the start", "asc", {}, {}, first, true, 11, {}},
       {"older than a number", "desc", {}, 12, down, true, {}, 2},
       {"a range, newest first", "desc", 3, 12, down, false, {}, 2},
       {"a range, oldest first", "asc", 3, 12, up, false, 13, {}},
   };
-  for (const Case& c : cases) {
-    SCOPED_TRACE(c.asked);
-    const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), c.order, c.min, c.max);
-    const auto page = harness.Serve(request, request.requester_peer_id);
-    ASSERT_TRUE(page) << page.error().message;
-    EXPECT_EQ(SeqsOf(*page), c.served);
-    EXPECT_EQ(page->has_more, c.has_more);
-    EXPECT_EQ(page->cursor.next_min_sender_seq, c.next_min);
-    EXPECT_EQ(page->cursor.next_max_sender_seq, c.next_max);
+  for (const auto& [channel, own] :
+       {std::pair{ThreadChannel::E2e, &private_chat}, std::pair{ThreadChannel::E2ePublic, &public_chat}}) {
+    ResponderHarness harness("order", channel);
+    for (uint64_t seq = 1; seq <= 14; ++seq) {
+      harness.SeedOutbound(seq, "text");
+    }
+    for (const std::vector<Case>* cases : {own, &either}) {
+      for (const Case& c : *cases) {
+        SCOPED_TRACE((channel == ThreadChannel::E2e ? "private: " : "public: ") + c.asked);
+        const ChatHistoryRequest request = harness.SignedRequest(util::NowUnixMs(), c.order, c.min, c.max);
+        const auto page = harness.Serve(request, request.requester_peer_id);
+        ASSERT_TRUE(page) << page.error().message;
+        EXPECT_EQ(SeqsOf(*page), c.served);
+        EXPECT_EQ(page->has_more, c.has_more);
+        EXPECT_EQ(page->cursor.next_min_sender_seq, c.next_min);
+        EXPECT_EQ(page->cursor.next_max_sender_seq, c.next_max);
+      }
+    }
   }
 }
 

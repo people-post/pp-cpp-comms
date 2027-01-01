@@ -238,14 +238,14 @@ TEST(TransportSourceRulesTest, ALaneTaskAfterADetachTouchesNothing) {
 // them under the PeerIds they name and reads no link state, so nothing in it waits for the lane's turn.
 TEST(TransportSourceRulesTest, AContactsRegistrationReadsNoLinkState) {
   const std::string source = ReadModuleSource("net_binding/PeerAccess.cpp");
-  for (const char* function : {"PeerAccess::NoteContact", "PeerAccess::BookNamed", "PeerAccess::Book"}) {
+  for (const char* function : {"PeerAccess::NoteContact", "PeerAccess::RegisterEndpoints", "PeerAccess::Book"}) {
     const std::string body = FunctionBody(source, function);
     ASSERT_FALSE(body.empty()) << function << " not found";
     for (const char* read : {"PreferredMultiaddr(", "GetLinkSnapshot(", "IsConnected(", "WithIoLock", "RunOnLane"}) {
       EXPECT_FALSE(Contains(body, read)) << function << " reads " << read;
     }
   }
-  EXPECT_TRUE(Contains(FunctionBody(source, "PeerAccess::NoteContact"), "BookNamed(")) << "it registers";
+  EXPECT_TRUE(Contains(FunctionBody(source, "PeerAccess::NoteContact"), "Book(")) << "it registers";
 }
 
 // The dial book is bounded: whoever opens to a peer by PeerId gives it the peer's kept addresses first (PickToOpen, or

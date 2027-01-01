@@ -754,7 +754,7 @@ public:
     DirectChatTarget target;
     target.peer_identity_kind = "account";
     target.peer_identity_value = harness.local_account_id;
-    target.channel = ThreadChannel::E2e;
+    target.channel = harness.channel;
     const Thread thread = store_.FindOrCreateDirectThread(target, "contact-us", "Us").value();
     PeerSessionRecord session =
         harness.psk_store.Load(E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(harness.thread)))
@@ -842,6 +842,22 @@ TEST(ChatSyncTest, OpeningTheChatTakesWhatFollowsInOrder) {
       EXPECT_EQ(state.contiguous_peer_seq, 1 + missed);
     }
   }
+}
+
+// A public chat cleared on this device: opening it takes the newest page of what came since, at each opening.
+TEST(ChatSyncTest, OpeningAClearedPublicChatTakesItsNewestPage) {
+  constexpr uint64_t kCleared = 3;
+  constexpr uint64_t kSent = 70;
+  SyncTestHarness harness("open_cleared_public", ThreadChannel::E2ePublic);
+  const auto peer = std::make_shared<AnsweringPeer>(harness, kSent, kWholePage);
+  harness.sync.SetPeerHistoryClient(peer);
+  PeerSyncState cleared = DefaultPeerSyncState();
+  cleared.history_floor_seq = kCleared;
+  ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, cleared));
+
+  const auto taken = harness.sync.TailSync(harness.thread.id);
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(kSent + 1 - kDefaultTailSyncLimit, kSent));
 }
 
 // A device that holds nothing of the chat takes its newest page, and the older ones on a scroll up.

@@ -50,6 +50,8 @@ public:
     std::function<void(RelayEnvelope envelope, std::string from_peer_id)> inbound;
     /** An account's known devices (its kept card), so chat reaches an account over a live link to one of them. */
     std::function<std::vector<std::string>(const std::string& account)> devices_of;
+    /** Its devices that proved themselves its own: the ones its contact's addresses are booked for. */
+    std::function<std::vector<std::string>(const std::string& account)> proven_devices_of;
   };
 
   virtual ~RecordsNetwork() = default;
