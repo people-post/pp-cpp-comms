@@ -125,14 +125,14 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     return open ? open(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
   };
   invites.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                        const int64_t through, const relay_invite::LineState state) {
+                        const relay_invite::IssuedSpan& issued, const relay_invite::LineState state) {
     decltype(account_ports_.mark) mark;
     {
       std::lock_guard lock(mu_);
       mark = account_ports_.mark;
     }
     if (mark) {
-      mark(account, relay_id, invitee, through, state);
+      mark(account, relay_id, invitee, issued, state);
     }
   };
   invites.members = [this](const RelayId& relay_id, const NodeRelayLink& link) { return ReadMembers(relay_id, link); };
@@ -159,8 +159,8 @@ void NodeRelayAccess::Open(const OwnerKey&, const std::string& data_dir, Ports p
     std::lock_guard lock(mu_);
     return account_ports_.invitable && account_ports_.invitable(account);
   };
-  invites.revoke_at_relay = [this](const IssuedInvite& issued, const bool delete_mail) {
-    return RevokeAtRelay(issued, delete_mail);
+  invites.revoke_at_relay = [this](const IssuedInvite& issued, const bool delete_mail, const int64_t at_ms) {
+    return RevokeAtRelay(issued, delete_mail, at_ms);
   };
   invites.drop_relay = [this](const RelayId& relay_id) {
     if (workflow_) {
@@ -298,7 +298,7 @@ std::shared_ptr<IRelayLink> NodeRelayAccess::OwnRelayTransport(const RelayId& re
   return transport;
 }
 
-Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail) {
+Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail, const int64_t at_ms) {
   const std::shared_ptr<IRelayLink> transport = OwnRelayTransport(issued.relay_id, issued.link);
   RelayAuthSigner signer;
   {
@@ -311,11 +311,9 @@ Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool 
     return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
   NodeRelayAudience audience(issued.link.peer_id);
-  const int64_t timestamp = util::NowUnixMs();
-  auto signed_call =
-      SignRelayCommand(&audience, signer, timestamp, [&](const std::string& peer, const pp::ExtArea& ext) {
-        return BuildRelayInviteRevokeSignBytes(peer, account, invitee, delete_mail, timestamp, ext);
-      });
+  auto signed_call = SignRelayCommand(&audience, signer, at_ms, [&](const std::string& peer, const pp::ExtArea& ext) {
+    return BuildRelayInviteRevokeSignBytes(peer, account, invitee, delete_mail, at_ms, ext);
+  });
   if (!signed_call) {
     return signed_call.error();
   }
