@@ -18,6 +18,7 @@
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/directory/DirectoryCodecs.h"
 #include "core/net/testing/TestRelayCertificates.h"
+#include "core/sockets/TcpSockets.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/hub/OwnerKey.h"
@@ -71,10 +72,14 @@ public:
     std::lock_guard lock(mu_);
     account_id_ = std::move(account_id);
   }
-  /** Called with each step's name (start, put, complete, download, delete) before its answer, on the server's thread. */
+  /**
+   * Called with each step's name (start, put, complete, download, delete) before its answer, on the server's thread.
+   * Comes back once the one before runs no more: what that one used may go then. Not from a step.
+   */
   void SetOnStep(std::function<void(const std::string& step)> on_step) {
-    std::lock_guard lock(mu_);
-    on_step_ = std::move(on_step);
+    std::unique_lock lock(mu_);
+    on_step_.swap(on_step);
+    step_over_.wait(lock, [this]() { return !in_step_; });
   }
   /** `percent` of our space on the relay is in use. */
   void SetSpaceUsed(const uint64_t percent) {
@@ -135,12 +140,17 @@ private:
       std::lock_guard lock(mu_);
       ++counts_[step];
       on_step = on_step_;
+      in_step_ = on_step != nullptr;
       if (step == "download") {
         reply.body = stored_;
       }
     }
     if (on_step) {
       on_step(step);
+      on_step = nullptr;
+      std::lock_guard lock(mu_);
+      in_step_ = false;
+      step_over_.notify_all();
     }
     return reply;
   }
@@ -153,6 +163,9 @@ private:
   std::map<std::string, int> counts_;
   uint64_t space_used_percent_ = 0;
   std::function<void(const std::string&)> on_step_;
+  /** A step's callback runs (the server answers one request at a time). */
+  bool in_step_ = false;
+  std::condition_variable step_over_;
   core::test::ScriptedHttpServer server_;
 };
 
@@ -164,9 +177,9 @@ public:
     set_ = true;
     changed_.notify_all();
   }
-  bool Wait() {
+  bool Wait(const std::chrono::milliseconds at_most = std::chrono::seconds(60)) {
     std::unique_lock lock(mu_);
-    return changed_.wait_for(lock, std::chrono::seconds(60), [this]() { return set_; });
+    return changed_.wait_for(lock, at_most, [this]() { return set_; });
   }
 
 private:
@@ -175,12 +188,36 @@ private:
   bool set_ = false;
 };
 
+/** Holds the relay in a step, before its answer, until `go_on` is set; lets go of the relay when the test is done. */
+class HeldStep {
+public:
+  HeldStep(FilesRelay& relay, const std::string& held) : relay_(relay) {
+    relay_.SetOnStep([this, held](const std::string& step) {
+      if (step == held) {
+        reached.Set();
+        go_on.Wait();
+      }
+    });
+  }
+  ~HeldStep() {
+    go_on.Set();
+    relay_.SetOnStep(nullptr);
+  }
+  HeldStep(const HeldStep&) = delete;
+  HeldStep& operator=(const HeldStep&) = delete;
+
+  Flag reached;
+  Flag go_on;
+
+private:
+  FilesRelay& relay_;
+};
+
 class ChatFilesTeardownTest : public ::testing::Test {
 protected:
   ChatFilesTeardownTest()
       : data_dir_(std::filesystem::temp_directory_path() / ("pp_chat_files_" + util::GenerateUuid())) {}
   ~ChatFilesTeardownTest() override {
-    relay_.SetOnStep(nullptr);
     Close();
     hub_.Free();
     AppRuntime::Shutdown();
@@ -366,6 +403,35 @@ protected:
   std::optional<ContentRef> sent_fields_;
 };
 
+// The relay's hook is taken away only once it runs no more, so what it uses may go then.
+TEST(FilesRelayTest, AStepIsOverBeforeItsHookIsTakenAway) {
+  FilesRelay relay;
+  Flag reached;
+  Flag go_on;
+  std::atomic<bool> over{false};
+  relay.SetOnStep([&](const std::string&) {
+    reached.Set();
+    go_on.Wait();
+    over = true;
+  });
+  const std::string origin = relay.Origin();
+  const auto port = static_cast<uint16_t>(std::stoi(origin.substr(origin.rfind(':') + 1)));
+  auto asks = core::sockets::ConnectLoopback(port);
+  ASSERT_TRUE(asks) << asks.error().message;
+  const core::sockets::OwnedSocket socket(*asks);
+  ASSERT_TRUE(core::sockets::SendAll(socket.Get(), "GET /download HTTP/1.1\r\nHost: relay\r\n\r\n"));
+  ASSERT_TRUE(reached.Wait());
+  Flag taken_away;
+  std::thread takes([&]() {
+    relay.SetOnStep(nullptr);
+    EXPECT_TRUE(over) << "the step still ran";
+    taken_away.Set();
+  });
+  EXPECT_FALSE(taken_away.Wait(std::chrono::milliseconds(50)));
+  go_on.Set();
+  takes.join();
+}
+
 TEST_F(ChatFilesTeardownTest, FilesGoAgainAfterTheProfileOpensAgainOnTheSameHub) {
   for (const char* run : {"the first profile", "the same hub, opened again"}) {
     ASSERT_NO_FATAL_FAILURE(Open()) << run;
@@ -430,31 +496,23 @@ TEST_P(ChatFilesStoppedTest, TheProfileClosesAndNothingIsLost) {
     ASSERT_NO_FATAL_FAILURE(Drop(*message));
   }
 
-  Flag reached;
-  Flag go_on;
-  relay_.SetOnStep([&](const std::string& step) {
-    if (step == stop.step) {
-      reached.Set();
-      go_on.Wait();
-    }
-  });
+  HeldStep held(relay_, stop.step);
   std::shared_ptr<Sent> sent;
   if (stop.what == What::Download) {
     hub_->Files().RequestAttachmentDownload(thread_id_, message->id);
   } else {
     sent = stop.what == What::Send ? Send(stop.bytes) : Resume(record_id);
   }
-  ASSERT_TRUE(reached.Wait()) << "the relay was never asked to " << stop.step;
+  ASSERT_TRUE(held.reached.Wait()) << "the relay was never asked to " << stop.step;
   if (stop.late) {
     const int puts = relay_.Count("put");
-    CloseUnderATransfer(go_on);
+    CloseUnderATransfer(held.go_on);
     if (std::string(stop.step) == "start") {
       EXPECT_EQ(relay_.Count("put"), puts) << "told to stop, it did not go on";
     }
   } else {
-    EXPECT_TRUE(Close([&go_on]() { go_on.Set(); })) << "a worker still ran";
+    EXPECT_TRUE(Close([&held]() { held.go_on.Set(); })) << "a worker still ran";
   }
-  relay_.SetOnStep(nullptr);
 
   const std::string chat = thread_id_;
   ASSERT_NO_FATAL_FAILURE(Open()) << "the hub opens again";
@@ -532,19 +590,11 @@ TEST_F(ChatFilesTeardownTest, ALargeFileBehindAnotherIsNeverAskedForOnceTheProfi
   const ThreadMessage second = OurFileMessage(kLarge + 1);
   ASSERT_NO_FATAL_FAILURE(Drop(first));
   ASSERT_NO_FATAL_FAILURE(Drop(second));
-  Flag reached;
-  Flag go_on;
-  relay_.SetOnStep([&](const std::string& step) {
-    if (step == "download") {
-      reached.Set();
-      go_on.Wait();
-    }
-  });
+  HeldStep held(relay_, "download");
   hub_->Files().RequestAttachmentDownload(thread_id_, first.id);
-  ASSERT_TRUE(reached.Wait());
+  ASSERT_TRUE(held.reached.Wait());
   hub_->Files().RequestAttachmentDownload(thread_id_, second.id);
-  CloseUnderATransfer(go_on);
-  relay_.SetOnStep(nullptr);
+  CloseUnderATransfer(held.go_on);
   EXPECT_EQ(relay_.Count("download"), 1);
 }
 
