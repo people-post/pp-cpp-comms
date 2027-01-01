@@ -20,6 +20,8 @@
 
 namespace pp::conversation {
 
+struct SettledChanges;
+
 /**
  * The rules of the owner-signed roster, the changes members and admins sign on top of it, and a group's member check,
  * over the roster store. The workflow sends; these decide.
@@ -440,14 +442,15 @@ Roe<void> VerifyFor(const GroupMetadata& metadata, const GroupRosterStatement& s
 /**
  * Keep `statement` as the group's latest when it is valid for the owner we know and wins over the one
  * held (Pick: a former owner cannot outbid its successor, then the highest epoch). True when kept; `settled` gets the
- * changes held that it settles and the one before it did not (a change that comes back later is not among them).
+ * changes held that it settles and the one before it did not (a change that comes back later is not among them), and the
+ * members that one listed.
  */
 Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement,
-                        std::vector<GroupChange>* settled = nullptr);
+                        SettledChanges* settled = nullptr);
 
 /** Of `settled` (KeepStatement's), those lost on the roster as `applied` (ApplyView's, after it) left it: its `lost`. */
-void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const std::vector<GroupChange>& settled,
-              int64_t now_ms, GroupViewApplied& applied);
+void NoteLost(IGroupRosterStore& roster, const std::string& group_id, const SettledChanges& settled, int64_t now_ms,
+              GroupViewApplied& applied);
 
 /**
  * A statement from the owner (`group_roster_statement`, or one a roster event carries): kept when it wins, then the

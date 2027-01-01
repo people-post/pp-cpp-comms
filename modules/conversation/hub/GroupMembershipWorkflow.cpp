@@ -5,6 +5,7 @@
 
 #include "delivery/DirectChatTargetFromContact.h"
 #include "conversation/GroupChangeLines.h"
+#include "conversation/GroupChangesLost.h"
 #include "conversation/GroupLinkJoin.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupMembershipCodec.h"
@@ -2378,7 +2379,7 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
       return saved.error();
     }
   }
-  std::vector<GroupChange> settled;
+  SettledChanges settled;
   if (auto kept = group_roster_sync::KeepStatement(roster_, *statement, &settled); !kept) {
     return kept.error();
   }
