@@ -426,6 +426,107 @@ TEST_F(PeerAccessTest, AnAddressForAPeerIdNamesThatPeerId) {
   EXPECT_FALSE(Booked(other));
 }
 
+/** A contact of one device, with where it listens. */
+Contact ContactAt(const std::string& account, const std::string& device, const Addrs& addrs) {
+  return ContactAt(account, {core::DirectoryDevice{.peer_id = device, .multiaddrs = addrs}});
+}
+
+// The dial book is bounded: a contact's device it let go is still one to pick, and has its addresses again when it is
+// opened to.
+TEST_F(PeerAccessTest, AContactTheFullDialBookLetGoIsBookedAgainForAnOpen) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public2_, public_}));
+  const std::string elsewhere = "/ip4/203.0.113.20/udp/443/adp/2/p2p/" + mesh_->peer_id_a;
+  int others = 0;
+  while (Booked(bob_) && others < 100'000) {
+    ASSERT_TRUE(mesh_->runtime_a->RegisterEndpoint("other:" + std::to_string(others++), elsewhere));
+  }
+  ASSERT_FALSE(Booked(bob_)) << "the book holds a bounded number of keys";
+
+  const PeerTargets targets = reach_.Targets();
+  EXPECT_EQ(targets.Pick(node_->Guest(), "account:bob"), bob_);
+  EXPECT_TRUE(reach_.Reaches("account:bob"));
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Idle);
+  EXPECT_FALSE(Booked(bob_)) << "a read books nothing";
+
+  EXPECT_EQ(targets.PickToOpen(node_->Guest(), "account:bob"), bob_);
+  EXPECT_EQ(Preferred(bob_), Ranked({public2_, public_}).front());
+}
+
+TEST_F(PeerAccessTest, AWarmOfAContactTheDialBookLetGoBooksItFirst) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  for (const DirectChatEvent event : {DirectChatEvent::Opened, DirectChatEvent::RetryAsked}) {
+    mesh_->runtime_a->UnregisterEndpoint(bob_);
+    ASSERT_FALSE(Booked(bob_));
+    reach_.NoteDirectChat("account:bob", event);
+    EXPECT_EQ(Preferred(bob_), public_);
+  }
+  EXPECT_EQ(node_->record.prefetched, (Addrs{bob_}));
+  EXPECT_EQ(node_->record.tried_now, (Addrs{bob_}));
+}
+
+// What the book has for a device may be newer than what its contact said: it stays as it is.
+TEST_F(PeerAccessTest, AnAddressTheDialBookHasIsNotReplacedByTheKeptOne) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  reach_.RegisterEndpoints(bob_, {public2_});
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), "account:bob"), bob_);
+  EXPECT_EQ(Preferred(bob_), public2_);
+}
+
+// Kept or not, an address is dialed only for whom the gate lets us reach; and only a contact's are kept.
+TEST_F(PeerAccessTest, KeptAddressesAreAContactsAndAskTheGate) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints(bob_, {public_}); // not a contact's: a directory node, a seed
+  mesh_->runtime_a->UnregisterEndpoint(bob_);
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), bob_), "");
+
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  mesh_->runtime_a->UnregisterEndpoint(bob_);
+  mesh::AddressDisclosureGate gate; // nothing published: nobody
+  reach_.SetAddressDisclosure(&gate);
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), "account:bob"), "");
+  EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_FALSE(Booked(bob_));
+  reach_.Detach();
+}
+
+// What is kept is what may be booked: a contact's word for a device not proven its account's is not kept either.
+TEST_F(PeerAccessTest, OnlyAProvenDevicesAddressesAreKept) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:carol"] = {mesh_->peer_id_a}; // another device
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  reach_.NoteContact(ContactAt("account:carol", bob_, {public2_}));
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), bob_), "");
+  EXPECT_FALSE(Booked(bob_));
+
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  reach_.NoteContact(ContactAt("account:carol", bob_, {public2_}));
+  mesh_->runtime_a->UnregisterEndpoint(bob_);
+  EXPECT_EQ(reach_.Targets().PickToOpen(node_->Guest(), bob_), bob_);
+  EXPECT_EQ(Preferred(bob_), public_);
+}
+
+TEST_F(PeerAccessTest, TargetsHeldAcrossADetachNameAndBookNobody) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  proven_["account:bob"] = {bob_};
+  reach_.NoteContact(ContactAt("account:bob", bob_, {public_}));
+  mesh_->runtime_a->UnregisterEndpoint(bob_);
+  const PeerTargets targets = reach_.Targets();
+  reach_.Detach();
+  EXPECT_EQ(targets.PickToOpen(node_->Guest(), "account:bob"), "");
+  targets.BookAgain(bob_);
+  EXPECT_FALSE(Booked(bob_));
+}
+
 // A peer outside the address-disclosure audience is reached only over a link already up; the audience (by its account
 // or the device's PeerId) with the mesh's full reach.
 TEST_F(PeerAccessTest, TheGateSaysHowEachPeerIdMayBeReached) {

@@ -154,7 +154,7 @@ TEST_F(ViewFilesRemovedTest, AFileThatCannotGoLeavesNoOtherBehind) {
   EXPECT_FALSE(std::filesystem::exists(held)) << "gone at the next wipe";
 }
 
-// The chats' database lies beside their folders: it is no chat, it stays, and nothing is waited for because of it.
+// The chats' database lies beside their folders: it is no chat, and it stays.
 TEST_F(ViewFilesRemovedTest, TheFilesBesideTheChatsAreLeftAlone) {
   const std::filesystem::path view = View("t", 0x40);
   const std::filesystem::path threads = view.parent_path().parent_path().parent_path();
@@ -167,40 +167,8 @@ TEST_F(ViewFilesRemovedTest, TheFilesBesideTheChatsAreLeftAlone) {
   EXPECT_FALSE(std::filesystem::exists(view));
   EXPECT_TRUE(std::filesystem::exists(threads / "profile.db"));
   EXPECT_TRUE(std::filesystem::exists(threads / "profile.db-wal"));
-  // A path that goes through a file names nothing: gone, at the first try.
-  EXPECT_EQ(RemoveReadableFiles({threads / "profile.db" / "blobs_view"},
-                                [](std::chrono::milliseconds) { ADD_FAILURE() << "nothing to wait for"; }),
-            0u);
-}
-
-// What was refused is tried again after 2, 4 … 64 ms, and only that long; let go in between, it goes.
-TEST_F(ViewFilesRemovedTest, AFileHeldForAMomentGoesInTheSameWipe) {
-  const std::filesystem::path held = View("held", 0x40);
-  const std::filesystem::path other = View("other", 0x41);
-  NotRemovable hold(held);
-  int waits = 0;
-  const size_t stay = RemoveReadableFiles({held.parent_path(), other.parent_path()}, [&](std::chrono::milliseconds) {
-    EXPECT_FALSE(std::filesystem::exists(other)) << "not kept back by the one that is held";
-    if (++waits == 6) {
-      hold.End();
-    }
-  });
-  EXPECT_EQ(stay, 0u);
-  EXPECT_EQ(waits, 6);
-  EXPECT_FALSE(std::filesystem::exists(held.parent_path()));
-}
-
-TEST_F(ViewFilesRemovedTest, TheWaitsAreForTheWholeCall) {
-  std::vector<std::unique_ptr<NotRemovable>> holds;
-  std::vector<std::filesystem::path> views;
-  for (int n = 0; n < 4; ++n) {
-    const std::filesystem::path held = View("held" + std::to_string(n), static_cast<uint8_t>(0x40 + n));
-    holds.push_back(std::make_unique<NotRemovable>(held));
-    views.push_back(held.parent_path());
-  }
-  std::chrono::milliseconds waited{0};
-  EXPECT_EQ(RemoveReadableFiles(views, [&](const std::chrono::milliseconds pause) { waited += pause; }), 4u);
-  EXPECT_EQ(waited.count(), 126);
+  // A path that goes through a file names nothing: gone.
+  EXPECT_EQ(RemoveReadableFiles({threads / "profile.db" / "blobs_view"}), 0u);
 }
 
 // In one folder too, each file is tried on its own. (A file in a folder beside the held one: see NotRemovable.)
@@ -221,7 +189,7 @@ TEST_F(ViewFilesRemovedTest, AHeldFileKeepsNoneOfItsOwnChat) {
   }
 #endif
   NotRemovable hold(held);
-  EXPECT_EQ(RemoveReadableFiles({held.parent_path()}, [](std::chrono::milliseconds) {}), 1u);
+  EXPECT_EQ(RemoveReadableFiles({held.parent_path()}), 1u);
   for (const auto& other : others) {
     EXPECT_FALSE(std::filesystem::exists(other)) << other.filename();
   }

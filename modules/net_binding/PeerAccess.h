@@ -4,6 +4,7 @@
 #include "net_binding/AmpDirectChatTransport.h"
 #include "delivery/IPeerReach.h"
 #include "peer_rpc/PeerPort.h"
+#include "net_binding/KeptAddresses.h"
 #include "net_binding/PeerWarmMarks.h"
 #include "common/Lifetime.h"
 #include "common/Module.h"
@@ -45,7 +46,8 @@ void ForEachRankedNode(
  * (the address-disclosure gate for people-facing traffic: a peer outside the audience only over a link already up,
  * everyone else with the mesh's full reach); where peers listen (the dial book: the directory's nodes, the bootstrap
  * seeds, a DHT answer, and a contact's addresses for the devices that proved themselves its account's — once one has
- * written to us —, each ranked for this device and booked under the PeerId it names); and the
+ * written to us —, each ranked for this device and booked under the PeerId it names; a contact's are kept beside it,
+ * KeptAddresses, and booked again before a dial when the bounded book has let them go); and the
  * warm mark on a peer's link while a call or a chat with it is recent (PeerWarmMarks).
  *
  * Which peers' endpoints go to it is the owner's decision, split with the mesh's owner: the hub chooses (its contacts,
@@ -110,7 +112,7 @@ public:
    * Who a key names and how each may be reached (PeerIdsOf, ReachOf): what people-facing transports open by. Until the
    * next Detach; after it, no PeerIds (and ExistingLinkOnly).
    */
-  PeerTargets Targets() const;
+  PeerTargets Targets();
   /**
    * `/pp/chat/…` (null while detached). Any thread. Held like messaging's transports (PeerTransports' rules): a call
    * holds it shared to its end, a long-lived holder keeps it weakly; Detach stops it, and one still held is an empty
@@ -160,8 +162,9 @@ public:
   void RegisterRankedEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs);
   /**
    * The PeerIds a contact's account names, and where the contact says its devices listen, ranked for this device: booked
-   * for the devices that proved themselves its account's (Ports::proven_devices_of), and for no other PeerId. Note the
-   * contact again once a device of it is proven.
+   * for the devices that proved themselves its account's (Ports::proven_devices_of), and for no other PeerId. What is
+   * booked is kept too: an open or a warm to a device the dial book no longer has books it again first. Note the contact
+   * again once a device of it is proven.
    */
   void NoteContact(const Contact& contact) override;
   /** The directory's nodes, each by its PeerId with its addresses ranked for this device; one with neither is skipped. */
@@ -188,6 +191,8 @@ private:
   void NoteAlias(const std::string& peer_key, const std::string& peer_id);
   /** Book `multiaddrs` (best first) under `peer_id` with the node. */
   void Book(const std::string& peer_id, const std::vector<std::string>& multiaddrs);
+  /** Before a dial: book what is kept for `peer_id` when the dial book has nothing for it. */
+  void BookAgain(const std::string& peer_id);
 
   Ports ports_;
   const mesh::AddressDisclosureGate* address_disclosure_ = nullptr;
@@ -202,6 +207,8 @@ private:
   /** Account ID → the PeerIds named for it, in the order learned: read while no card of it is kept (PeerIdsOf). */
   mutable std::mutex aliases_mu_;
   std::unordered_map<std::string, std::vector<std::string>> aliases_; // guarded by aliases_mu_
+  /** The contacts' addresses, whatever the dial book still holds. */
+  KeptAddresses kept_;
   /** What calls back into this from other threads (the targets' hooks, the inbound handler), until the next Detach. */
   pp::Lifetime hooks_;
 };
