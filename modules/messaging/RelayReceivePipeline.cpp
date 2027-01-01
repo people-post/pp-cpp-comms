@@ -256,7 +256,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
   }
   // Signed by the peer, read, fresh and first seen: what that proves about the pair's session is kept.
   if (auto kept = ReconcileE2ePublicSession(psk_store_, target_key, envelope.session_epoch, read,
-                                            envelope.body.e2e.key_init_b64, envelope.timestamp);
+                                            envelope.body.e2e.key_init_b64, envelope.timestamp, now_ms);
       !kept) {
     log().warning << "control lane: session not updated: " << kept.error().message;
   }

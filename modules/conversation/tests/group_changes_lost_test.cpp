@@ -25,6 +25,7 @@ using test::Named;
 using test::Person;
 using test::Row;
 namespace grs = group_roster_sync;
+constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
 using Lost = GroupMembershipCodec::LostChange;
 
 /** Carol's device, in the group of Alice (owner), Bob (admin), Carol and Dave (members). */
@@ -69,6 +70,15 @@ protected:
     const auto kept = grs::KeepAndCatchUp(roster, statement, book.Lookup(), kNowMs, &applied);
     EXPECT_TRUE(kept && *kept);
     return applied.lost;
+  }
+
+  /** Bob's removal of `member`, made against the statement of `base` and naming the adds of theirs he saw. */
+  GroupChange Removes(const std::string& member, const uint64_t base, std::vector<std::string> adds = {}) const {
+    GroupChange change = bob.Draft(GroupChangeKind::Remove);
+    change.base_epoch = base;
+    change.member = member;
+    change.adds = std::move(adds);
+    return bob.Signed(std::move(change));
   }
 
   static std::vector<GroupChangeKind> Kinds(const std::vector<GroupChange>& changes) {
@@ -186,16 +196,85 @@ TEST_F(GroupChangesLostTest, AReAdmitIsLostWhileTheRemovalItLiftsStands) {
   EXPECT_TRUE(Takes(Statement(8, removed("removal-2"))).empty()) << "removed again since";
 }
 
+// Who came in when is told by the row itself (when and by whom, as one name), never by two people's clocks.
 TEST_F(GroupChangesLostTest, ARemovalIsLostWhileItsMemberIsInFromBefore) {
-  Holds(bob.Remove(dave.Id()));
-  EXPECT_EQ(Kinds(Takes(Statement(6))), std::vector<Kind>{Kind::Remove});
+  uint64_t epoch = 5;
+  for (const int64_t joined_at : {int64_t{0}, int64_t{1000}, kNowMs - 1000, kNowMs + 86'400'000, kMost}) {
+    SCOPED_TRACE(joined_at);
+    const auto in = [&](GroupRosterStatement& s) { s.members.back().joined_at = joined_at; };
+    EXPECT_TRUE(Takes(Statement(++epoch, in)).empty());
+    Holds(Removes(dave.Id(), epoch));
+    EXPECT_EQ(Kinds(Takes(Statement(++epoch, in))), std::vector<Kind>{Kind::Remove});
+  }
+}
 
-  GroupChange again = bob.Draft(Kind::Remove);
-  again.base_epoch = 6;
-  again.member = dave.Id();
-  Holds(bob.Signed(again));
-  EXPECT_TRUE(Takes(Statement(7, [&](GroupRosterStatement& s) { s.members.back().joined_at = kNowMs; })).empty())
-      << "they came in again after it";
+TEST_F(GroupChangesLostTest, ARemovalIsNotLostOnceItsMemberCameInAgain) {
+  uint64_t epoch = 5;
+  for (const int64_t joined_at : {int64_t{0}, int64_t{1001}, kNowMs - 1000, kNowMs, kMost}) {
+    SCOPED_TRACE(joined_at);
+    EXPECT_TRUE(Takes(Statement(++epoch)).empty());
+    Holds(Removes(dave.Id(), epoch));
+    EXPECT_TRUE(
+        Takes(Statement(++epoch, [&](GroupRosterStatement& s) { s.members.back().joined_at = joined_at; })).empty());
+  }
+  EXPECT_TRUE(Takes(Statement(++epoch)).empty());
+  Holds(Removes(dave.Id(), epoch));
+  EXPECT_TRUE(
+      Takes(Statement(++epoch, [&](GroupRosterStatement& s) { s.members.back().added_by = carol.Id(); })).empty())
+      << "the same time by someone else";
+
+  const auto carol_at_7 = [](GroupRosterStatement& s) { s.members[2].joined_at = 7; };
+  EXPECT_TRUE(Takes(Statement(++epoch, carol_at_7)).empty());
+  Holds(Removes(dave.Id(), epoch));
+  EXPECT_TRUE(Takes(Statement(++epoch,
+                              [&](GroupRosterStatement& s) {
+                                carol_at_7(s);
+                                s.members.back().joined_at = 7;
+                              }))
+                  .empty())
+      << "as another member's row reads";
+}
+
+TEST_F(GroupChangesLostTest, ARemovalIsLostWhileItsMemberIsInByAnAddItNames) {
+  uint64_t epoch = 5;
+  for (const int64_t at : {int64_t{1}, kNowMs - 1000, kNowMs + 86'400'000}) {
+    SCOPED_TRACE(at);
+    EXPECT_TRUE(Takes(Statement(++epoch)).empty());
+    GroupChange add = carol.Draft(Kind::Add);
+    add.base_epoch = epoch;
+    add.member = erin.Id();
+    add.invite_nonce = "invite-1";
+    add.at = at;
+    add = carol.Signed(add);
+    Holds(add);
+    Holds(Removes(erin.Id(), epoch, {group_change::Id(add)}));
+    const auto in = [&](GroupRosterStatement& s) {
+      s.members.push_back(Row(erin.Id(), MemberRole::Member, carol.Id()));
+      s.members.back().joined_at = at;
+    };
+    EXPECT_EQ(Kinds(Takes(Statement(++epoch, in))), std::vector<Kind>{Kind::Remove});
+
+    EXPECT_TRUE(Takes(Statement(++epoch)).empty());
+    add.base_epoch = epoch;
+    Holds(carol.Signed(add));
+    Holds(Removes(erin.Id(), epoch, {"another-add"}));
+    EXPECT_TRUE(Takes(Statement(++epoch, in)).empty()) << "by an add it had not seen";
+  }
+}
+
+TEST_F(GroupChangesLostTest, ARemovalIsLostWhileTheAddItNamesStillCounts) {
+  const GroupChange add = carol.Add(erin.Id());
+  Holds(add);
+  const GroupChange named = Removes(erin.Id(), 5, {group_change::Id(add)});
+  const GroupChange unseen = Removes(erin.Id(), 5, {"another-add"});
+  Holds(named);
+  Holds(unseen);
+  const auto lost = Takes(Statement(6, [&](GroupRosterStatement& s) {
+    s.change_floor_epoch = 5;
+    s.folded = {{.id = group_change::Id(named), .base_epoch = 5}, {.id = group_change::Id(unseen), .base_epoch = 5}};
+  }));
+  ASSERT_EQ(lost.size(), 1u);
+  EXPECT_EQ(group_change::Id(lost[0]), group_change::Id(named));
 }
 
 TEST_F(GroupChangesLostTest, ARenameIsLostToAnOlderTitleAlone) {
@@ -242,9 +321,9 @@ TEST_F(GroupChangesLostTest, ALinkPastItsTimeIsNotLost) {
   GroupChange link = carol.LinkAdd("link-1", kNowMs);
   const GroupRosterView view = ComputeRoster(Statement(6), {}, book.Lookup(), kNowMs);
   const std::string title = "Hikers";
-  EXPECT_TRUE(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).empty());
+  EXPECT_TRUE(ChangesLost({.changes = {link}}, {.view = view, .title = title, .title_version = 1}, kNowMs).empty());
   link.expires_at = kNowMs + 1;
-  EXPECT_EQ(ChangesLost({link}, {.view = view, .title = title, .title_version = 1}, kNowMs).size(), 1u);
+  EXPECT_EQ(ChangesLost({.changes = {link}}, {.view = view, .title = title, .title_version = 1}, kNowMs).size(), 1u);
 }
 
 // A link that states more than a week is over a week after its change came: its loss is told until then.
@@ -267,12 +346,20 @@ TEST_F(GroupChangesLostTest, SomeoneWhoIsOutLosesNothing) {
 }
 
 TEST_F(GroupChangesLostTest, TheOldestComesFirstAndAReplyBringsThemToo) {
+  // By when each was first held here, whatever time its signer wrote.
+  GroupChange last = bob.Draft(Kind::LinkAdd);
+  last.link_id = "link-1";
+  last.secret_hash = "hash-link-1";
+  last.expires_at = kNowMs + 86'400'000;
+  last.at = 1;
   GroupChange first = carol.Draft(Kind::Rename);
   first.title = "Walkers";
   first.title_version = 3;
-  first.at = kNowMs - 5000;
-  Holds(carol.Add(erin.Id()));
-  Holds(carol.Signed(first));
+  first.at = kNowMs + 86'400'000;
+  ASSERT_TRUE(grs::HoldChange(roster, bob.Signed(last), book.Lookup(), kNowMs, true));
+  ASSERT_TRUE(grs::HoldChange(roster, carol.Add(erin.Id()), book.Lookup(), kNowMs - 1, true));
+  ASSERT_TRUE(grs::HoldChange(roster, carol.Signed(first), book.Lookup(), kNowMs - 2, true));
+  ASSERT_TRUE(grs::ApplyView(roster, kGroupId, book.Lookup(), kNowMs));
   auto request = grs::BeginCatchUp(roster, kGroupId, kNowMs);
   ASSERT_TRUE(request && *request);
   grs::GroupViewApplied applied;
@@ -281,7 +368,7 @@ TEST_F(GroupChangesLostTest, TheOldestComesFirstAndAReplyBringsThemToo) {
                       carol.Id(), bob.Id(), book.Lookup(), kNowMs, nullptr, &applied);
   ASSERT_TRUE(outcome);
   EXPECT_EQ(*outcome, grs::ReplyOutcome::Active);
-  EXPECT_EQ(Kinds(applied.lost), (std::vector<Kind>{Kind::Rename, Kind::Add}));
+  EXPECT_EQ(Kinds(applied.lost), (std::vector<Kind>{Kind::Rename, Kind::Add, Kind::LinkAdd}));
 }
 
 TEST_F(GroupChangesLostTest, TheLineSaysThisDevicesOwnAndNoOthers) {

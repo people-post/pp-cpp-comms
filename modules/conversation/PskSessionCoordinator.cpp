@@ -7,6 +7,8 @@
 #include "delivery/types/MessageRecordTypes.h"
 #include "conversation/types/Names.h"
 
+#include <limits>
+
 namespace pp::conversation {
 
 PskSessionCoordinator::PskSessionCoordinator(IThreadKeyState& targets, IPeerSessionStore& psk_store)
@@ -194,6 +196,9 @@ Roe<std::string> PskSessionCoordinator::RotatePskAndExportBundle(const std::stri
 
   PeerSessionRecord record = loaded->value();
   const uint32_t old_epoch = record.session_epoch;
+  if (old_epoch == std::numeric_limits<uint32_t>::max()) {
+    return Error("No session epoch after the last");
+  }
   if (auto cancelled = targets_.CancelOldEpochPending(thread_id, old_epoch); !cancelled) {
     return cancelled.error();
   }

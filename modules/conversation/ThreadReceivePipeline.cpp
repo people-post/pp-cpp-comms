@@ -2,14 +2,17 @@
 
 #include "conversation/GroupMembershipCodec.h"
 #include "conversation/GroupRosterSync.h"
+#include "conversation/types/E2eIntegrityUtil.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "delivery/ChatPayloadValidator.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/InboundCopy.h"
+#include "delivery/PeerSessions.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/RelayWirePayload.h"
+#include "core/crypto/CryptoUtil.h"
 #include "core/error/AppError.h"
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
@@ -177,6 +180,22 @@ void ThreadReceivePipeline::MaybeSuppressInboxChrome(ThreadReceiveOutcome& outco
   if (HiddenInDirectThread(message)) {
     outcome.suppress_inbox_chrome = true;
   }
+}
+
+std::optional<ByteVector> ThreadReceivePipeline::KeyOfLaterEpoch(const RelayEnvelope& envelope,
+                                                                 const PeerSessionKey& key,
+                                                                 const std::string& thread_id,
+                                                                 const std::optional<uint32_t> ours) const {
+  if (envelope.route.channel != ThreadChannel::E2e || !ours || envelope.session_epoch <= *ours ||
+      envelope.session_epoch - *ours > kMostEpochsFollowed || IsE2eThreadCompromised(store_, thread_id)) {
+    return std::nullopt;
+  }
+  const auto current = ResolveMasterPskForEpoch(psk_store_, key, *ours);
+  if (!current || !*current) {
+    return std::nullopt;
+  }
+  auto master_psk = Base64Decode(**current);
+  return master_psk ? std::optional<ByteVector>(std::move(*master_psk)) : std::nullopt;
 }
 
 Roe<void> ThreadReceivePipeline::ValidateInboundPskRotate(const RelayEnvelope& envelope,
@@ -368,6 +387,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   }
 
   ThreadMessage message;
+  std::optional<ByteVector> later_epoch_key;
   if (E2eRelayPayloadCodec::RequiresEncryption(envelope.route.channel)) {
     if (local_account_id.empty()) {
       outcome.decision = IngestDecision::HardReject;
@@ -392,9 +412,10 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
       local_kem_private_key = std::move(*kem_private);
     }
 
+    later_epoch_key = KeyOfLaterEpoch(envelope, target_key, resolved_thread_id, epoch_before);
     AutoKeyRead read;
     auto decrypted = E2eRelayPayloadCodec::DecryptEnvelope(envelope, local_aad_id, target_key, psk_store_,
-                                                           local_kem_private_key, &read);
+                                                           local_kem_private_key, &read, later_epoch_key);
     if (!decrypted && !AppError::IsNewerFormat(decrypted.error())) {
       outcome.decision = IngestDecision::HardReject;
       MarkReceiveFailure(outcome, envelope.sender_contact_id, ReceiveFailure::DecryptFailed, decrypted.error().message,
@@ -408,7 +429,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
         !PskRotateCodec::IsPskRotateMessage(message)) {
       // Signed by the peer (checked above) and read: keep what that proves about the pair's session.
       if (auto kept = ReconcileE2ePublicSession(psk_store_, target_key, envelope.session_epoch, read,
-                                                envelope.body.e2e.key_init_b64, envelope.timestamp);
+                                                envelope.body.e2e.key_init_b64, envelope.timestamp, util::NowUnixMs());
           !kept) {
         log().warning << "e2e_public session not updated: " << kept.error().message;
       }
@@ -495,6 +516,11 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
                           .sender = envelope.sender_contact_id,
                           .seq_owner = seq_owner,
                           .numbering = numbering};
+  if (later_epoch_key && IsE2eThreadCompromised(store_, resolved_thread_id)) {
+    // Marked or paused since the key was picked: a marked chat follows nobody.
+    outcome.decision = IngestDecision::HardReject;
+    return;
+  }
   const std::optional<ThreadTimelineIngest::DirectStart> start =
       timeline_.DirectSyncState(copy, auto_create, device_copy, epoch_before);
   if (!start) {
@@ -781,7 +807,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     // Signed by the member (checked above) and read: what that proves about the pair's session is kept, at the pair's
     // epoch, as for a 1:1 message — so the next copy, without the key_init, is read too.
     if (auto kept = ReconcileE2ePublicSession(psk_store_, pair_key, envelope.session_epoch, read,
-                                              envelope.body.e2e.key_init_b64, envelope.timestamp);
+                                              envelope.body.e2e.key_init_b64, envelope.timestamp, util::NowUnixMs());
         !kept) {
       log().warning << "group: pair session not updated: " << kept.error().message;
     }

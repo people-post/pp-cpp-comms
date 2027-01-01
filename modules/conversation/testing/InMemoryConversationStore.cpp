@@ -522,9 +522,25 @@ Roe<void> InMemoryConversationStore::SetPeerSyncState(const std::string& thread_
   return {};
 }
 
-Roe<void> InMemoryConversationStore::CancelOldEpochPending(const std::string& /*thread_id*/,
-                                                           uint32_t /*old_session_epoch*/) {
-  return {}; // no outbox here
+Roe<void> InMemoryConversationStore::CancelOldEpochPending(const std::string& thread_id, uint32_t old_session_epoch) {
+  std::lock_guard lock(mutex_);
+  CancelOldEpochPendingLocked(thread_id, old_session_epoch);
+  return {};
+}
+
+void InMemoryConversationStore::CancelOldEpochPendingLocked(const std::string& thread_id, uint32_t old_session_epoch) {
+  auto rows = messages_.find(thread_id);
+  if (rows == messages_.end()) {
+    return;
+  }
+  std::erase_if(rows->second, [&](const ThreadMessage& row) {
+    const bool cancelled = row.relay_visible && row.session_epoch == old_session_epoch &&
+                           (row.delivery == MessageDelivery::Pending || row.delivery == MessageDelivery::Failed);
+    if (cancelled) {
+      std::erase_if(outbox_, [&](const auto& entry) { return entry.first == row.id; });
+    }
+    return cancelled;
+  });
 }
 
 Roe<bool> InMemoryConversationStore::RemoveUnsentMessage(const std::string& thread_id, const std::string& message_id) {
@@ -556,17 +572,20 @@ Roe<void> InMemoryConversationStore::AdoptChatTargetEpoch(const std::string& thr
     return Error("No chat target for thread");
   }
   numbering->session_epoch = new_session_epoch;
+  numbering->next_outgoing_seq = 1;
   return {};
 }
 
 Roe<ThreadMessage> InMemoryConversationStore::AppendMessageWithPassiveEpochAdopt(const ThreadMessage& message,
-                                                                                 uint32_t /*old_session_epoch*/,
+                                                                                 uint32_t old_session_epoch,
                                                                                  uint32_t new_session_epoch,
                                                                                  const PeerSyncState& new_sync_state) {
   std::lock_guard lock(mutex_);
   if (Numbering* numbering = NumberingLocked(message.thread_id)) {
     numbering->session_epoch = new_session_epoch;
+    numbering->next_outgoing_seq = 1;
   }
+  CancelOldEpochPendingLocked(message.thread_id, old_session_epoch);
   sync_[{message.thread_id, new_session_epoch, message.sender_device.value_or(std::string())}] = new_sync_state;
   return AppendMessageLocked(message);
 }
@@ -577,6 +596,8 @@ Roe<uint32_t> InMemoryConversationStore::BumpLocalChatTargetEpoch(const std::str
   if (!numbering) {
     return Error("No chat target for thread");
   }
+  CancelOldEpochPendingLocked(thread_id, numbering->session_epoch);
+  numbering->next_outgoing_seq = 1;
   return ++numbering->session_epoch;
 }
 

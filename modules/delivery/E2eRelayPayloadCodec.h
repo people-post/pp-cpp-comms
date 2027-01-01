@@ -53,16 +53,20 @@ public:
    * e2e_public (with `local_kem_private_key`): read under the stored session for the envelope's
    * epoch, else under the session its key_init opens; `read` (optional) says which. Persisting what
    * that proves is the caller's (ReconcileE2ePublicSession — after the signature checked out).
+   *
+   * `later_epoch_key`: a private chat's key to try, once, when none is held for the envelope's epoch (the receive
+   * pipeline says when); without it, or when it does not open the envelope, that is refused as no key for the epoch.
    */
   static Roe<ThreadMessage> DecryptEnvelope(const RelayEnvelope& envelope, const std::string& local_contact_id,
                                             const PeerSessionKey& target_key, IPeerSessionStore& psk_store,
                                             const std::optional<ByteVector>& local_kem_private_key = std::nullopt,
-                                            AutoKeyRead* read = nullptr);
+                                            AutoKeyRead* read = nullptr,
+                                            const std::optional<ByteVector>& later_epoch_key = std::nullopt);
   /** The same, up to the AEAD plaintext (a group copy wraps its ChatPayload). */
   static Roe<std::vector<uint8_t>> DecryptEnvelopePlaintext(
       const RelayEnvelope& envelope, const std::string& local_contact_id, const PeerSessionKey& target_key,
       IPeerSessionStore& psk_store, const std::optional<ByteVector>& local_kem_private_key = std::nullopt,
-      AutoKeyRead* read = nullptr);
+      AutoKeyRead* read = nullptr, const std::optional<ByteVector>& later_epoch_key = std::nullopt);
   /** A decrypted ChatPayload, validated and with its inbound fields sanitized, as DecryptEnvelope returns it. */
   static Roe<ThreadMessage> DecodeChatPayload(const std::vector<uint8_t>& plaintext);
 };

@@ -71,14 +71,15 @@ Roe<E2ePublicSendSession> ResolveE2ePublicSendSession(IPeerSessionStore& psk_sto
  *   session, and we move to it — unless both opened at once and ours, unconfirmed, has the lower id
  *   (the peer moves to ours instead; both sides decide the same) — or unless the envelope is older
  *   (its signed timestamp, the peer's clock) than one the peer already sent under our session: a late
- *   or replayed opener does not roll the pair back;
+ *   or replayed opener does not roll the pair back. A time heard more than five minutes ahead of our clock
+ *   (`now_ms`) gives way to one that is not (pp-specs programs/outside-time, rule 2c);
  * - read under a key_init for a later epoch than ours: the peer restarted the pair there — we move to that epoch and
  *   session, the previous one kept (retired) for late messages.
  */
 Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSessionKey& target_key,
                                     uint32_t session_epoch, const AutoKeyRead& read,
                                     const std::optional<std::string>& envelope_key_init_b64,
-                                    int64_t envelope_timestamp_ms);
+                                    int64_t envelope_timestamp_ms, int64_t now_ms);
 
 /**
  * The pair moved from `old_epoch` to `new_epoch` because this device lost its numbering: the session is retired at

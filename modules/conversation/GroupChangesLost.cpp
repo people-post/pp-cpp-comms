@@ -27,16 +27,37 @@ bool AddLost(const GroupChange& add, const std::vector<GroupChange>& settled, co
   return removed == view.removed.end() || (!add.readmits.empty() && removed->removal == add.readmits);
 }
 
-bool Lost(const GroupChange& change, const std::vector<GroupChange>& settled, const GroupAsItStands& now,
-          const int64_t now_ms) {
+/** Whether its member is in by the very joining it was to end: the one the statement before had, or an add it names. */
+bool RemoveLost(const GroupChange& remove, const SettledChanges& settled, const GroupRosterView& view) {
+  const GroupRosterViewMember* in = view.Find(remove.member);
+  if (!in) {
+    return false;
+  }
+  const auto names = [&remove](const std::string& add_id) {
+    return std::find(remove.adds.begin(), remove.adds.end(), add_id) != remove.adds.end();
+  };
+  if (!in->added_in.empty()) {
+    return names(in->added_in);
+  }
+  const auto same = [in](const std::string& identity, const int64_t joined_at, const std::string& added_by) {
+    return identity == in->identity && joined_at == in->joined_at && added_by == in->added_by;
+  };
+  return std::any_of(
+             settled.members_before.begin(), settled.members_before.end(),
+             [&same](const GroupRosterStatementMember& m) { return same(m.identity, m.joined_at, m.added_by); }) ||
+         Among(settled.changes, GroupChangeKind::Add, [&](const GroupChange& add) {
+           return same(add.member, add.at, add.signer) && names(group_change::Id(add));
+         });
+}
+
+bool Lost(const GroupChange& change, const SettledChanges& all, const GroupAsItStands& now, const int64_t now_ms) {
+  const std::vector<GroupChange>& settled = all.changes;
   const GroupRosterView& view = now.view;
   switch (change.kind) {
     case GroupChangeKind::Add:
       return AddLost(change, settled, view);
-    case GroupChangeKind::Remove: {
-      const GroupRosterViewMember* in = view.Find(change.member);
-      return in && in->joined_at <= change.at;
-    }
+    case GroupChangeKind::Remove:
+      return RemoveLost(change, all, view);
     case GroupChangeKind::Rename:
       return group_entries::Of(change).empty() && now.title != change.title && now.title_version < change.title_version;
     case GroupChangeKind::LinkAdd:
@@ -53,15 +74,15 @@ bool Lost(const GroupChange& change, const std::vector<GroupChange>& settled, co
 
 } // namespace
 
-std::vector<GroupChange> ChangesLost(const std::vector<GroupChange>& settled, const GroupAsItStands& now,
-                                     const int64_t now_ms) {
+std::vector<GroupChange> ChangesLost(const SettledChanges& settled, const GroupAsItStands& now, const int64_t now_ms) {
   std::vector<GroupChange> lost;
-  for (const GroupChange& change : settled) {
+  for (const GroupChange& change : settled.changes) {
     if (now.view.Lists(change.signer) && Lost(change, settled, now, now_ms)) {
       lost.push_back(change);
     }
   }
-  std::stable_sort(lost.begin(), lost.end(), [](const GroupChange& a, const GroupChange& b) { return a.at < b.at; });
+  std::stable_sort(lost.begin(), lost.end(),
+                   [](const GroupChange& a, const GroupChange& b) { return a.taken_at < b.taken_at; });
   return lost;
 }
 
