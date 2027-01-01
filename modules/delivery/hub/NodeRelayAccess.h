@@ -110,8 +110,8 @@ public:
     /** An invite's opening into the 1:1 chat with `account` (RelayInvites::Ports::open). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
     /** An opening's line in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
-    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
-                       relay_invite::LineState state)>
+    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                       const relay_invite::IssuedSpan& issued, relay_invite::LineState state)>
         mark;
     std::function<bool(const std::string& account)> invitable;
     /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
@@ -241,7 +241,7 @@ private:
   /** Every `owner-members` page of our relay `relay_id`, reached as OwnerClient reaches it. */
   Roe<NodeRelayMembers> ReadMembers(const RelayId& relay_id, const NodeRelayLink& link);
   /** Our relay is told the invite `issued` ended: its signed `invite-revoke`, over Amp. */
-  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
+  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail, int64_t at_ms);
   /**
    * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
    * goes at once (RelayInvites::Revoked, `through` as there), on a worker, off the caller's thread (the poll's, a

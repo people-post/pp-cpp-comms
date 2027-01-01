@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -78,13 +79,14 @@ struct Side {
       return {};
     };
     ports.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
-                        const int64_t through, const relay_invite::LineState state) {
+                        const relay_invite::IssuedSpan& issued, const relay_invite::LineState state) {
       marked.push_back(Marked{.account = account, .relay_id = relay_id, .invitee = invitee, .state = state});
       for (ThreadMessage& row : rows) {
-        relay_invite::Mark(row, relay_id, invitee, through, state);
+        relay_invite::Mark(row, relay_id, invitee, issued, state);
       }
     };
-    ports.revoke_at_relay = [this](const IssuedInvite& issued, bool delete_mail) -> Roe<void> {
+    ports.revoke_at_relay = [this](const IssuedInvite& issued, bool delete_mail, const int64_t at_ms) -> Roe<void> {
+      revoke_signed_at = at_ms;
       if (relay_down) {
         return Error("relay down");
       }
@@ -138,6 +140,8 @@ struct Side {
   /** The rows this side stored of what it took in (the mark port marks them). */
   std::vector<ThreadMessage> rows;
   std::vector<std::string> revoked;
+  /** When the last revoke our relay was told of (or not) was signed. */
+  int64_t revoke_signed_at = 0;
   std::vector<RelayId> dropped;
   std::vector<RelayId> joined;
   std::set<std::string> blocked;
@@ -287,12 +291,14 @@ TEST_F(RelayInvitesTest, AnInviteThatRanOutUnjoinedEndsAndWhoIsNoLongerAContactI
   ann_.now += kMaxRelayInviteLifetimeMs;
   ann_.relay_down = true;
   ann.Check();
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "the relay not reached: nothing changes";
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty()) << "nobody waits with it";
+  EXPECT_EQ(ann_.store.List().issued.size(), 1u) << "the relay not reached: kept until it says who joined";
   ann_.relay_down = false;
   ann.Check();
   EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty()) << "ran out unjoined";
-  ASSERT_EQ(ann_.marked.size(), 1u);
+  ASSERT_EQ(ann_.marked.size(), 2u) << "by the clock, then by what the relay holds";
   EXPECT_EQ(ann_.marked[0].state, LineState::Ended);
+  EXPECT_EQ(ann_.marked[1].state, LineState::Ended);
   EXPECT_TRUE(ann_.revoked.empty()) << "the relay's own invite ran out: nothing to tell it";
   EXPECT_EQ(ann_.opened.size(), 1u) << "no renewal";
 
@@ -350,6 +356,217 @@ TEST_F(RelayInvitesTest, ARevokeTellsTheRelayWhichTellsTheInviteeAndItsRelayGoes
   EXPECT_TRUE(ann_.dropped.empty());
 }
 
+// An invite that ran out reads ended by the clock where its relay is not reached. Who joined with it is the relay's to
+// say: until then it is kept, can be revoked, and its line reads joined when the relay says so.
+TEST_F(RelayInvitesTest, ALineEndsByTheClockWhileItsRelayIsNotReachedAndTheRelayHasTheLastWord) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ann_.rows.push_back(ann_.opened.at(0).second);
+  ann_.Holds(bob_.me.id);
+  ann_.relay_down = true;
+  ann_.now = kNow + kMaxRelayInviteLifetimeMs - 1;
+  ann.Check();
+  EXPECT_TRUE(ann_.marked.empty()) << "it can be joined with still";
+  ann_.now += 1;
+  ann.Check();
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[0]))->state, LineState::Ended);
+  EXPECT_FALSE(ann.Revoke(bob_.me.id, false)) << "the relay is asked: a member we did not hear of";
+  EXPECT_EQ(ann_.store.List().issued.size(), 1u);
+
+  ann_.relay_down = false;
+  ann.Check();
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[0]))->state, LineState::Joined) << "joined before it ran out";
+  ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u);
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
+  ann_.relay_down = true;
+  ann.Check();
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[0]))->state, LineState::Joined) << "a member's does not run out";
+  ann_.relay_down = false;
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[0]))->state, LineState::Ended);
+}
+
+// A revoke is of the invites held when it was made: one that another device of ours sent while the relay was told stays,
+// and is revoked by itself.
+TEST_F(RelayInvitesTest, ARevokeEndsWhatItJudgedAndANewerInviteStays) {
+  RelayInvites::Ports ports = ann_.Ports(&known_);
+  std::function<void()> meanwhile = [] {};
+  ports.revoke_at_relay = [&meanwhile, tell = ports.revoke_at_relay](const IssuedInvite& issued, bool mail,
+                                                                     int64_t at_ms) {
+    meanwhile();
+    return tell(issued, mail, at_ms);
+  };
+  RelayInvites ann(ann_.store, std::move(ports));
+  Side ann_phone(ann_.me, (dir_ / "ann_phone").string());
+  ann_phone.now = kNow + 1;
+  ASSERT_TRUE(ann_phone.store.Replace(ann_.store.List()));
+  RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ann_.rows.push_back(ann_.opened.at(0).second);
+  meanwhile = [&] {
+    ASSERT_TRUE(ann_other.Invite(bob_.me.id, IdOf(0x21)));
+    ann_.rows.push_back(ann_phone.opened.at(0).second);
+    ann.OnOwnOpening(**relay_invite::Parse(ann_.rows[1]));
+  };
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+  ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u);
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].issued_at, kNow + 1);
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[1]))->state, LineState::Waiting);
+
+  meanwhile = [] {};
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
+  EXPECT_EQ((*relay_invite::Parse(ann_.rows[1]))->state, LineState::Ended);
+}
+
+// An invite given while the revoke before it is on its way is issued once the relay has answered, so that the relay takes
+// it. One to somebody else does not wait.
+TEST_F(RelayInvitesTest, AnInviteWaitsForTheRevokeBeforeItAndIsIssuedAfter) {
+  for (const bool told : {true, false}) {
+    SCOPED_TRACE(told);
+    const int64_t invited_at = ++ann_.now;
+    RelayInvites* invites = nullptr;
+    std::future<Roe<void>> again;
+    RelayInvites::Ports ports = ann_.Ports(&known_);
+    ports.revoke_at_relay = [&](const IssuedInvite& issued, bool, int64_t) -> Roe<void> {
+      again = std::async(std::launch::async,
+                         [&, to = issued.invitee_account_id] { return invites->Invite(to, IdOf(0x21)); });
+      EXPECT_EQ(again.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+      EXPECT_TRUE(invites->Invite("account:carol", IdOf(0x21))) << "another's is not held up";
+      return told ? Roe<void>() : Roe<void>(Error("relay down"));
+    };
+    ports.now_ms = [invited_at] { return invited_at; };
+    RelayInvites ann(ann_.store, std::move(ports));
+    invites = &ann;
+    ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+    (void)ann.Revoke(bob_.me.id, false);
+    const Roe<void> invited = again.get();
+    ASSERT_TRUE(invited) << invited.error().message;
+    const auto held = ann.IssuedTo(IdOf(0x21));
+    EXPECT_EQ(std::count_if(held.begin(), held.end(),
+                            [this](const IssuedInvite& i) { return i.invitee_account_id == bob_.me.id; }),
+              1)
+        << "the new one";
+  }
+}
+
+// A revoke the relay does not answer holds an invite up no longer than the stated wait: then it is refused, nothing is
+// sent, and the next one goes once the revoke has ended.
+TEST_F(RelayInvitesTest, AnInviteWaitsForARevokeNoLongerThanItsBound) {
+  RelayInvites::Ports ports = ann_.Ports(&known_);
+  std::promise<void> called;
+  std::promise<void> answer;
+  ports.revoke_at_relay = [&](const IssuedInvite&, bool, int64_t) -> Roe<void> {
+    called.set_value();
+    answer.get_future().wait();
+    return {};
+  };
+  RelayInvites ann(ann_.store, std::move(ports), std::chrono::milliseconds(50));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  std::future<Roe<void>> revoke =
+      std::async(std::launch::async, [&, to = bob_.me.id] { return ann.Revoke(to, false); });
+  called.get_future().wait();
+  const Roe<void> refused = ann.Invite(bob_.me.id, IdOf(0x21));
+  EXPECT_EQ(ann_.opened.size(), 1u) << "nothing sent";
+  answer.set_value();
+  ASSERT_TRUE(revoke.get());
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, RelayInvites::kRevokeUnderWay);
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  EXPECT_EQ(ann_.opened.size(), 2u);
+}
+
+// A relay ends the invites up to the time a revoke is signed at, and an invitee keeps the newest: each word of ours to
+// one account is signed later than the one before it, in one millisecond and with our clock set back between them.
+TEST_F(RelayInvitesTest, EachWordToAnAccountIsSignedLaterThanTheOneBeforeIt) {
+  for (const int64_t set_back : {int64_t{0}, int64_t{60 * 1000}}) {
+    for (const bool told : {true, false}) {
+      SCOPED_TRACE(std::to_string(set_back) + (told ? " told" : " not told"));
+      RelayInvites ann(ann_.store, ann_.Ports(&known_));
+      const auto invited_at = [&] {
+        EXPECT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+        return ann.IssuedTo(IdOf(0x21)).at(0).issued_at;
+      };
+      ann_.now += kDayMs;
+      const int64_t first = invited_at();
+      EXPECT_EQ(first, ann_.now) << "our clock, where nothing was said before";
+      ann_.now -= set_back;
+      const int64_t second = invited_at();
+      EXPECT_GT(second, first);
+      ann_.relay_down = !told;
+      EXPECT_EQ(bool(ann.Revoke(bob_.me.id, false)), told);
+      EXPECT_GT(ann_.revoke_signed_at, second);
+      ann_.now -= set_back;
+      EXPECT_GT(invited_at(), ann_.revoke_signed_at);
+      ann_.relay_down = false;
+      ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+    }
+  }
+}
+
+// What an invite says of its time is its signer's: the least and the most a number holds are read, judged and ended as
+// any other, at the invitee (in by another, in by this one, not in) and at the owner.
+TEST_F(RelayInvitesTest, AnInviteIssuedAtTheLeastOrTheMostIsJudgedAsAnyOther) {
+  constexpr int64_t kLeast = std::numeric_limits<int64_t>::min();
+  constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
+  const auto opening_at = [this](const int64_t issued_at) {
+    auto invite = SignRelayInvite(RelayInvite{.relay_id = IdOf(0x21),
+                                              .provider = ann_.me.id,
+                                              .invitee_account_id = bob_.me.id,
+                                              .issued_at = issued_at,
+                                              .expires_at = kMost},
+                                  ann_.me.Signer());
+    EXPECT_TRUE(invite);
+    auto opening =
+        relay_invite::BuildOpening(*invite, NodeRelayLink{.peer_id = "QmAnnsRelay",
+                                                          .relay_id = IdOf(0x21),
+                                                          .addrs = {"/ip4/10.0.0.2/udp/443/adp/2/p2p/QmAnnsRelay"}});
+    EXPECT_TRUE(opening);
+    return *opening;
+  };
+  enum class In { No, NotNoted, ByIt, ByTheLeast, ByTheMost };
+  for (const int64_t issued_at : {kLeast, kLeast + 1, int64_t{0}, kMost - 1, kMost}) {
+    for (const In in : {In::No, In::NotNoted, In::ByIt, In::ByTheLeast, In::ByTheMost}) {
+      SCOPED_TRACE(std::to_string(issued_at) + " " + std::to_string(static_cast<int>(in)));
+      bob_.rows.clear();
+      ASSERT_TRUE(bob_.store.Replace(OurNodeRelaysList{}));
+      RelayInvites bob(bob_.store, bob_.Ports(&known_));
+      for (const int64_t at : {issued_at, kNow}) { // the one judged, and a line of another
+        ThreadMessage message = opening_at(at);
+        relay_invite::TakeIn(message);
+        bob_.rows.push_back(message);
+      }
+      ThreadMessage message = bob_.rows[0];
+      ASSERT_TRUE(bob.OnOpening(**relay_invite::Parse(message), ann_.me.id, message));
+      std::optional<int64_t> by;
+      if (in != In::No) {
+        by = in == In::ByIt ? issued_at : in == In::ByTheLeast ? kLeast : kMost;
+        BobAdds(in == In::NotNoted ? std::nullopt : by);
+      }
+      bob_.admitted = false;
+      EXPECT_EQ(bob.Join(IdOf(0x21)).error().message, RelayInvites::kInviteEnded);
+      EXPECT_EQ(bob_.store.List().InviteTo(IdOf(0x21)), nullptr);
+      // `joined_by` 0: no registration yet, so there is no line we are in by.
+      const bool after_ours = in == In::No || in == In::NotNoted || *by == 0 || issued_at > *by;
+      EXPECT_EQ((*relay_invite::Parse(bob_.rows[0]))->state, after_ours ? LineState::Ended : LineState::Waiting);
+      const bool other_too = after_ours && in != In::NotNoted && kNow <= issued_at && (!by || *by == 0 || kNow > *by);
+      EXPECT_EQ((*relay_invite::Parse(bob_.rows[1]))->state, other_too ? LineState::Ended : LineState::Waiting);
+    }
+    // Ours, from another device of ours: revoked and given again.
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    ann.OnOwnOpening(**relay_invite::Parse(opening_at(issued_at)));
+    ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u);
+    ann_.Holds(bob_.me.id, RelayMemberStanding::kNotKnown);
+    ann.Check();
+    ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+    EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).at(0).issued_at, ann_.now) << "no relay takes a word so far from its clock";
+    ann.OnOwnOpening(**relay_invite::Parse(opening_at(issued_at)));
+    ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+    EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
+  }
+}
+
 // Stale-safe (MESSAGE_CATEGORIES.md): the relay is told of a revoke; a device whose card still offers Join is refused at
 // once by the relay, and its line says ended.
 TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
@@ -374,7 +591,7 @@ TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
   // One that ran out is refused without asking the relay.
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   Deliver(ann_, bob, bob_);
-  bob_.now += kMaxRelayInviteLifetimeMs;
+  bob_.now += kMaxRelayInviteLifetimeMs + kDayMs;
   EXPECT_EQ(bob.Join(IdOf(0x21)).error().message, RelayInvites::kInviteEnded);
   EXPECT_EQ(bob_.asked, 1);
 }
@@ -546,11 +763,12 @@ TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {
 
   relay_invite::TakeIn(row);
   EXPECT_EQ(row.chat_actions.size(), 2u);
-  EXPECT_TRUE(relay_invite::Mark(row, IdOf(0x21), "account:bob", kNow, LineState::NotNow));
-  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x21), "account:bob", kNow, LineState::NotNow))
+  EXPECT_TRUE(relay_invite::Mark(row, IdOf(0x21), "account:bob", {.through = kNow}, LineState::NotNow));
+  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x21), "account:bob", {.through = kNow}, LineState::NotNow))
       << "the same: nothing changes";
-  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x22), "account:bob", kNow, LineState::Ended)) << "another relay";
-  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x21), "account:bob", kNow - 1, LineState::Ended))
+  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x22), "account:bob", {.through = kNow}, LineState::Ended))
+      << "another relay";
+  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x21), "account:bob", {.through = kNow - 1}, LineState::Ended))
       << "an older invite's end";
   EXPECT_TRUE(row.chat_actions.empty());
   auto marked = relay_invite::Parse(row);
@@ -559,8 +777,17 @@ TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {
 
   // An ended line stays ended, whatever becomes of a later invite.
   ThreadMessage over = row;
-  EXPECT_TRUE(relay_invite::Mark(over, IdOf(0x21), "account:bob", kNow + 1, LineState::Ended));
-  EXPECT_FALSE(relay_invite::Mark(over, IdOf(0x21), "account:bob", kNow + 1, LineState::Joined));
+  EXPECT_TRUE(relay_invite::Mark(over, IdOf(0x21), "account:bob", {.through = kNow + 1}, LineState::Ended));
+  EXPECT_FALSE(relay_invite::Mark(over, IdOf(0x21), "account:bob", {.through = kNow + 1}, LineState::Joined));
+  EXPECT_FALSE(relay_invite::Mark(over, IdOf(0x21), "account:bob", {.through = kNow}, LineState::Joined));
+
+  // But a line of ours that ended by the clock, when the relay says its own invite was joined with.
+  ThreadMessage ours = relay_invite::BuildOpening(invite, link).value();
+  EXPECT_TRUE(relay_invite::Mark(ours, IdOf(0x21), "account:bob", {.through = kNow}, LineState::Ended));
+  EXPECT_FALSE(relay_invite::Mark(ours, IdOf(0x21), "account:bob", {.through = kNow + 1}, LineState::Joined))
+      << "a later one was";
+  EXPECT_FALSE(relay_invite::Mark(ours, IdOf(0x21), "account:bob", {.through = kNow}, LineState::NotNow));
+  EXPECT_TRUE(relay_invite::Mark(ours, IdOf(0x21), "account:bob", {.through = kNow}, LineState::Joined));
 
   // A sender's marks are not taken in.
   ThreadMessage sent = row;
@@ -654,6 +881,77 @@ TEST_F(RelayInvitesTest, AnInviteNewerThanTheOneWeAreInByStaysWhenTheRelayGoes) 
       HearRevoked(theirs, carol);
       EXPECT_EQ(theirs.Pending().size(), 1u);
     }
+  }
+}
+
+// A Join on a newer invite that ran out, at a relay we are in by an earlier one: the newer one ended, we are still in.
+TEST_F(RelayInvitesTest, AJoinOnANewerInviteThatRanOutLeavesTheLineWeAreInBy) {
+  for (const bool noted : {true, false}) {
+    SCOPED_TRACE(noted);
+    Side carol(Account::Of(noted ? 0x43 : 0x44), (dir_ / (noted ? "carol" : "dan")).string());
+    known_[carol.me.id] = carol.me;
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites theirs(carol.store, carol.Ports(&known_));
+    ASSERT_TRUE(ann.Invite(carol.me.id, IdOf(0x21)));
+    Deliver(ann_, theirs, carol);
+    ASSERT_TRUE(theirs.Join(IdOf(0x21)));
+    OurNodeRelaysList list = carol.store.List();
+    list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x21), .peer_id = "QmAnnsRelay", .owner = ann_.me.id});
+    ASSERT_TRUE(carol.store.Replace(list));
+    if (noted) {
+      Registers(carol);
+    }
+    for (int newer = 0; newer < 2; ++newer) {
+      ann_.now += kDayMs;
+      carol.now = ann_.now;
+      ASSERT_TRUE(ann.Invite(carol.me.id, IdOf(0x21)));
+      Deliver(ann_, theirs, carol);
+    }
+    carol.now += kMaxRelayInviteLifetimeMs;
+    auto joined = theirs.Join(IdOf(0x21));
+    ASSERT_FALSE(joined);
+    EXPECT_EQ(joined.error().message, RelayInvites::kInviteEnded);
+    EXPECT_EQ(carol.store.List().InviteTo(IdOf(0x21)), nullptr);
+    EXPECT_TRUE(carol.dropped.empty());
+    ASSERT_EQ(carol.rows.size(), 3u);
+    EXPECT_EQ((*relay_invite::Parse(carol.rows[0]))->state, LineState::Joined) << "we are in by it";
+    EXPECT_EQ((*relay_invite::Parse(carol.rows[1]))->state, noted ? LineState::Ended : LineState::Waiting);
+    EXPECT_EQ((*relay_invite::Parse(carol.rows[2]))->state, LineState::Ended);
+    HearRevoked(theirs, carol);
+    EXPECT_EQ((*relay_invite::Parse(carol.rows[0]))->state, LineState::Ended);
+  }
+}
+
+// The invite we are in by is past its time, and a Join on it is refused: a member stays one, and so does its line. Once
+// the relay is not listed, or is another account's than the invite's, nothing of ours there stays.
+TEST_F(RelayInvitesTest, AJoinOnTheInviteWeAreInByEndsItsLineOnlyWhenWeAreNotIn) {
+  enum class Listed { Theirs, AnotherAccounts, NotRegistered, No };
+  uint8_t seed = 0x50;
+  for (const Listed listed : {Listed::Theirs, Listed::AnotherAccounts, Listed::NotRegistered, Listed::No}) {
+    SCOPED_TRACE(static_cast<int>(listed));
+    ++seed;
+    Side side(Account::Of(seed), (dir_ / std::to_string(seed)).string());
+    known_[side.me.id] = side.me;
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites theirs(side.store, side.Ports(&known_));
+    ASSERT_TRUE(ann.Invite(side.me.id, IdOf(0x21)));
+    Deliver(ann_, theirs, side);
+    ASSERT_TRUE(theirs.Join(IdOf(0x21)));
+    if (listed != Listed::No) {
+      OurNodeRelaysList list = side.store.List();
+      list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x21),
+                                         .peer_id = "QmAnnsRelay",
+                                         .owner = listed == Listed::AnotherAccounts ? "account:zoe" : ann_.me.id,
+                                         .joined_by = 0});
+      ASSERT_TRUE(side.store.Replace(list));
+      if (listed != Listed::NotRegistered) {
+        Registers(side);
+      }
+    }
+    side.now = ann_.now + kMaxRelayInviteLifetimeMs;
+    EXPECT_FALSE(theirs.Join(IdOf(0x21)));
+    EXPECT_EQ((*relay_invite::Parse(side.rows.at(0)))->state,
+              listed == Listed::Theirs ? LineState::Joined : LineState::Ended);
   }
 }
 
