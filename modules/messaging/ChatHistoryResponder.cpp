@@ -148,8 +148,10 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
   query.min_sender_seq = request.min_sender_seq;
   query.max_sender_seq = request.max_sender_seq;
   query.limit = limit + 1;
-  // What follows a number goes out from that number on, whatever order is asked; else the order asked.
-  const bool follows_a_number = request.min_sender_seq && !request.max_sender_seq;
+  // In a private chat what follows a number goes out from that number on, whatever order is asked: its requester takes
+  // numbers in turn. Else the order asked.
+  const bool follows_a_number =
+      request.channel == ThreadChannel::E2e && request.min_sender_seq && !request.max_sender_seq;
   query.ascending = request.order != "desc" || follows_a_number;
 
   auto rows = store.GetMessagesBySeqRange(thread->id, query);

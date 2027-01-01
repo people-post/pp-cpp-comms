@@ -25,8 +25,9 @@ public:
 
   /**
    * A page of our messages in the chat, in an order its requester can take one by one:
-   * - what follows a number (a lower bound alone) goes out from that number on, whatever order is asked;
-   * - the newest page (no bound, newest first) goes out oldest first;
+   * - in a private chat, what follows a number (a lower bound alone) goes out from that number on, whatever order is
+   *   asked;
+   * - the newest page (no upper bound, newest first: of a public chat also past a number) goes out oldest first;
    * - what is older than a number (an upper bound alone, newest first) goes out newest first: it joins on to the oldest
    *   message the requester has;
    * - a range (both bounds), or a page asked oldest first, goes out as asked.

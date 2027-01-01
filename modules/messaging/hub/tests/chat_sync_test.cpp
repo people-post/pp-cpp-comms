@@ -84,8 +84,9 @@ public:
 
 class SyncTestHarness {
 public:
-  explicit SyncTestHarness(const std::string& suffix)
+  explicit SyncTestHarness(const std::string& suffix, ThreadChannel chat = ThreadChannel::E2e)
       : data_dir(std::filesystem::temp_directory_path() / ("pp_comms_chat_sync_" + suffix)),
+        channel(chat),
         store(),
         identity(data_dir.string(), "test"),
         psk_store(store),
@@ -119,7 +120,7 @@ public:
     DirectChatTarget target;
     target.peer_identity_kind = "account";
     target.peer_identity_value = "account:peer";
-    target.channel = ThreadChannel::E2e;
+    target.channel = channel;
 
     auto created = store.FindOrCreateDirectThread(target, "contact-peer", "Peer");
     if (!created) {
@@ -159,7 +160,7 @@ public:
     envelope.message_id = "peer-msg-" + std::to_string(seq);
     envelope.sender_contact_id = "account:peer";
     envelope.route.kind = "direct";
-    envelope.route.channel = ThreadChannel::E2e;
+    envelope.route.channel = channel;
 
     const auto master = HexToBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
     if (!master) {
@@ -167,7 +168,7 @@ public:
     }
     E2eEncryptParams params;
     params.text = text;
-    params.channel = CryptoChannel::E2e;
+    params.channel = channel == ThreadChannel::E2e ? CryptoChannel::E2e : CryptoChannel::E2ePublic;
     params.peer_contact_id = local_account_id;
     params.sender_contact_id = "account:peer";
     params.message_id = envelope.message_id;
@@ -183,7 +184,7 @@ public:
     envelope.session_epoch = 1;
     envelope.timestamp = static_cast<int64_t>(seq);
     envelope.stream_key =
-        BuildCanonicalRelayStreamKey(local_account_id, "account:peer", ThreadChannel::E2e, envelope.session_epoch);
+        BuildCanonicalRelayStreamKey(local_account_id, "account:peer", channel, envelope.session_epoch);
     test::SignEnvelopeAs(peer, envelope);
     return envelope;
   }
@@ -214,6 +215,7 @@ public:
   }
 
   std::filesystem::path data_dir;
+  ThreadChannel channel;
   HookedStore store;
   IdentityStore identity;
   InMemoryPeerSessions psk_store;
@@ -752,7 +754,7 @@ public:
     DirectChatTarget target;
     target.peer_identity_kind = "account";
     target.peer_identity_value = harness.local_account_id;
-    target.channel = ThreadChannel::E2e;
+    target.channel = harness.channel;
     const Thread thread = store_.FindOrCreateDirectThread(target, "contact-us", "Us").value();
     PeerSessionRecord session =
         harness.psk_store.Load(E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(harness.thread)))
@@ -849,6 +851,22 @@ TEST(ChatSyncTest, OpeningTheChatTakesWhatFollowsInOrder) {
       }
     }
   }
+}
+
+// A public chat cleared on this device: opening it takes the newest page of what came since, at each opening.
+TEST(ChatSyncTest, OpeningAClearedPublicChatTakesItsNewestPage) {
+  constexpr uint64_t kCleared = 3;
+  constexpr uint64_t kSent = 70;
+  SyncTestHarness harness("open_cleared_public", ThreadChannel::E2ePublic);
+  const auto peer = std::make_shared<AnsweringPeer>(harness, kSent, kWholePage);
+  harness.sync.SetPeerHistoryClient(peer);
+  PeerSyncState cleared = DefaultPeerSyncState();
+  cleared.history_floor_seq = kCleared;
+  ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, cleared));
+
+  const auto taken = harness.sync.TailSync(harness.thread.id);
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(kSent + 1 - kDefaultTailSyncLimit, kSent));
 }
 
 // A device that holds nothing of the chat takes its newest page, and the older ones on a scroll up.
