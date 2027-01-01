@@ -149,6 +149,11 @@ struct RelayEnvelope {
   /** Not on the wire: sent without the recipient's grant, as a stranger's, though we hold one (RelaySendCoordinator). */
   bool relay_as_stranger = false;
   /**
+   * Not on the wire: sent with the recipient's grant or not at all. For a record that goes by itself: the few a relay
+   * takes of a stranger are for what the person writes.
+   */
+  bool relay_with_grant_only = false;
+  /**
    * Not on the wire: this device's thread the envelope's message row is in, for a send of ours (the outbox sets it
    * from its request; empty: no row — the control lane). The relay a copy is accepted by is noted on that row.
    */

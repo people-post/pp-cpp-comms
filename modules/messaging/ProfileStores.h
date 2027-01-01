@@ -9,6 +9,7 @@
 #include "conversation/types/IGroupInviteLinkStore.h"
 #include "conversation/types/IGroupMissedStore.h"
 #include "conversation/types/IGroupRosterStore.h"
+#include "conversation/types/IOwedCopyStore.h"
 #include "messaging/types/IThreadLocalPrefsStore.h"
 #include "messaging/types/IThreadMentionsStore.h"
 #include "core/people/PeerCards.h"
@@ -41,6 +42,8 @@ struct ProfileStores {
   std::unique_ptr<IGroupAssetStore> group_assets;
   /** Our group messages a member did not get; none: known until the app stops. */
   std::unique_ptr<IGroupMissedStore> group_missed;
+  /** Our messages a recipient's device is still owed; none: known until the app stops. */
+  std::unique_ptr<IOwedCopyStore> owed_copies;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   std::unique_ptr<IThreadMentionsStore> thread_mentions;
   /** Peers' cards (people's rows; PeerCards is the logic over them). */

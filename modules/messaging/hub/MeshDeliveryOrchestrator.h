@@ -35,6 +35,7 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/InboundThreadIndex.h"
 #include "messaging/hub/LateCopies.h"
+#include "messaging/hub/OwedCopies.h"
 #include "delivery/types/IDirectMessageClient.h"
 #include "conversation/PskSessionCoordinator.h"
 #include "conversation/PublicPskLockCoordinator.h"
@@ -208,6 +209,11 @@ public:
   void KeepMissedCopies(IGroupMissedStore* kept);
   /** The late copies; null without KeepMissedCopies. */
   LateCopies* Late() { return late_.get(); }
+  /**
+   * A message of ours goes later to a device of its recipient's that did not get it (OwedCopies). `kept`: where that is
+   * written, which must outlive this; null: in memory. Once, before messaging runs; without it nothing goes later.
+   */
+  void KeepOwedCopies(IOwedCopyStore* kept);
   /** About what `late`'s copies take on a relay; not less. */
   LateTakes LateCopyTakes(const LateCopies::Late& late);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
@@ -678,10 +684,27 @@ private:
   /** The checks every ask about a message of ours goes through (copy_ask, file_ask). */
   std::optional<AskedMessage> FindAskedMessage(const std::string& message_id, const std::string& group_id,
                                                const std::string& from_device, const std::string& asker_account);
+  /** Why one device's copy is sealed again: it asked for it, or it is owed it (OwedCopies: one attempt, that way). */
+  enum class CopyFor {
+    Asked,
+    OwedByLink,
+    OwedByRelay,
+  };
   Roe<void> ResendDirectCopy(const Thread& thread, const ThreadMessage& message, const std::string& asker,
-                             const AccountCardDevice& device);
+                             const AccountCardDevice& device, CopyFor why = CopyFor::Asked);
   Roe<void> ResendGroupCopy(const Thread& thread, const ThreadMessage& message, const std::string& asker,
-                            const AccountCardDevice& device);
+                            const AccountCardDevice& device, CopyFor why = CopyFor::Asked);
+  /** The one copy's record, handed to the outbox. */
+  void SendResentCopy(const Thread& thread, const ThreadMessage& message, const std::string& account,
+                      const std::string& device, RelayEnvelope envelope, CopyFor why);
+  /** Whether a message to `account_id` in `thread`, sent now, would go (OwedCopies::Ports::may_send). */
+  OwedCopies::May MaySendNow(const Thread& thread, const std::string& account_id);
+  /** The recipient's account an outcome of `thread`'s is for. */
+  static std::string RecipientOf(const DeliveryOutcome& outcome, const Thread& thread);
+  /** Before the row hears of it: true when it was an owed copy's, which the row is not told. */
+  bool TakeOwedOutcome(const DeliveryOutcome& outcome);
+  /** After the row: the devices it did not reach are owed it, and a relay that took it may take what is owed. */
+  void NoteReach(const DeliveryOutcome& outcome);
   std::mutex held_mentions_mutex_;
   std::vector<HeldMention> held_mentions_;
   bool InboundMentionsUs(const std::string& thread_id, const ThreadMessage& message, const std::string& local_account);
@@ -736,6 +759,7 @@ private:
   std::atomic<bool> sync_pending_{false};
   /** Hands its sends to delivery_ and hears how they ended: outlives it, and is stopped before it goes. */
   std::unique_ptr<LateCopies> late_;
+  std::unique_ptr<OwedCopies> owed_;
   /** What CopyAcceptedHook bound: a node relay's copy may be accepted on the background after this is gone. */
   pp::Lifetime copies_lifetime_;
   /**

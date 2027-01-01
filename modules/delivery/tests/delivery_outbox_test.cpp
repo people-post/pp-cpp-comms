@@ -2,6 +2,7 @@
 #include "delivery/RelayClients.h"
 #include "delivery/CardAhead.h"
 #include "delivery/DeliveryOutbox.h"
+#include "delivery/NodeRelayAnswer.h"
 #include "delivery/DeliveryRowMark.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 
@@ -22,6 +23,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -967,6 +969,9 @@ public:
   bool IsPeerConnected(const std::string&) const override { return false; }
   void SendEnvelopeAsync(const std::string&, const RelayEnvelope&,
                          std::function<void(DirectSendRoe)> on_done) override {
+    if (on_send) {
+      on_send();
+    }
     std::lock_guard lock(mu_);
     ++sends;
     if (!drop_) {
@@ -974,6 +979,7 @@ public:
     }
   }
   int sends = 0;
+  std::function<void()> on_send; // set before the first send
 
 private:
   bool drop_;
@@ -1535,22 +1541,23 @@ TEST_F(OutboxDeviceTest, AnAccountCopyTriedAgainGoesByTheAccount) {
 
 // The relay does not know the recipient: each linked device the record has a copy for gets it, and no other device. The
 // request ends when all of them have answered: delivered when one device took it, else failed with the relay's reason; a
-// device that did not take it is not tried again.
+// device that did not take it is not tried again, and is named.
 TEST_F(OutboxDeviceTest, ARecipientNotOnTheRelayGetsTheRecordOnEachLinkedDeviceItIsFor) {
   struct Case {
     std::vector<std::string> linked;
     std::vector<std::string> refusing;
     std::vector<std::string> sent;
     bool ok;
+    std::vector<std::string> unreached;
   };
   const std::vector<Case> cases = {
-      {{"phone", "laptop"}, {}, {"phone m1", "laptop m1"}, true},
-      {{"phone"}, {}, {"phone m1"}, true},
-      {{"laptop"}, {"phone"}, {"phone m1", "laptop m1"}, true},
-      {{"phone"}, {"laptop"}, {"phone m1", "laptop m1"}, true},
-      {{}, {"phone"}, {"phone m1"}, false},
-      {{"watch"}, {}, {}, false}, // his too, with no copy in the record
-      {{}, {}, {}, false},
+      {{"phone", "laptop"}, {}, {"phone m1", "laptop m1"}, true, {}},
+      {{"phone"}, {}, {"phone m1"}, true, {"laptop"}},
+      {{"laptop"}, {"phone"}, {"phone m1", "laptop m1"}, true, {"phone"}},
+      {{"phone"}, {"laptop"}, {"phone m1", "laptop m1"}, true, {"laptop"}},
+      {{}, {"phone"}, {"phone m1"}, false, {"phone", "laptop"}},
+      {{"watch"}, {}, {}, false, {"phone", "laptop"}}, // his too, with no copy in the record
+      {{}, {}, {}, false, {"phone", "laptop"}},
   };
   for (const bool waited : {false, true}) { // sent at once, or after waiting behind an earlier message
     for (size_t i = 0; i < cases.size(); ++i) {
@@ -1579,6 +1586,7 @@ TEST_F(OutboxDeviceTest, ARecipientNotOnTheRelayGetsTheRecordOnEachLinkedDeviceI
       EXPECT_EQ(outcomes.back().message_id, "m1");
       EXPECT_EQ(outcomes.back().ok, cases[i].ok);
       EXPECT_FALSE(outcomes.back().retrying);
+      EXPECT_EQ(outcomes.back().unreached_devices, cases[i].unreached);
       if (cases[i].ok) {
         EXPECT_EQ(outcomes.back().transport, MessageTransport::Direct);
       } else {
@@ -1588,6 +1596,206 @@ TEST_F(OutboxDeviceTest, ARecipientNotOnTheRelayGetsTheRecordOnEachLinkedDeviceI
       Drain();
       EXPECT_EQ(links_->Sent(), cases[i].sent) << "ended: nothing is sent again";
     }
+  }
+}
+
+// Devices are named only when no relay knows the recipient: a relay that took the record, or may take it later, reaches
+// them; and an account's copy is for no device by name.
+TEST_F(OutboxDeviceTest, NoDeviceIsNamedWhereTheRelayMayReachThem) {
+  ScriptedRelay relay;
+  relay.Refuse("m1", 1, AppError::Network(Err::Network::Timeout, "no answer"));
+  relay.Refuse("m3", 1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
+  auto outbox = MakeDeviceOutbox(relay);
+  outbox->Send(Record("m1", {"phone"}));
+  outbox->Send(Record("m2", {"phone"}, "account:bob"));
+  outbox->Send(Record("m3", {""}, "account:carol"));
+  Drain();
+  EXPECT_EQ(Outcomes().size(), 3u);
+  for (const DeliveryOutcome& outcome : Outcomes()) {
+    EXPECT_TRUE(outcome.unreached_devices.empty()) << outcome.message_id;
+  }
+}
+
+// A request for one attempt ends with it: whatever the relay answers, nothing of it is queued.
+TEST_F(OutboxDeviceTest, ARequestForOneAttemptIsNotQueued) {
+  const std::vector<Error> refusals = {
+      AppError::Network(Err::Network::Timeout, "no answer"),
+      AppError::Auth(Err::Auth::StrangerQuota, "stranger quota"),
+      AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"),
+  };
+  for (const Error& refusal : refusals) {
+    SCOPED_TRACE(refusal.message);
+    ScriptedRelay relay;
+    relay.Refuse("m1", 1, refusal);
+    auto outbox = MakeDeviceOutbox(relay);
+    DeliveryRequest request = Record("m1", {"phone"});
+    request.amp_fallback_key.clear();
+    request.once = true;
+    outbox->Send(request);
+    Drain();
+    const std::vector<DeliveryOutcome> ended = Outcomes();
+    ASSERT_FALSE(ended.empty());
+    EXPECT_FALSE(ended.back().ok);
+    EXPECT_FALSE(ended.back().retrying);
+    EXPECT_FALSE(outbox->SendStartedMs("m1"));
+    outbox->Retry();
+    Drain();
+    EXPECT_EQ(Outcomes().size(), ended.size()) << "nothing was left to retry";
+  }
+}
+
+/** A relay that answers as it is told. */
+class AnsweringRelay final : public IRelayClient {
+public:
+  explicit AnsweringRelay(std::function<Roe<void>(const RelayEnvelope&)> answer) : answer_(std::move(answer)) {}
+  Roe<void> Send(const RelayEnvelope& envelope) override { return answer_(envelope); }
+  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return Error("unused"); }
+
+private:
+  std::function<Roe<void>(const RelayEnvelope&)> answer_;
+};
+
+// Who sends for one attempt waits for its end: there is always one, and only one, whatever ends it.
+TEST_F(OutboxDeviceTest, ARequestForOneAttemptAlwaysEndsWithOneOutcome) {
+  enum class Link { None, Takes, Refuses, Silent };
+  using Answer = std::function<Roe<void>(const RelayEnvelope&)>;
+  DeliveryOutbox* running = nullptr;
+  const auto says = [](const Error& error) -> Answer {
+    return [error](const RelayEnvelope&) -> Roe<void> { return error; };
+  };
+  const Error unknown = AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered");
+  const auto node_relays = [&](const std::optional<bool> taken) -> Answer {
+    return [unknown, taken](const RelayEnvelope& envelope) -> Roe<void> {
+      envelope.node_relays->Ask();
+      if (taken) {
+        envelope.node_relays->End(*taken);
+      }
+      return unknown;
+    };
+  };
+  const Answer takes = [](const RelayEnvelope&) { return Roe<void>{}; };
+  struct Case {
+    const char* name;
+    Link link;
+    Answer relay; // none: no relay to send to
+    bool ok;
+    enum { Never, BeforeItsWork, WhileTheLinkIsAsked } call_off = Never;
+    bool no_client = false;
+  };
+  const std::vector<Case> cases = {
+      {"the link takes it", Link::Takes, nullptr, true},
+      {"the link refuses it, no relay", Link::Refuses, nullptr, false},
+      {"the link never answers, no relay", Link::Silent, nullptr, false},
+      {"no way at all", Link::None, nullptr, false},
+      {"no relay set up", Link::None, takes, false, Case::Never, true},
+      {"the link refuses it, the relay takes it", Link::Refuses, takes, true},
+      {"the relay takes it", Link::None, takes, true},
+      {"the relay does not answer", Link::None, says(AppError::Network(Err::Network::Timeout, "no answer")), false},
+      {"the relay refuses it", Link::None, says(AppError::Network(Err::Network::HttpRejected, "400")), false},
+      {"the relay asks a price", Link::None, says(AppError::Network(Err::Network::PaymentRequired, "402")), false},
+      {"the stranger quota", Link::None, says(AppError::Auth(Err::Auth::StrangerQuota, "quota")), false},
+      {"the relay refuses the grant", Link::None, says(AppError::Auth(Err::Auth::Forbidden, "grant")), false},
+      {"the recipient is unknown", Link::None, says(unknown), false},
+      {"unknown, a node relay took it", Link::None, node_relays(true), true},
+      {"unknown, no node relay took it", Link::None, node_relays(false), false},
+      {"unknown, no node relay answers", Link::None, node_relays(std::nullopt), false},
+      {"called off before its work began", Link::Takes, takes, false, Case::BeforeItsWork},
+      {"called off while the link is silent", Link::Silent, takes, false, Case::WhileTheLinkIsAsked},
+      {"called off while the relay answers", Link::None,
+       [&running, unknown](const RelayEnvelope& envelope) -> Roe<void> {
+         running->Cancel(envelope.message_id);
+         return unknown;
+       },
+       false},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.name);
+    {
+      std::lock_guard lock(mu_);
+      outcomes_.clear();
+    }
+    links_ = std::make_shared<DeviceLinks>();
+    if (c.link == Link::Takes || c.link == Link::Refuses) {
+      links_->Link("phone", c.link == Link::Refuses);
+    }
+    AnsweringRelay relay(c.relay ? c.relay : takes);
+    SilentDirect silent(/*drop=*/false);
+    if (c.call_off == Case::WhileTheLinkIsAsked) {
+      silent.on_send = [&running] { running->Cancel("m1"); };
+    }
+    test::TestOwner<DeliveryOutbox> outbox([&]() -> std::shared_ptr<IDirectMessageClient> {
+      return c.link == Link::Silent ? std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &silent) : links_;
+    });
+    running = &*outbox;
+    outbox->SetRelayClient(c.no_client ? nullptr : &relay);
+    outbox->SetDirectSendTimeoutForTest(std::chrono::milliseconds(30));
+    outbox->SetNodeRelayAnswerWaitForTest(std::chrono::milliseconds(30));
+    outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
+      std::lock_guard lock(mu_);
+      outcomes_.push_back(outcome);
+    });
+    DeliveryRequest request = OverLink("m1", "phone");
+    request.once = true;
+    if (!c.relay) {
+      request.relay_recipient.reset();
+    }
+    std::promise<void> workers_free;
+    if (c.call_off == Case::BeforeItsWork) {
+      const std::shared_future<void> freed = workers_free.get_future().share();
+      for (size_t i = 0; i < WorkerPool::kDefaultThreadCount; ++i) {
+        ASSERT_TRUE(AppRuntime::PostWorkerNormal([freed] { freed.wait(); }));
+      }
+    }
+    outbox->Send(std::move(request));
+    if (c.call_off == Case::BeforeItsWork) {
+      outbox->Cancel("m1");
+    }
+    workers_free.set_value();
+    ASSERT_TRUE(WaitFor([&] { return !Outcomes().empty(); }, std::chrono::seconds(5)));
+    Drain();
+    ASSERT_EQ(Outcomes().size(), 1u);
+    const DeliveryOutcome ended = Outcomes().front();
+    EXPECT_EQ(ended.ok, c.ok);
+    EXPECT_TRUE(ended.once);
+    EXPECT_FALSE(ended.retrying);
+    EXPECT_EQ(ended.copy_device, "phone");
+    EXPECT_EQ(ended.message_id, "m1");
+    EXPECT_FALSE(outbox->SendStartedMs("m1"));
+  }
+}
+
+// Requests for one attempt keep no order in their chat: a message sent after them does not wait for them, nor they for one
+// before them, so each has its attempt and none is queued.
+TEST_F(OutboxDeviceTest, RequestsForOneAttemptHoldNothingUp) {
+  ScriptedRelay relay;
+  relay.Hold(true);
+  relay.RefuseAll(AppError::Network(Err::Network::Timeout, "no answer"));
+  auto outbox = MakeDeviceOutbox(relay);
+  for (const char* id : {"m1", "m2"}) {
+    DeliveryRequest request = Record(id, {"phone"});
+    request.once = true;
+    outbox->Send(request);
+  }
+  outbox->Send(Record("m3", {"phone"}));
+  const std::vector<std::string> all = {"m1", "m2", "m3"};
+  const auto sent = [&relay] {
+    std::vector<std::string> ids = relay.Sent();
+    std::sort(ids.begin(), ids.end());
+    return ids;
+  };
+  EXPECT_TRUE(WaitFor([&] { return sent() == all; }, std::chrono::seconds(5)))
+      << "each goes while the others have no answer yet";
+  relay.Hold(false);
+  Drain();
+  EXPECT_EQ(sent(), all);
+  EXPECT_FALSE(outbox->SendStartedMs("m1"));
+  EXPECT_FALSE(outbox->SendStartedMs("m2"));
+  EXPECT_TRUE(outbox->SendStartedMs("m3")) << "an ordinary message is tried again";
+  for (const DeliveryOutcome& outcome : Outcomes()) {
+    EXPECT_EQ(outcome.once, outcome.message_id != "m3");
   }
 }
 

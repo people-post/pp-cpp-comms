@@ -35,6 +35,7 @@ if(NOT PP_HEADLESS)
       GroupChangesLost.cpp
       GroupMembershipCodec.cpp
       GroupMissedMemory.cpp
+      OwedCopyMemory.cpp
       GroupPermissions.cpp
       GroupEntries.cpp
       GroupPicture.cpp

@@ -75,6 +75,8 @@ struct ProfileData {
   std::unique_ptr<IGroupAssetStore> group_assets;
   /** Our group messages a member did not get; may be null (known until the app stops). */
   std::unique_ptr<IGroupMissedStore> group_missed;
+  /** Our messages a recipient's device is still owed; may be null (known until the app stops). */
+  std::unique_ptr<IOwedCopyStore> owed_copies;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   /** Unread mentions of this account (their marker). */
   std::unique_ptr<IThreadMentionsStore> thread_mentions;

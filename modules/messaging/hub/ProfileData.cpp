@@ -38,6 +38,7 @@ Roe<std::unique_ptr<ProfileData>> ProfileData::Open(const ProfileStorage& storag
   profile->invite_links = std::move(opened_stores->invite_links);
   profile->group_assets = std::move(opened_stores->group_assets);
   profile->group_missed = std::move(opened_stores->group_missed);
+  profile->owed_copies = std::move(opened_stores->owed_copies);
   profile->thread_prefs = std::move(opened_stores->thread_prefs);
   profile->thread_mentions = std::move(opened_stores->thread_mentions);
   profile->peer_card_rows = std::move(opened_stores->peer_cards);
@@ -70,6 +71,7 @@ void ProfileData::Close() {
   invite_links.reset();
   group_assets.reset();
   group_missed.reset();
+  owed_copies.reset();
   thread_prefs.reset();
   thread_mentions.reset();
   peer_cards.reset(); // reads its rows: before them
