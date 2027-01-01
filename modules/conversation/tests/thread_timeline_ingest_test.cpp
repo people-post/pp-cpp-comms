@@ -10,6 +10,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -17,7 +18,7 @@ namespace {
 
 constexpr char kPeer[] = "account:peer";
 
-/** The store in memory, but the append of `fail_id` fails once (a write the disk refused). */
+/** The store in memory, but the write of a new row `fail_id` fails once (the disk refused it). */
 class FailingAppendStore : public InMemoryConversationStore {
 public:
   std::string fail_id;
@@ -28,6 +29,13 @@ public:
       return Error("append failed");
     }
     return InMemoryConversationStore::AppendMessage(message);
+  }
+  Roe<ThreadMessage> InsertMessageBefore(const ThreadMessage& message, const std::string& next_id) override {
+    if (!fail_id.empty() && message.id == fail_id) {
+      fail_id.clear();
+      return Error("insert failed");
+    }
+    return InMemoryConversationStore::InsertMessageBefore(message, next_id);
   }
 };
 
@@ -56,6 +64,7 @@ protected:
     row.id = copy.message_id;
     row.thread_id = copy.thread_id;
     row.sender_contact_id = copy.seq_owner;
+    row.sender_device = copy.numbering.empty() ? std::nullopt : std::optional(copy.numbering);
     row.content_type = ChatContentType::Text;
     row.text = "hello";
     row.sender_seq = copy.sender_seq;
@@ -77,10 +86,32 @@ protected:
     const TimelineCopy copy = Copy(seq);
     const IngestClassifierResult classified = Classify(copy, /*strict=*/true);
     EXPECT_TRUE(classified.persist_message) << "seq " << seq << ": " << classified.reason;
-    return classified.persist_message && timeline_.Commit(copy, Row(copy), classified, std::nullopt);
+    return classified.persist_message && timeline_.Commit(copy, Row(copy), classified, std::nullopt) != Filed::No;
   }
 
   PeerSyncState State() const { return store_.GetPeerSyncState(thread_id_, 1).value(); }
+
+  /** Where `copy`, written at `sent`, is filed. */
+  Filed File(const TimelineCopy& copy, const int64_t sent) {
+    ThreadMessage row = Row(copy);
+    row.timestamp = sent;
+    return timeline_.Commit(copy, row, Classify(copy), std::nullopt);
+  }
+  /** A copy a device of the peer numbered itself. */
+  TimelineCopy Of(const std::string& device, const uint64_t seq) const {
+    TimelineCopy copy = Copy(seq);
+    copy.message_id = device + std::to_string(seq);
+    copy.numbering = device;
+    return copy;
+  }
+  std::vector<std::string> Order() const {
+    std::vector<std::string> ids;
+    const auto rows = store_.GetMessages(thread_id_).value();
+    for (const ThreadMessage& row : rows) {
+      ids.push_back(row.id);
+    }
+    return ids;
+  }
 
   FailingAppendStore store_;
   ThreadTimelineIngest timeline_{store_};
@@ -91,7 +122,7 @@ TEST_F(ThreadTimelineIngestTest, AStoredCopyMovesTheTailAndAnotherMessageAtItsSe
   const TimelineCopy first = Copy(1);
   const IngestClassifierResult classified = Classify(first);
   ASSERT_TRUE(classified.persist_message);
-  ASSERT_TRUE(timeline_.Commit(first, Row(first), classified, std::nullopt));
+  ASSERT_EQ(timeline_.Commit(first, Row(first), classified, std::nullopt), Filed::Newest);
   EXPECT_EQ(State().contiguous_peer_seq, 1u);
 
   TimelineCopy rewound = Copy(1);
@@ -111,7 +142,7 @@ TEST_F(ThreadTimelineIngestTest, ARefusedMessagesSeqIsConsumed) {
 
 TEST_F(ThreadTimelineIngestTest, ANewerAppsSeqIsClosedAndTheTailMovesThroughIt) {
   const TimelineCopy first = Copy(1);
-  ASSERT_TRUE(timeline_.Commit(first, Row(first), Classify(first), std::nullopt));
+  ASSERT_EQ(timeline_.Commit(first, Row(first), Classify(first), std::nullopt), Filed::Newest);
   timeline_.CloseNewerSeq(Copy(2));
   EXPECT_EQ(State().contiguous_peer_seq, 2u);
   EXPECT_EQ(State().empty_closed_seqs, (std::vector<uint64_t>{2}));
@@ -150,6 +181,45 @@ TEST_F(ThreadTimelineIngestTest, TheTailDoesNotMoveOverACopyTheStoreFailedToKeep
   ASSERT_TRUE(TakePrivate(2)); // it comes again
   EXPECT_EQ(State().contiguous_peer_seq, 3u);
   EXPECT_EQ(State().phase, PeerSyncPhase::Ok);
+}
+
+// pp-specs programs/outside-time, § 5 (3).
+TEST_F(ThreadTimelineIngestTest, AMessageThatWasMissedGoesToItsNumbersPlace) {
+  ASSERT_EQ(File(Copy(1), 100), Filed::Newest);
+  ASSERT_EQ(File(Copy(4), 400), Filed::Newest);
+  EXPECT_EQ(File(Copy(3), 300), Filed::InPlace);
+  EXPECT_EQ(File(Copy(2), 300), Filed::InPlace) << "written at the same time as the one after it";
+  EXPECT_EQ(File(Copy(5), 50), Filed::Newest) << "nothing after it is held, whatever its time says";
+  EXPECT_EQ(Order(), (std::vector<std::string>{"m1", "m2", "m3", "m4", "m5"}));
+  EXPECT_EQ(State().contiguous_peer_seq, 5u);
+}
+
+// A device that began its numbering again writes new messages under numbers lower than ones held.
+TEST_F(ThreadTimelineIngestTest, AMessageWrittenAfterTheOneNumberedHigherIsTheNewest) {
+  ASSERT_EQ(File(Copy(1), 100), Filed::Newest);
+  ASSERT_EQ(File(Copy(5), 500), Filed::Newest);
+  EXPECT_EQ(File(Copy(2), 501), Filed::Newest);
+  EXPECT_EQ(Order(), (std::vector<std::string>{"m1", "m5", "m2"}));
+}
+
+TEST_F(ThreadTimelineIngestTest, APlaceIsAmongTheMessagesOfItsOwnNumbering) {
+  ASSERT_EQ(File(Of("phone", 3), 300), Filed::Newest);
+  ASSERT_EQ(File(Of("mac", 1), 100), Filed::Newest);
+  ASSERT_EQ(File(Of("mac", 3), 300), Filed::Newest);
+  ASSERT_EQ(File(Of("phone", 4), 400), Filed::Newest);
+  EXPECT_EQ(File(Of("mac", 2), 200), Filed::InPlace);
+  EXPECT_EQ(Order(), (std::vector<std::string>{"phone3", "mac1", "mac2", "mac3", "phone4"}));
+}
+
+TEST_F(ThreadTimelineIngestTest, APlaceTheStoreFailedToWriteIsTakenWhenTheCopyComesAgain) {
+  ASSERT_TRUE(TakePrivate(1));
+  ASSERT_TRUE(TakePrivate(3));
+  store_.fail_id = "m2";
+  EXPECT_FALSE(TakePrivate(2));
+  EXPECT_EQ(State().contiguous_peer_seq, 1u);
+  ASSERT_TRUE(TakePrivate(2));
+  EXPECT_EQ(Order(), (std::vector<std::string>{"m1", "m2", "m3"}));
+  EXPECT_EQ(State().contiguous_peer_seq, 2u) << "a sync moves it through what is stored (AdvanceContiguous)";
 }
 
 TEST(ThreadTimelineTest, TheTailMovesThroughStoredSeqsAndStopsAtTheFirstMissing) {

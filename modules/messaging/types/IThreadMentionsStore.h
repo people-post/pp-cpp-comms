@@ -2,6 +2,7 @@
 
 #include "common/Error.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -19,18 +20,25 @@ namespace pp::messaging {
  */
 class IThreadMentionsStore {
 public:
-  /** One mention: its chat, its message and when it was sent. */
+  /**
+   * One mention: its chat, its message, when this device got the message (our own clock) and when it was sent, as its
+   * writer says. Mentions are ordered by `received_at`, then `sent_at`, then message id. A store that kept one time
+   * before takes it as both, `received_at` held to now. SentShownMs is the time to show.
+   */
   struct Mention {
     std::string thread_id;
     std::string message_id;
-    int64_t created_at = 0;
+    int64_t received_at = 0;
+    int64_t sent_at = 0;
 
+    int64_t SentShownMs() const { return std::min(sent_at, received_at); }
     bool operator==(const Mention&) const = default;
   };
 
   virtual ~IThreadMentionsStore() = default;
 
-  virtual Roe<void> Add(const std::string& thread_id, const std::string& message_id, int64_t created_at) const = 0;
+  /** Notes a mention, unread; one whose message is noted already is left as it is. */
+  virtual Roe<void> Add(const Mention& mention) const = 0;
   /** The thread was opened: its mentions stop being unread; the newest stays known to Latest. */
   virtual Roe<void> MarkThreadRead(const std::string& thread_id) const = 0;
   /** The thread or its history is gone: all of its mentions go, read or not. */

@@ -20,6 +20,11 @@ class IMessageRows {
 public:
   virtual ~IMessageRows() = default;
 
+  /**
+   * The message as its chat's newest row. Where it is one to read, its chat's place in the list follows: `updated_at`
+   * and `last_sent_at` become the message's (MessageGotMs, MessageShownMs), as one pair never lower than the chat has,
+   * but for a chat not listed yet, which takes them as they are. Chats are listed by that pair, the highest first.
+   */
   virtual Roe<ThreadMessage> AppendMessage(const ThreadMessage& message) = 0;
   /** One message by id (nullopt when unknown). */
   virtual Roe<std::optional<ThreadMessage>> GetMessage(const std::string& thread_id,

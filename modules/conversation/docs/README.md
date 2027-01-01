@@ -107,6 +107,23 @@ value and delivery's), and the durable outbox kept from the thread store.
 
 **A node relay in the 1:1 chat** (`NodeRelayChat`, since v0.46.0; [contracts/NODE_INVITE.md](../../../docs/contracts/NODE_INVITE.md)): an invite's opening sent into the chat with the other account (the one its live sessions use), this device's marks on its line (joined, not now, ended; since v0.47.0), and the invitee's Local pay lines written from a pay or offers read, by their deterministic ids, only when new.
 
+**Order and times** (pp-specs
+[programs/outside-time](https://github.com/people-post/pp-specs/blob/main/programs/outside-time/README.md), § 5). A
+message has two times: `timestamp`, its writer's, and `received_at`, when this device got it, by our own clock.
+
+- **The chat list** goes by when this device got each chat's last message (`MessageGotMs`). What one read of an inbox
+  from its start brings has one time, that read's start, and those chats go by when their last message was sent
+  (`Thread::last_sent_at`): below whatever comes after the read. A chat never moves back.
+- **A message shows** its writer's time, never later than when this device got it (`MessageShownMs`).
+- **Inside a chat** a message is the newest row, unless its numbering has a later one stored that its sender did not
+  write before it: then it fills a gap, and goes to its number's place (`InsertMessageBefore`).
+- **What fills a gap is not news.** That is about the order and "recent": the chat keeps its preview, its time and its
+  place in the list. It is still a message the person has not seen: it is counted unread, and they are told of it.
+- **Mentions** go by when their message came, then by when it was sent (`IThreadMentionsStore`).
+
+`received_at` stays on this device. Rows kept from before it have none and go by `timestamp`, held to now. A store runs
+`testing/ThreadTimesConformance.h` (and messaging's `testing/ThreadMentionsConformance.h`).
+
 **Paths** (`modules/conversation/`, included as `"conversation/…"`, namespace `pp::conversation`; cpp-source-layout CS006): [`conversation/`](../) — the thread logic, membership, keys and the receive pipeline's steps; [`types/`](../types/) — the thread model and its store ports; [`hub/`](../hub/) — the membership workflows, relay grants' peers and the stranger hold.
 Its targets are in [`CMakeLists.txt`](../CMakeLists.txt); its tests carry the CTest label `capability:conversation`.
 

@@ -4,6 +4,7 @@
 #include "delivery/types/ChatPayloadTypes.h"
 #include "delivery/types/ThreadChannel.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -47,8 +48,9 @@ struct ThreadMessage {
   std::optional<std::string> generation;
   std::optional<std::string> seq_owner_contact_id;
   /**
-   * The sending device's PeerId, for a message a peer's device numbered in its device pair with us:
-   * the numbering (seq, epoch) is that device's, apart from its siblings'.
+   * The sending device's PeerId. For a message a peer's device numbered in its device pair with us: the numbering (seq,
+   * epoch) is that device's, apart from its siblings'. On a row of ours (`kLocalSelfContactId`): the other device of
+   * our account that sent the message, filed here from its copy; none for one this device sent.
    */
   std::optional<std::string> sender_device;
   std::optional<std::string> ai_invoke_mode;
@@ -65,7 +67,18 @@ struct ThreadMessage {
    * the thread text keeps only the "[Image] " marker. Local AI threads only, never on the wire.
    */
   std::optional<std::string> ai_image_json;
+  /**
+   * When the message was sent (Unix ms), by its writer's clock: kept as the writer signed it, compared only with other
+   * times of that writer, and shown by MessageShownMs (pp-specs programs/outside-time, rule 2d).
+   */
   int64_t timestamp = 0;
+  /**
+   * When this device got the message (Unix ms, our own clock). 0: a row written here, whose `timestamp` is our own
+   * clock's, or one kept from before this field. The store keeps the one a row is first stored with: a second copy or
+   * a rewrite of the row does not change it. It stays on this device: no record, sync or export carries it, and a row
+   * restored from a backup has it held to the restoring device's now.
+   */
+  int64_t received_at = 0;
   MessageDelivery delivery = MessageDelivery::Local;
   bool relay_visible = true;
   std::optional<MessageTransport> transport;
@@ -81,5 +94,18 @@ struct ThreadMessage {
   std::optional<uint64_t> sender_seq;
   std::optional<uint32_t> session_epoch;
 };
+
+/**
+ * When this device got or wrote `message`: what puts chats in order and what "recent" is counted from. A row without
+ * `received_at` has its `timestamp`, held to `now_ms` (our own clock, Unix ms): kept from before, it may be a peer's.
+ */
+inline int64_t MessageGotMs(const ThreadMessage& message, const int64_t now_ms) {
+  return message.received_at > 0 ? message.received_at : std::min(message.timestamp, now_ms);
+}
+
+/** The time `message` shows: when it was sent, as its writer says, never later than when this device got it. */
+inline int64_t MessageShownMs(const ThreadMessage& message, const int64_t now_ms) {
+  return std::min(message.timestamp, MessageGotMs(message, now_ms));
+}
 
 } // namespace pp::delivery

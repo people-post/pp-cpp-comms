@@ -19,8 +19,8 @@ struct StoredAttachmentItem {
   std::vector<uint8_t> content_hash;
   std::string mime;
   std::string filename;
-  uint64_t bytes = 0; // actual bytes held on this device (CAS), never the sender's declared size
-  int64_t timestamp_ms = 0;
+  uint64_t bytes = 0;           // actual bytes held on this device (CAS), never the sender's declared size
+  int64_t timestamp_ms = 0;     // the message's time as shown (MessageShownMs)
   bool has_server_copy = false; // fields.url non-empty
 };
 

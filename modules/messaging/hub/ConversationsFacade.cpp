@@ -230,6 +230,10 @@ void ConversationsFacade::SetOnThreadChanged(std::function<void()> callback) {
   hub_.Inbox().SetOnThreadChanged(std::move(callback));
 }
 
+void ConversationsFacade::SetOnChatOrderMoved(std::function<void(const std::string& thread_id)> callback) {
+  hub_.Inbox().SetOnChatOrderMoved(std::move(callback));
+}
+
 PeerDisplayLabel ConversationsFacade::ResolveThreadLabel(const Thread& thread) {
   return hub_.Inbox().ResolveThreadLabel(thread);
 }

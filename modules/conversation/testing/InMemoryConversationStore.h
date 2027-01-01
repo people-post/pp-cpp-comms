@@ -70,6 +70,7 @@ public:
   Roe<std::vector<ThreadMessage>> GetContextEligibleMessagesAfter(const std::string& thread_id,
                                                                   int64_t after_display_order) const override;
   Roe<ThreadMessage> AppendMessage(const ThreadMessage& message) override;
+  Roe<ThreadMessage> InsertMessageBefore(const ThreadMessage& message, const std::string& next_id) override;
   /** One step under the store's lock, as the SQLite store's single statement: two writers never both append. */
   Roe<ThreadMessage> UpsertMessage(const ThreadMessage& message) override;
   Roe<bool> UpdateMessage(const ThreadMessage& message) override;
@@ -152,7 +153,8 @@ private:
   const Numbering* NumberingLocked(const std::string& thread_id) const;
   std::optional<Thread> FindDirectThreadLocked(const DirectChatTarget& target) const;
   Thread UpsertThreadLocked(const Thread& thread);
-  Roe<ThreadMessage> AppendMessageLocked(const ThreadMessage& message);
+  /** `before_id` (empty: none): the row it goes before, if it is held. */
+  Roe<ThreadMessage> AppendMessageLocked(const ThreadMessage& message, const std::string& before_id = {});
   bool UpdateMessageLocked(const ThreadMessage& message);
   /** Before a chat's rows go: their ids (SQLite's RememberRemovedRowsUnlocked, without the age horizon). */
   void RememberRemovedLocked(const std::string& thread_id);

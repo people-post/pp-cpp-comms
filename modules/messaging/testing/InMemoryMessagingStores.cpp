@@ -1,6 +1,7 @@
 #include "messaging/testing/InMemoryMessagingStores.h"
 
 #include <algorithm>
+#include <tuple>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -50,13 +51,17 @@ Roe<void> InMemoryThreadLocalPrefsStore::Delete(const std::string& thread_id) co
   return {};
 }
 
-Roe<void> InMemoryThreadMentionsStore::Add(const std::string& thread_id, const std::string& message_id,
-                                           int64_t created_at) const {
+bool InMemoryThreadMentionsStore::InOrder::operator()(const Mention& a, const Mention& b) const {
+  return std::tie(a.received_at, a.sent_at, a.message_id) < std::tie(b.received_at, b.sent_at, b.message_id);
+}
+
+Roe<void> InMemoryThreadMentionsStore::Add(const Mention& mention) const {
   std::lock_guard lock(mutex_);
-  auto& thread = mentions_[thread_id];
-  const bool known = std::any_of(thread.begin(), thread.end(), [&](const auto& m) { return m.second == message_id; });
+  auto& thread = mentions_[mention.thread_id];
+  const bool known =
+      std::any_of(thread.begin(), thread.end(), [&](const Mention& m) { return m.message_id == mention.message_id; });
   if (!known) { // as SQLite's INSERT OR IGNORE: a message is mentioned once
-    thread.insert({created_at, message_id});
+    thread.insert(mention);
   }
   return {};
 }
@@ -70,7 +75,7 @@ Roe<void> InMemoryThreadMentionsStore::MarkThreadRead(const std::string& thread_
   if (!thread->second.empty()) {
     const auto& newest = *thread->second.rbegin();
     auto [kept, inserted] = read_.try_emplace(thread_id, newest);
-    if (!inserted && kept->second < newest) {
+    if (!inserted && InOrder{}(kept->second, newest)) {
       kept->second = newest;
     }
   }
@@ -87,11 +92,11 @@ Roe<void> InMemoryThreadMentionsStore::DropThread(const std::string& thread_id) 
 
 Roe<void> InMemoryThreadMentionsStore::DropMessage(const std::string& thread_id, const std::string& message_id) const {
   std::lock_guard lock(mutex_);
-  if (auto read = read_.find(thread_id); read != read_.end() && read->second.second == message_id) {
+  if (auto read = read_.find(thread_id); read != read_.end() && read->second.message_id == message_id) {
     read_.erase(read);
   }
   if (auto thread = mentions_.find(thread_id); thread != mentions_.end()) {
-    std::erase_if(thread->second, [&](const auto& m) { return m.second == message_id; });
+    std::erase_if(thread->second, [&](const Mention& m) { return m.message_id == message_id; });
     if (thread->second.empty()) {
       mentions_.erase(thread);
     }
@@ -127,25 +132,24 @@ Roe<std::optional<std::string>> InMemoryThreadMentionsStore::Oldest(const std::s
   if (thread == mentions_.end() || thread->second.empty()) {
     return std::optional<std::string>();
   }
-  return std::optional<std::string>(thread->second.begin()->second); // by created_at, then message id
+  return std::optional<std::string>(thread->second.begin()->message_id);
 }
 
 Roe<std::optional<IThreadMentionsStore::Mention>> InMemoryThreadMentionsStore::Latest() const {
   std::lock_guard lock(mutex_);
   std::optional<Mention> latest;
-  const auto consider = [&latest](const std::string& thread_id, const std::pair<int64_t, std::string>& at) {
-    if (!latest || at.first > latest->created_at ||
-        (at.first == latest->created_at && at.second > latest->message_id)) {
-      latest = Mention{.thread_id = thread_id, .message_id = at.second, .created_at = at.first};
+  const auto consider = [&latest](const Mention& mention) {
+    if (!latest || InOrder{}(*latest, mention)) {
+      latest = mention;
     }
   };
   for (const auto& [thread_id, mentions] : mentions_) {
     if (!mentions.empty()) {
-      consider(thread_id, *mentions.rbegin());
+      consider(*mentions.rbegin());
     }
   }
   for (const auto& [thread_id, newest] : read_) {
-    consider(thread_id, newest);
+    consider(newest);
   }
   return latest;
 }

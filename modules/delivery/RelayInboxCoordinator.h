@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -61,6 +62,8 @@ public:
   static constexpr int64_t kRereadFloorSlackMs = 10 * 60 * 1000;
   /** Phase 2 skips the records phase 1 took, by message id: at most this many noted per relay (in memory only). */
   static constexpr size_t kRereadTakenMax = 4096;
+  /** What a read of an inbox from its start brings is got at one time for this long at most (NoteReceived). */
+  static constexpr int64_t kReadFromStartMs = 10 * 60 * 1000;
 
   using Post = std::function<void(std::function<void()>)>;
 
@@ -86,6 +89,8 @@ public:
     std::function<bool(const std::string& origin)> ready;
     /** Monotonic ms (the refusal back-off); none: the steady clock. */
     std::function<int64_t()> now_ms;
+    /** Our wall clock (Unix ms: when a batch was got); none: the system's. */
+    std::function<int64_t()> wall_ms;
     /**
      * The registration we hold at that relay now (its `registration_id`: new for a fresh registration — a new mailbox
      * —, the same across renewals); empty: unknown, the cursor kept is used. None: always unknown.
@@ -133,8 +138,9 @@ private:
   void NoteRefusal(Inbox& inbox, bool permanent);
   /** The cursor a poll of `inbox` reads from now. */
   std::string PollCursor(const Inbox& inbox, const std::string& account_id);
-  /** A poll of `inbox` answered `poll`: whether `inbox` polls again (when asked to) on this turn. */
-  bool TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id, Roe<RelayPollResult>& poll);
+  /** A poll of `inbox` from the cursor `asked` answered `poll`: whether `inbox` polls again (when asked to) now. */
+  bool TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id, const std::string& asked,
+                Roe<RelayPollResult>& poll);
   /** The cursor kept for `inbox`; none when it was kept for another `mailbox` than this one (dropped then). */
   std::string CursorOf(const Inbox& inbox, const std::string& account_id, const std::string& mailbox);
   /** The batch up to `cursor` was read: the next poll goes on from there. Its number for TakenIn; none: not ours. */
@@ -148,6 +154,14 @@ private:
    * nothing changes (false).
    */
   bool ApplyReread(const Inbox& inbox, std::vector<RelayEnvelope>& messages, const std::string& next_cursor);
+  /**
+   * Notes on the messages of `poll`, which `inbox` answered from the cursor `asked`, when this device got them
+   * (RelayEnvelope::received_at_ms): now, or for what one read from the start brings, that read's start. Reads from the
+   * start at several relays that overlap are one. One begins only with a poll we send without a cursor, and ends at the
+   * relay's first empty page (no record, and no cursor further on), or kReadFromStartMs after it began by our steady
+   * clock, whatever the relay answers. After a restart midway the rest is got as it comes.
+   */
+  void NoteReceived(const Inbox& inbox, const std::string& asked, RelayPollResult& poll);
   /** Phase 2's floor for an older app's file last written at `written_ms`; none when that time cannot be trusted. */
   static std::optional<int64_t> RereadFloor(std::optional<int64_t> written_ms);
   void LoadCursorsLocked(const std::string& account_id);
@@ -178,6 +192,10 @@ private:
   std::map<std::string, std::string> cursors_;
   /** The mailbox each relay's cursor counts in (the registration id), by relay (RelayOriginKey). */
   std::map<std::string, std::string> mailboxes_;
+  /** The relays (RelayOriginKey) whose inbox is being read from its start, and when the first of those reads began. */
+  std::set<std::string> reading_from_start_;
+  int64_t read_from_start_ms_ = 0;
+  int64_t read_from_start_steady_ms_ = 0;
   /** An older app's file's re-reads under way, by relay (RelayOriginKey). */
   std::map<std::string, RelayInboxReread> rereads_;
   /** The message ids phase 1 of a re-read took, by relay (RelayOriginKey); lost on a restart (duplicates only). */

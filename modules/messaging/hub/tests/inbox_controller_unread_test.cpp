@@ -110,6 +110,34 @@ TEST(InboxControllerUnreadTest, ActiveThreadSkipsInboundUnread) {
   EXPECT_EQ(loaded->value().preview, "hello");
 }
 
+// A message's place in the list is the store's, from the message; what happened here now moves the chat to now.
+TEST(InboxControllerUnreadTest, AMessageLeavesTheChatsTimeAndALocalEventSetsIt) {
+  InboxTestEnv env("news_times_test");
+  ASSERT_TRUE(env.inbox->ListThreads());
+  Thread group;
+  group.id = "thread-group-times";
+  group.kind = ThreadKind::Group;
+  group.title = "Hike";
+  group.updated_at = 1000;
+  group.last_sent_at = 900;
+  ASSERT_TRUE(env.store->UpsertThread(group));
+
+  env.inbox->OnInboundMessagePersisted(group.id, "hello", false);
+  Thread now = env.store->GetThread(group.id).value().value();
+  EXPECT_EQ(now.updated_at, 1000);
+  EXPECT_EQ(now.last_sent_at, 900);
+  EXPECT_EQ(now.preview, "hello");
+  EXPECT_EQ(now.unread_count, 1);
+
+  const int64_t before = util::NowUnixMs();
+  env.inbox->OnLocalEvent(group.id, "The group ended", false);
+  now = env.store->GetThread(group.id).value().value();
+  EXPECT_GE(now.updated_at, before);
+  EXPECT_LE(now.updated_at, util::NowUnixMs());
+  EXPECT_EQ(now.preview, "The group ended");
+  EXPECT_EQ(now.unread_count, 2);
+}
+
 TEST(InboxControllerUnreadTest, InboundUnreadFollowsOpenThreadAndAttention) {
   // The four combinations (open x looking): only "open and looking" is not unread.
   struct Case {
@@ -260,11 +288,11 @@ TEST(InboxControllerUnreadTest, ClearingAChatsHistoryDropsItsMentionMarker) {
   Thread other = group;
   other.id = "thread-group-2";
   ASSERT_TRUE(env.store->UpsertThread(other));
-  ASSERT_TRUE(mentions.Add(group.id, "m-1", 2000));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m-1", .received_at = 2000, .sent_at = 2000}));
   ASSERT_TRUE(env.inbox->OpenThread(group.id)); // read: m-1 becomes the chat's read-mention row
   env.inbox->ClearActiveThread();
-  ASSERT_TRUE(mentions.Add(group.id, "m-3", 3000));
-  ASSERT_TRUE(mentions.Add(other.id, "m-2", 1000));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m-3", .received_at = 3000, .sent_at = 3000}));
+  ASSERT_TRUE(mentions.Add({.thread_id = other.id, .message_id = "m-2", .received_at = 1000, .sent_at = 1000}));
   ASSERT_EQ(*mentions.Threads(), (std::set<std::string>{group.id, other.id}));
   ASSERT_EQ(mentions.Latest().value()->message_id, "m-3");
 
@@ -289,7 +317,7 @@ TEST(InboxControllerUnreadTest, DeletingAChatDropsItsReadMention) {
   group.title = "Hike";
   group.updated_at = 1;
   ASSERT_TRUE(env.store->UpsertThread(group));
-  ASSERT_TRUE(mentions.Add(group.id, "m-1", 1000));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m-1", .received_at = 1000, .sent_at = 1000}));
   ASSERT_TRUE(env.inbox->OpenThread(group.id)); // read: m-1 becomes the chat's read-mention row
   ASSERT_TRUE(mentions.Threads()->empty());
   ASSERT_TRUE(mentions.Latest().value());
@@ -309,8 +337,8 @@ TEST(InboxControllerUnreadTest, DeletingTheNewestReadMentionDropsItsRow) {
   group.title = "Hike";
   group.updated_at = 1;
   ASSERT_TRUE(env.store->UpsertThread(group));
-  ASSERT_TRUE(mentions.Add(group.id, "m-1", 1000));
-  ASSERT_TRUE(mentions.Add(group.id, "m-2", 2000));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m-1", .received_at = 1000, .sent_at = 1000}));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m-2", .received_at = 2000, .sent_at = 2000}));
   ASSERT_TRUE(env.inbox->OpenThread(group.id)); // read: the newest, m-2, is kept as the read-mention row
   ASSERT_EQ(mentions.Latest().value()->message_id, "m-2");
 
@@ -659,7 +687,7 @@ TEST(InboxMessageEditTest, AnEditDropsTheMessagesMentionMarker) {
   env.inbox->SetThreadMentions(&mentions);
   const Thread group = EditChat(env, "thread-edit-group", ThreadKind::Group);
   const ThreadMessage said = *env.store->AppendMessage(EditText(group.id, "m1", "@Me look", 1000));
-  ASSERT_TRUE(mentions.Add(group.id, "m1", 1000));
+  ASSERT_TRUE(mentions.Add({.thread_id = group.id, .message_id = "m1", .received_at = 1000, .sent_at = 1000}));
   ASSERT_EQ(*mentions.Threads(), (std::set<std::string>{group.id}));
   const ThreadMessage edit = *env.store->AppendMessage(EditOf(said, "e1", "@Me look again", 1500));
 

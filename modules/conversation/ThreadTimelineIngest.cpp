@@ -131,18 +131,40 @@ bool ThreadTimelineIngest::CommitEpochAdopt(const TimelineCopy& copy, const Thre
   return true;
 }
 
-bool ThreadTimelineIngest::Commit(const TimelineCopy& copy, const ThreadMessage& persisted,
-                                  const IngestClassifierResult& classified,
-                                  const std::optional<uint32_t> advanced_from) {
-  if (!store_.AppendMessage(persisted)) {
+std::optional<std::string> ThreadTimelineIngest::NextInNumbering(const TimelineCopy& copy,
+                                                                 const ThreadMessage& persisted,
+                                                                 const PeerSyncState& state) const {
+  if (state.loaded_max_seq <= copy.sender_seq) {
+    return std::nullopt; // the usual case: nothing after it is held
+  }
+  SeqRangeQuery query;
+  query.session_epoch = copy.session_epoch;
+  query.seq_owner_contact_id = copy.seq_owner;
+  query.sender_device = copy.numbering;
+  query.min_sender_seq = copy.sender_seq + 1;
+  query.limit = 1;
+  const auto later = store_.GetMessagesBySeqRange(copy.thread_id, query);
+  // Two times of one writer: a message written after the one numbered higher is new, from a device that began its
+  // numbering again, and not one that was missed.
+  if (!later || later->empty() || persisted.timestamp > later->front().timestamp) {
+    return std::nullopt;
+  }
+  return later->front().id;
+}
+
+Filed ThreadTimelineIngest::Commit(const TimelineCopy& copy, const ThreadMessage& persisted,
+                                   const IngestClassifierResult& classified,
+                                   const std::optional<uint32_t> advanced_from) {
+  const std::optional<std::string> next = NextInNumbering(copy, persisted, classified.sync_state);
+  if (!(next ? store_.InsertMessageBefore(persisted, *next) : store_.AppendMessage(persisted))) {
     ForgetWindow(copy);
-    return false;
+    return Filed::No;
   }
   (void)store_.SetPeerSyncState(copy.thread_id, copy.session_epoch, classified.sync_state, copy.numbering);
   if (advanced_from && classified.decision == IngestDecision::AcceptEpochAdvance) {
     replay_windows_.erase(ReplayKey{copy.thread_id, *advanced_from, ReplayOwner(copy)});
   }
-  return true;
+  return next ? Filed::InPlace : Filed::Newest;
 }
 
 void ThreadTimelineIngest::CloseNewerSeq(const TimelineCopy& copy) {

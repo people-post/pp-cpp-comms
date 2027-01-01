@@ -319,6 +319,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
             side.thread_id = resolved_thread_id;
             side.sender_contact_id = envelope.sender_contact_id;
             side.timestamp = envelope.timestamp;
+            side.received_at = envelope.received_at_ms.value_or(0);
             side.delivery = MessageDelivery::Relayed;
             side.relay_visible = true;
             side.transport = transport;
@@ -516,6 +517,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     side.thread_id = resolved_thread_id;
     side.sender_contact_id = seq_owner;
     side.timestamp = envelope.timestamp;
+    side.received_at = envelope.received_at_ms.value_or(0);
     side.delivery = MessageDelivery::Relayed;
     side.relay_visible = true;
     side.transport = transport;
@@ -551,6 +553,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
         persisted.thread_id = resolved_thread_id;
         persisted.sender_contact_id = seq_owner;
         persisted.timestamp = envelope.timestamp;
+        persisted.received_at = envelope.received_at_ms.value_or(0);
         persisted.delivery = MessageDelivery::Relayed;
         persisted.relay_visible = true;
         persisted.transport = transport;
@@ -607,6 +610,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   persisted.thread_id = resolved_thread_id;
   persisted.sender_contact_id = seq_owner;
   persisted.timestamp = envelope.timestamp;
+  persisted.received_at = envelope.received_at_ms.value_or(0);
   persisted.delivery = MessageDelivery::Relayed;
   persisted.relay_visible = true;
   persisted.transport = transport;
@@ -658,11 +662,13 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     return;
   }
 
-  if (!timeline_.Commit(copy, persisted, classified, chat_target_epoch)) {
+  const Filed filed = timeline_.Commit(copy, persisted, classified, chat_target_epoch);
+  if (filed == Filed::No) {
     outcome.decision = IngestDecision::HardReject;
     return;
   }
   outcome.persisted = true;
+  outcome.in_place = filed == Filed::InPlace;
   outcome.persisted_message = persisted;
   outcome.thread_changed = true;
   outcome.thread_id = resolved_thread_id;
@@ -854,6 +860,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   persisted.thread_id = resolved_thread_id;
   persisted.sender_contact_id = envelope.sender_contact_id;
   persisted.timestamp = envelope.timestamp;
+  persisted.received_at = envelope.received_at_ms.value_or(0);
   persisted.delivery = MessageDelivery::Relayed;
   persisted.relay_visible = true;
   persisted.transport = transport;
@@ -881,11 +888,13 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     return;
   }
 
-  if (!timeline_.Commit(copy, persisted, classified, std::nullopt)) {
+  const Filed filed = timeline_.Commit(copy, persisted, classified, std::nullopt);
+  if (filed == Filed::No) {
     outcome.decision = IngestDecision::HardReject;
     return;
   }
   outcome.persisted = true;
+  outcome.in_place = filed == Filed::InPlace;
   outcome.persisted_message = persisted;
   outcome.thread_changed = true;
   outcome.thread_id = resolved_thread_id;

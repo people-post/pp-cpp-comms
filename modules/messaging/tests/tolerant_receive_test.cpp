@@ -19,6 +19,7 @@
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "common/Serialize.hpp"
+#include "common/Utilities.h"
 #include "common/ValueJson.h"
 
 #include <gtest/gtest.h>
@@ -180,6 +181,28 @@ TEST_F(TolerantReceiveTest, AnUnknownContentTypeIsKeptAsUpdateToViewAndItsSeqCon
   const RelayReceiveOutcome next = pipeline_->ProcessEnvelope(TextEnvelope(2, "hello"), local_.account_id);
   EXPECT_EQ(next.decision, IngestDecision::AcceptContiguous);
   EXPECT_FALSE(next.receive_failure);
+}
+
+// What a message's row has of time: what its writer signed, and when this device got it.
+TEST_F(TolerantReceiveTest, AMessagesRowHasWhenItCame) {
+  RelayEnvelope one = TextEnvelope(1, "one");
+  one.received_at_ms = 5000;
+  const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(one, local_.account_id);
+  ASSERT_TRUE(outcome.persisted_message);
+  EXPECT_EQ(outcome.persisted_message->received_at, 5000);
+  ASSERT_EQ(Rows().size(), 1u);
+  EXPECT_EQ(Rows()[0].received_at, 5000);
+  EXPECT_EQ(Rows()[0].timestamp, one.timestamp);
+
+  one.received_at_ms = 9000;
+  EXPECT_EQ(pipeline_->ProcessEnvelope(one, local_.account_id).decision, IngestDecision::BenignDuplicate);
+  EXPECT_EQ(Rows()[0].received_at, 5000) << "a second copy changes nothing of it";
+
+  const int64_t before = util::NowUnixMs();
+  ASSERT_TRUE(pipeline_->ProcessEnvelope(TextEnvelope(2, "two"), local_.account_id).persisted);
+  ASSERT_EQ(Rows().size(), 2u);
+  EXPECT_GE(Rows()[1].received_at, before) << "one that says nothing of it: as it is taken in";
+  EXPECT_LE(Rows()[1].received_at, util::NowUnixMs());
 }
 
 /** A System message of a kind this app does not declare, from the peer, with `fallback` as its text. */
@@ -603,6 +626,15 @@ TEST_F(NewerEnvelopeTest, TwoCopiesTakenTogetherShowOneRow) {
   EXPECT_NE(first.persisted, other.persisted) << "one copy shows it, the other finds it shown";
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
   EXPECT_TRUE(Closed(Sync(), 2));
+}
+
+TEST_F(NewerEnvelopeTest, ItsRowHasWhenItCame) {
+  RelayEnvelope newer = Newer(1);
+  newer.received_at_ms = 5000;
+  ASSERT_TRUE(pipeline_->ProcessEnvelope(newer, local_.account_id).persisted);
+  ASSERT_EQ(Rows().size(), 1u);
+  EXPECT_EQ(Rows()[0].received_at, 5000);
+  EXPECT_EQ(Rows()[0].timestamp, newer.timestamp);
 }
 
 // The stall this ends: later messages came first and the thread sat in Gap, repairing for good.

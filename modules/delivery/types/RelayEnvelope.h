@@ -120,6 +120,12 @@ struct RelayEnvelope {
   /** Unix ms relay clock from the poll response that delivered this envelope. */
   std::optional<int64_t> relay_server_time_ms;
   /**
+   * Not on the wire: when this device got the envelope (Unix ms, our own clock), set where it is taken from its relay;
+   * none: as it is processed. What one read of an inbox from its start brings has one time, that read's start
+   * (RelayInboxCoordinator).
+   */
+  std::optional<int64_t> received_at_ms;
+  /**
    * The signed extension area: `ext_b64` on the wire, the last field of the signed bytes. Empty at release 1; a
    * received one is kept as it came (unknown non-critical entries included).
    */

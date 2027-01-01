@@ -107,10 +107,13 @@ public:
   void IncrementUnread(const std::string& thread_id, int delta = 1, bool even_if_active = false);
   /**
    * `attentive`: the user is looking at the app right now (AppLifecycle::IsUserAttentive(), taken by the caller). The
-   * open thread counts as unread when nobody is looking at it; no default, so a caller cannot forget to decide.
+   * open thread counts as unread when nobody is looking at it; no default, so a caller cannot forget to decide. The
+   * chat's place in the list is the store's, from the message as it was stored (IMessageRows::AppendMessage).
    */
   void OnInboundMessagePersisted(const std::string& thread_id, const std::optional<std::string>& preview,
                                  bool attentive);
+  /** The same for something that happened here now (a group ended, we were removed): the chat moves to now. */
+  void OnLocalEvent(const std::string& thread_id, const std::string& preview, bool attentive);
   int SumUnread() const;
   /** SumUnread(), or empty when the thread list could not be read (0 would then look like "all read"). */
   std::optional<int> SumUnreadIfKnown() const;
@@ -145,6 +148,15 @@ public:
   void SetOnThreadChanged(ThreadChangedCallback callback);
   /** The thread list changed: the callback runs on the UI thread (posted while the runtime runs, from any thread). */
   void NotifyThreadChanged();
+
+  using ChatOrderMovedCallback = std::function<void(const std::string& thread_id)>;
+  /**
+   * A message was filed among the older rows of a chat (IThreadTranscript::InsertMessageBefore): the `display_order` of
+   * every later row moved by one, so one read before (a pager's cursor, a search hit) is read again. On the UI thread,
+   * before the messages-changed callback. Wiring and unwiring as SetOnThreadChanged.
+   */
+  void SetOnChatOrderMoved(ChatOrderMovedCallback callback);
+  void NotifyChatOrderMoved(const std::string& thread_id);
 
   void SetProfileDataDir(std::string profile_dir);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
@@ -206,12 +218,16 @@ private:
   IThreadMentionsStore* mentions_ = nullptr;
   std::function<void(const std::string&)> cancel_pending_send_;
   std::function<bool(const std::string&)> file_ask_senders_;
+  /** One unread more (when it counts) and `preview`; with `moved_to`, the chat's time. */
+  void NoteNews(const std::string& thread_id, const std::optional<std::string>& preview, bool attentive,
+                std::optional<int64_t> moved_to);
   // The callback now (a copy): set on the owner's thread, read on any.
   ThreadChangedCallback ThreadChangedCallbackNow() const;
   // The list changed by a call on the caller's own thread (the UI's): the callback runs here, now.
   void ThreadChangedHere() const;
   mutable std::mutex on_thread_changed_mu_;
   ThreadChangedCallback on_thread_changed_;
+  ChatOrderMovedCallback on_chat_order_moved_; // on_thread_changed_mu_
 };
 
 } // namespace pp::messaging

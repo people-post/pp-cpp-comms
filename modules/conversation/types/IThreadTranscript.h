@@ -24,11 +24,6 @@ struct ClearMessagesOptions {
  * after it at the latest; a day more for the two clocks.
  */
 inline constexpr int64_t kRemovedMessageIdKeepMs = 91LL * 24 * 60 * 60 * 1000;
-/**
- * Rows older than this (by their timestamp, the sender's clock) are not remembered: the relay holds no record that
- * old. The month over the relay's 90 days is for a sender whose clock runs slow.
- */
-inline constexpr int64_t kRemovedMessageRowHorizonMs = 120LL * 24 * 60 * 60 * 1000;
 
 /**
  * The sender WasMessageRemoved takes for an envelope from `envelope_sender` (an Account ID): ours, from another of our
@@ -65,6 +60,19 @@ public:
                                                          int64_t after_display_order) const = 0;
   virtual Roe<std::vector<ThreadMessage>> GetContextEligibleMessagesAfter(const std::string& thread_id,
                                                                           int64_t after_display_order) const = 0;
+  /**
+   * AppendMessage for a received message whose numbering has a later one stored already, as row `next_id`: what fills a
+   * gap, or an older message fetched from history. It goes right before that row, whose `display_order` it takes; that
+   * row and every later one move by one (and a summary's `compacted_through_display_order` at or after the place, so it
+   * still covers the same rows). It is not the chat's news: the chat's `updated_at`, `last_sent_at` and `preview` stay,
+   * unless the chat is not listed yet. `next_id` not held: as AppendMessage. One message at a time, also for a page of
+   * history (at most a poll's batch).
+   *
+   * A `display_order` read before the call may name another row after it: the receive path says when one was
+   * (ThreadReceiveOutcome::in_place).
+   */
+  virtual Roe<ThreadMessage> InsertMessageBefore(const ThreadMessage& message, const std::string& next_id) = 0;
+  /** Rewrites the row with the message's id: its place (`display_order`) and its `received_at` stay as they are. */
   virtual Roe<bool> UpdateMessage(const ThreadMessage& message) = 0;
   /**
    * Insert, or overwrite the row with the same id (keeps its place in the thread) — for a record one
