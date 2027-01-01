@@ -126,14 +126,23 @@ struct PeerTargets {
   std::function<std::vector<std::string>(const std::string& key)> peer_ids_of;
   /** How `peer_id` (one of `key`'s) may be reached. */
   std::function<PeerReach(const std::string& key, const std::string& peer_id)> reach_of;
+  /** Whether addresses are kept for `peer_id` beside the node's bounded dial book (empty: none are). */
+  std::function<bool(const std::string& peer_id)> keeps_addresses;
+  /** Give the dial book the addresses kept for `peer_id`, if it has none for it now (empty: nothing is kept). */
+  std::function<void(const std::string& peer_id)> book_again;
 
   std::vector<std::string> PeerIdsOf(const std::string& key) const;
   PeerReach ReachOf(const std::string& key, const std::string& peer_id) const;
   /**
-   * The PeerId an open for `key` uses now: one with a link up first, else one this node may dial (an address is
-   * registered and the reach is not ExistingLinkOnly); "" when none. Reads `guest` as its io lane last published.
+   * The PeerId an open for `key` would use now: one with a link up first, else one this node may dial (an address is
+   * registered or kept, and the reach is not ExistingLinkOnly); "" when none. Reads `guest` as its io lane last
+   * published, and changes nothing: an open asks PickToOpen.
    */
   std::string Pick(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
+  /** Pick, for an open that follows: the dial book has the picked PeerId's addresses when this returns. */
+  std::string PickToOpen(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
+  /** Before an open by PeerId: the dial book has the addresses kept for it (book_again). */
+  void BookAgain(const std::string& peer_id) const;
   /** `peer_id` has a link up (direct or relayed). */
   static bool Linked(const pp::amp::AmpGuest& guest, const std::string& peer_id);
 };

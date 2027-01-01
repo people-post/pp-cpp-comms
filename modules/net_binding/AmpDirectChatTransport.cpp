@@ -235,7 +235,7 @@ void AmpDirectChatTransport::SendEnvelopeAsync(const std::string& peer_account_i
     finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service not started"));
     return;
   }
-  const std::string peer_id = wire.targets.Pick(wire.port->Guest(), peer_account_id);
+  const std::string peer_id = wire.targets.PickToOpen(wire.port->Guest(), peer_account_id);
   if (peer_id.empty()) {
     finish(DirectSendFailure::Of(DirectSendErr::NoAddress, "Peer-direct endpoint not registered"));
     return;

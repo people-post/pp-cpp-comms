@@ -368,7 +368,7 @@ namespace {
 void OpenAndAsk(const std::shared_ptr<peer_rpc::PeerPort>& port, const peer_rpc::PeerTargets& targets,
                 const std::string& key, std::vector<std::vector<uint8_t>> frames,
                 std::function<void(Roe<std::vector<uint8_t>>)> done, std::function<bool()> stopped) {
-  const std::string peer_id = targets.Pick(port->Guest(), key);
+  const std::string peer_id = targets.PickToOpen(port->Guest(), key);
   if (peer_id.empty()) {
     done(Error("Peer-direct endpoint not registered"));
     return;
