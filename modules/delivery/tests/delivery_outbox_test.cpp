@@ -961,6 +961,134 @@ TEST_F(OutboxRowTest, ARetryAnsweredAfterTheAppWentToTheBackgroundIsRecorded) {
   EXPECT_FALSE(EverFailed(States()));
 }
 
+/** No relay that knows anybody; `before` runs in each send, ahead of the answer. */
+class HeldRelay final : public IRelayClient {
+public:
+  explicit HeldRelay(std::function<void()> before) : before_(std::move(before)) {}
+  Roe<void> Send(const RelayEnvelope&) override {
+    before_();
+    return AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered");
+  }
+  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return Error("unused"); }
+
+private:
+  std::function<void()> before_;
+};
+
+/** A link to "phone" that takes everything; `before` runs in each send, ahead of the answer. */
+class HeldLink final : public IDirectMessageClient {
+public:
+  explicit HeldLink(std::function<void()> before) : before_(std::move(before)) {}
+  bool IsPeerReachable(const std::string& key) const override { return key == "phone"; }
+  bool IsPeerConnected(const std::string& key) const override { return key == "phone"; }
+  void SendEnvelopeAsync(const std::string&, const RelayEnvelope&,
+                         std::function<void(DirectSendRoe)> on_done) override {
+    before_();
+    on_done(DirectSendRoe());
+  }
+
+private:
+  std::function<void()> before_;
+};
+
+// A message to two devices is two requests, which may end at the same moment on two workers. One that got there is enough
+// for the row, whichever outcome is handled first.
+TEST_F(OutboxRowTest, ACopyThatFailsAsAnotherGetsThereDoesNotFailTheMessage) {
+  enum class Order { LinkEndsFirst, RelayEndsFirst, RelayBeginsAfterTheLinkEnded };
+  for (const Order order : {Order::LinkEndsFirst, Order::RelayEndsFirst, Order::RelayBeginsAfterTheLinkEnded}) {
+    SCOPED_TRACE(static_cast<int>(order));
+    ASSERT_TRUE(store_.UpdateMessageDelivery(thread_id_, "m1", MessageDelivery::Pending, std::nullopt, false));
+    std::promise<void> link_ended;
+    std::promise<void> relay_ended;
+    std::promise<void> relay_marked;
+    const std::shared_future<void> link_has_ended = link_ended.get_future().share();
+    const std::shared_future<void> relay_has_ended = relay_ended.get_future().share();
+    const std::shared_future<void> relay_has_marked = relay_marked.get_future().share();
+    const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    HeldRelay relay([&] { // the laptop's copy: no relay knows it
+      if (order != Order::RelayEndsFirst) {
+        EXPECT_EQ(link_has_ended.wait_until(by), std::future_status::ready);
+      }
+    });
+    HeldLink link([&] { // the phone's: its link takes it
+      if (order == Order::RelayEndsFirst) {
+        EXPECT_EQ(relay_has_ended.wait_until(by), std::future_status::ready);
+      }
+    });
+    test::TestOwner<DeliveryOutbox> outbox(
+        [&link]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &link); });
+    outbox->SetRelayClient(&relay);
+    DeliveryOutbox* raw = &*outbox;
+    std::atomic<bool> told_failed{false};
+    outbox->SetOnOutcome([&, raw](const DeliveryOutcome& outcome) {
+      if (outcome.ok) {
+        link_ended.set_value();
+        EXPECT_EQ(relay_has_marked.wait_until(by), std::future_status::ready); // ended, and not marked yet
+      } else {
+        relay_ended.set_value();
+        EXPECT_EQ(link_has_ended.wait_until(by), std::future_status::ready);
+      }
+      const RowMarkResult marked = ApplyOutcomeToRow(store_, outcome, raw->SendStartedMs("m1").has_value());
+      if (marked.failed) {
+        told_failed = true;
+      }
+      if (!outcome.ok) {
+        EXPECT_EQ(Delivery(), MessageDelivery::Pending) << "the other copy decides";
+        relay_marked.set_value();
+      }
+    });
+    DeliveryRequest to_phone = Request("phone");
+    to_phone.amp_peer_key = "phone";
+    outbox->Send(std::move(to_phone));
+    if (order == Order::RelayBeginsAfterTheLinkEnded) {
+      ASSERT_EQ(link_has_ended.wait_until(by), std::future_status::ready);
+      ASSERT_FALSE(outbox->SendStartedMs("m1"));
+    }
+    outbox->Send(Request("laptop"));
+    Drain();
+    EXPECT_EQ(Delivery(), MessageDelivery::Relayed);
+    EXPECT_FALSE(told_failed);
+    EXPECT_FALSE(outbox->SendStartedMs("m1"));
+  }
+}
+
+TEST_F(OutboxRowTest, WhenNoCopyGetsThereTheLastToEndFailsTheMessageOnce) {
+  FakeRelay relay(1000, AppError::Network(Err::Network::HttpRejected, "400"));
+  auto outbox = MakeRowOutbox(relay);
+  outbox->Send(Request("phone"));
+  outbox->Send(Request("laptop"));
+  Drain();
+  EXPECT_EQ(Delivery(), MessageDelivery::Failed);
+  EXPECT_EQ(FailedReasons().size(), 1u);
+}
+
+// A delivery that was told to its end decides nothing about what is sent later.
+TEST_F(OutboxRowTest, ASendAfterADeliveryIsJudgedOnItsOwn) {
+  HeldRelay relay([] {});
+  HeldLink link([] {});
+  test::TestOwner<DeliveryOutbox> outbox(
+      [&link]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &link); });
+  outbox->SetRelayClient(&relay);
+  std::atomic<int> others{0};
+  outbox->SetOnOutcome([&](const DeliveryOutcome& outcome) {
+    (void)ApplyOutcomeToRow(store_, outcome, false);
+    others += outcome.others_decide ? 1 : 0;
+  });
+  DeliveryRequest to_phone = Request("phone");
+  to_phone.amp_peer_key = "phone";
+  outbox->Send(std::move(to_phone));
+  Drain();
+  ASSERT_EQ(Delivery(), MessageDelivery::Relayed);
+  ASSERT_TRUE(store_.UpdateMessageDelivery(thread_id_, "m1", MessageDelivery::Pending, std::nullopt, false));
+  outbox->Send(Request("laptop"));
+  Drain();
+  EXPECT_EQ(Delivery(), MessageDelivery::Failed);
+  EXPECT_EQ(others, 0);
+}
+
 /** A direct transport that takes every send and never answers it (a dial that hangs); `drop` throws the callback away. */
 class SilentDirect final : public IDirectMessageClient {
 public:

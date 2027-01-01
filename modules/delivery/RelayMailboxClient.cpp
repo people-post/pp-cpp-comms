@@ -1,4 +1,5 @@
 #include "delivery/RelayMailboxClient.h"
+#include "delivery/StatedTime.h"
 #include "core/people/RelayGrantSigner.h"
 
 #include "common/Diag.h"
@@ -234,7 +235,7 @@ Roe<RelayPollResult> RelayMailboxClient::PollInbox(const std::string& requester_
     result.next_cursor = *next_cursor;
   }
   if (auto server_time = root->getIf<int64_t>("server_time")) {
-    result.server_time_ms = *server_time;
+    result.server_time_ms = StatedMs(*server_time);
   }
   if (const Array* messages = root->getArray("messages")) {
     for (const Value& item_value : messages->elements) {

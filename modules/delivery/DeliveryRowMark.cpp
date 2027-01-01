@@ -19,8 +19,8 @@ RowMarkResult ApplyOutcomeToRow(IMessageRows& store, const DeliveryOutcome& outc
     result.delivered_now = result.changed && !was_delivered;
     return result;
   }
-  if (outcome.retrying || still_under_way) {
-    return result; // still trying: the row stays queued
+  if (outcome.retrying || outcome.others_decide || still_under_way) {
+    return result; // still trying, or delivered by another request: the row is not failed by this one
   }
   auto row = store.GetMessage(outcome.thread_id, outcome.message_id);
   if (!row || !*row || (*row)->delivery == MessageDelivery::Relayed || (*row)->delivery == MessageDelivery::Failed) {

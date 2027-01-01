@@ -1,5 +1,6 @@
 #include "messaging/SentCopy.h"
 
+#include "delivery/StatedTime.h"
 #include "delivery/types/MessageKinds.h"
 
 #include "delivery/ChatPayloadCodec.h"
@@ -72,7 +73,7 @@ Roe<std::optional<SentCopy>> Parse(const ThreadMessage& notice) {
   copy.target.peer_account = detail->getString("to_account").value_or("");
   copy.target.group_id = detail->getString("to_group").value_or("");
   copy.message.id = detail->getString("message_id").value_or("");
-  copy.message.timestamp = detail->getIf<int64_t>("timestamp").value_or(0);
+  copy.message.timestamp = StatedMs(detail->getIf<int64_t>("timestamp").value_or(0));
   auto row = Base64Decode(detail->getString("row_b64").value_or(""));
   if (copy.target.peer_account.empty() == copy.target.group_id.empty() || copy.message.id.empty() || !row ||
       row->empty()) {
