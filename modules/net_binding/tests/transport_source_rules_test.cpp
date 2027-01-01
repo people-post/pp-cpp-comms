@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <fstream>
+#include <utility>
 #include <vector>
 #include <sstream>
 #include <string>
@@ -236,12 +237,30 @@ TEST(TransportSourceRulesTest, ALaneTaskAfterADetachTouchesNothing) {
 // A contact's addresses are registered from the UI thread (after a reachability update), per contact: it registers
 // them under the PeerIds they name and reads no link state, so nothing in it waits for the lane's turn.
 TEST(TransportSourceRulesTest, AContactsRegistrationReadsNoLinkState) {
-  const std::string body = FunctionBody(ReadModuleSource("net_binding/PeerAccess.cpp"), "PeerAccess::NoteContact");
-  ASSERT_FALSE(body.empty()) << "PeerAccess::NoteContact not found";
-  for (const char* read : {"PreferredMultiaddr(", "GetLinkSnapshot(", "IsConnected(", "WithIoLock", "RunOnLane"}) {
-    EXPECT_FALSE(Contains(body, read)) << "NoteContact reads " << read;
+  const std::string source = ReadModuleSource("net_binding/PeerAccess.cpp");
+  for (const char* function : {"PeerAccess::NoteContact", "PeerAccess::BookNamed", "PeerAccess::Book"}) {
+    const std::string body = FunctionBody(source, function);
+    ASSERT_FALSE(body.empty()) << function << " not found";
+    for (const char* read : {"PreferredMultiaddr(", "GetLinkSnapshot(", "IsConnected(", "WithIoLock", "RunOnLane"}) {
+      EXPECT_FALSE(Contains(body, read)) << function << " reads " << read;
+    }
   }
-  EXPECT_TRUE(Contains(body, "RegisterEndpoints(")) << "it registers";
+  EXPECT_TRUE(Contains(FunctionBody(source, "PeerAccess::NoteContact"), "BookNamed(")) << "it registers";
+}
+
+// The dial book is bounded: whoever opens to a peer by PeerId gives it the peer's kept addresses first (PickToOpen, or
+// BookAgain for a PeerId it was given).
+TEST(TransportSourceRulesTest, AnOpenToAPeerBooksItsKeptAddressesFirst) {
+  for (const auto& [file, booked] : {std::pair{"AmpDirectChatTransport.cpp", "targets.PickToOpen("},
+                                     std::pair{"AmpChatHistoryTransport.cpp", "targets.PickToOpen("},
+                                     std::pair{"AmpChatBlobTransport.cpp", "targets.PickToOpen("},
+                                     std::pair{"AmpAccountCardTransport.cpp", "targets.BookAgain("}}) {
+    const std::string source = ReadModuleSource(std::string("net_binding/") + file);
+    const size_t asks = source.find("AskPeer(");
+    ASSERT_NE(asks, std::string::npos) << file;
+    EXPECT_EQ(source.find("AskPeer(", asks + 1), std::string::npos) << file << ": a second open, which books nothing?";
+    EXPECT_LT(source.find(booked), asks) << file;
+  }
 }
 
 // The app's status bar is drawn inside the window system's event watch during a live resize: its ports must never wait

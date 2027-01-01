@@ -166,6 +166,7 @@ void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const Accou
     finish(Error("account card service not started"));
     return;
   }
+  wire.targets.BookAgain(peer_id);
   PeerRpcRequest ask{.peer_id = peer_id,
                      .reach = wire.targets.ReachOf(peer_id, peer_id),
                      .frames = {Body(EncodeAccountCardRequest(request))},

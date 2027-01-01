@@ -262,7 +262,7 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     return;
   }
   const std::string request_json = DumpJson(ChatHistoryRequestToJson(signed_request));
-  const std::string target = wire.targets.Pick(wire.port->Guest(), peer_key);
+  const std::string target = wire.targets.PickToOpen(wire.port->Guest(), peer_key);
   if (target.empty()) {
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;
