@@ -7,6 +7,7 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "delivery/RelayWirePayload.h"
+#include "conversation/EpochBumpCoordinator.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
@@ -154,7 +155,7 @@ public:
     }
   }
 
-  RelayEnvelope MakePeerEnvelope(uint64_t seq, const std::string& text) const {
+  RelayEnvelope MakePeerEnvelope(uint64_t seq, const std::string& text, uint32_t epoch = 1) const {
     RelayEnvelope envelope;
     envelope.envelope_version = kRelayEnvelopeVersion;
     envelope.message_id = "peer-msg-" + std::to_string(seq);
@@ -173,7 +174,7 @@ public:
     params.sender_contact_id = "account:peer";
     params.message_id = envelope.message_id;
     params.sender_seq = seq;
-    params.session_epoch = 1;
+    params.session_epoch = epoch;
     params.timestamp = static_cast<int64_t>(seq);
     auto payload = E2eRelayPayloadCodec::EncryptText(params, *master);
     if (!payload) {
@@ -181,7 +182,7 @@ public:
     }
     envelope.body.e2e.payload_b64 = *payload;
     envelope.sender_seq = seq;
-    envelope.session_epoch = 1;
+    envelope.session_epoch = epoch;
     envelope.timestamp = static_cast<int64_t>(seq);
     envelope.stream_key =
         BuildCanonicalRelayStreamKey(local_account_id, "account:peer", channel, envelope.session_epoch);
@@ -759,10 +760,13 @@ TEST(ChatSyncTest, EachNextMessageRepairsOnFromWhereTheLastPageEnded) {
 
 namespace {
 
-/** The peer's device answering from its own store, as a device does (ChatHistoryResponder), `page_bytes` a page. */
+/**
+ * The peer's device answering from its own store, as a device does (ChatHistoryResponder), `page_bytes` a page; its
+ * messages are of `epoch`.
+ */
 class AnsweringPeer : public IChatHistoryPeerClient {
 public:
-  AnsweringPeer(const SyncTestHarness& harness, uint64_t sent, size_t page_bytes)
+  AnsweringPeer(const SyncTestHarness& harness, uint64_t sent, size_t page_bytes, uint32_t epoch = 1)
       : harness_(harness), page_bytes_(page_bytes), sessions_(store_), resolver_(keys_) {
     EXPECT_TRUE(sessions_.SetDek(TestDek()) && store_.SetDek(TestDek()));
     PeerSigningKeyRecord key;
@@ -781,6 +785,7 @@ public:
             .value()
             .value();
     session.key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(thread));
+    session.session_epoch = epoch;
     EXPECT_TRUE(sessions_.Save(session));
     for (uint64_t seq = 1; seq <= sent; ++seq) {
       ThreadMessage message;
@@ -790,7 +795,7 @@ public:
       message.text = "text " + std::to_string(seq);
       message.timestamp = static_cast<int64_t>(seq);
       message.sender_seq = seq;
-      message.session_epoch = 1;
+      message.session_epoch = epoch;
       EXPECT_TRUE(store_.AppendMessage(message));
     }
   }
@@ -808,8 +813,8 @@ public:
     }
     return ChatHistoryResponder::Serve(
         store_, sessions_, asked, "account:peer", harness_.peer.device.peer_id,
-        [this](const std::vector<uint8_t>& bytes) { return harness_.peer.device.Sign(bytes); }, link, resolver_,
-        util::NowUnixMs(), page_bytes_);
+        [this](const std::vector<uint8_t>& bytes) { return harness_.peer.device.Sign(bytes); }, /*own_card_at=*/0, link,
+        resolver_, util::NowUnixMs(), page_bytes_);
   }
 
 private:
@@ -1211,4 +1216,40 @@ TEST(ChatSyncTest, OpeningAPublicChatTakesItsNewestPageOverAHole) {
     held.insert(held.end(), newest.begin(), newest.end());
     EXPECT_EQ(HeldSeqs(harness), held);
   }
+}
+
+// Both sides of a private chat started it over, the other one first: opening it takes what the other has sent since.
+TEST(ChatSyncTest, OpeningAChatStartedOverTakesWhatTheOtherSentMeanwhile) {
+  SyncTestHarness harness("open_started_over");
+  const auto peer = std::make_shared<AnsweringPeer>(harness, 5, kWholePage, 2);
+  harness.sync.SetPeerHistoryClient(peer);
+  PeerSyncState marked = DefaultPeerSyncState();
+  marked.phase = PeerSyncPhase::Compromised;
+  ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, marked));
+  EXPECT_FALSE(harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(1, "one", 2), harness.local_account_id)
+                   .persisted);
+  EXPECT_FALSE(harness.sync.TailSync(harness.thread.id));
+  ASSERT_TRUE(pp::conversation::EpochBumpCoordinator(harness.store).StartNewSecureChat(harness.thread.id));
+
+  const auto taken = harness.sync.TailSync(harness.thread.id);
+
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 5));
+  EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 2)->phase, PeerSyncPhase::Ok);
+}
+
+// A chat that follows the other side on a later message than its first has the ones before it on a scroll up.
+TEST(ChatSyncTest, AChatThatFollowedOnALaterMessageTakesTheOnesBeforeOnAScroll) {
+  SyncTestHarness harness("follow_later");
+  const auto peer = std::make_shared<AnsweringPeer>(harness, 4, kWholePage, 2);
+  harness.sync.SetPeerHistoryClient(peer);
+  ASSERT_TRUE(harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(4, "four", 2), harness.local_account_id)
+                  .persisted);
+  ASSERT_EQ(harness.store.GetChatTargetSessionEpoch(harness.thread.id).valueOr(0), 2u);
+
+  ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+  ASSERT_TRUE(harness.sync.ScrollBackfill(harness.thread.id));
+
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 4));
+  EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 2)->phase, PeerSyncPhase::Ok);
 }

@@ -150,6 +150,7 @@ private:
   ChatTargetRow* TargetForThreadLocked(const std::string& thread_id);
   const ChatTargetRow* TargetForThreadLocked(const std::string& thread_id) const;
   Numbering* NumberingLocked(const std::string& thread_id);
+  void CancelOldEpochPendingLocked(const std::string& thread_id, uint32_t old_session_epoch);
   const Numbering* NumberingLocked(const std::string& thread_id) const;
   std::optional<Thread> FindDirectThreadLocked(const DirectChatTarget& target) const;
   Thread UpsertThreadLocked(const Thread& thread);

@@ -2,6 +2,7 @@
 
 #include "delivery/PskBundleCodec.h"
 #include "delivery/PeerSessions.h"
+#include "delivery/types/StatedTime.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
@@ -153,10 +154,23 @@ std::string AutoKeySessionId(const std::string& key_init_b64) {
   return BytesToHex(ByteVector(hash.begin(), hash.end()));
 }
 
+namespace {
+
+/**
+ * Something the peer signed at `came` is newer than what it was last heard at, `heard` (one clock, the peer's). A
+ * `heard` further ahead of our clock than the skew gives way to a time that is not: the peer's clock was put right.
+ */
+bool HeardSince(const int64_t heard, const int64_t came, const int64_t now_ms) {
+  const int64_t most = now_ms + kStatedSkewMs;
+  return came > heard || (heard > most && came <= most);
+}
+
+} // namespace
+
 Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSessionKey& target_key,
                                     const uint32_t session_epoch, const AutoKeyRead& read,
                                     const std::optional<std::string>& envelope_key_init_b64,
-                                    const int64_t envelope_timestamp_ms) {
+                                    const int64_t envelope_timestamp_ms, const int64_t now_ms) {
   std::lock_guard lock(SessionRowMutex());
   auto loaded = psk_store.Load(target_key);
   if (!loaded) {
@@ -180,8 +194,8 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
     if (!read.via_key_init || !envelope_key_init_b64 || envelope_key_init_b64->empty()) {
       return {};
     }
-    record.retired_psks.push_back(RetiredPskEntry{
-        .epoch = record.session_epoch, .master_psk_b64 = *record.master_psk_b64, .retired_at = envelope_timestamp_ms});
+    record.retired_psks.push_back(
+        RetiredPskEntry{.epoch = record.session_epoch, .master_psk_b64 = *record.master_psk_b64, .retired_at = now_ms});
     PskBundleCodec::CapRetiredTail(record.retired_psks, session_epoch);
     record.session_epoch = session_epoch;
     record.master_psk_b64 = Base64Encode(read.master_psk);
@@ -191,8 +205,8 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
     return psk_store.Save(record);
   }
   // The peer was heard under the stored session at this (its own, signed) time.
-  const auto note_heard = [&record, envelope_timestamp_ms]() {
-    if (!record.auto_key_peer_heard_ms || envelope_timestamp_ms > *record.auto_key_peer_heard_ms) {
+  const auto note_heard = [&record, envelope_timestamp_ms, now_ms]() {
+    if (!record.auto_key_peer_heard_ms || HeardSince(*record.auto_key_peer_heard_ms, envelope_timestamp_ms, now_ms)) {
       record.auto_key_peer_heard_ms = envelope_timestamp_ms;
       return true;
     }
@@ -221,7 +235,7 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
     return {}; // both opened at once; ours wins the tie — the peer moves to it
   }
   if (record.master_psk_b64 && record.auto_key_peer_heard_ms &&
-      envelope_timestamp_ms <= *record.auto_key_peer_heard_ms) {
+      !HeardSince(*record.auto_key_peer_heard_ms, envelope_timestamp_ms, now_ms)) {
     // The peer has since written under the stored session: this opener is older than that (late or
     // replayed) — adopting it would roll the pair back to a session the peer has left.
     return {};

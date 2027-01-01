@@ -197,9 +197,9 @@ public:
   /** The control lane's applied ids (the hub's store; null: none kept, every copy applies). */
   void SetControlLaneSeen(IControlLaneSeenStore* seen);
   /**
-   * Where the senders' devices that prove themselves are kept (PeerCards::NoteDeviceProven): every checked envelope's,
-   * and a Blocked sender's, whose messages are dropped all the same. Not owned, any thread; none: no proof is kept. Set
-   * before anything is received.
+   * Where the senders' devices that prove themselves are kept (PeerCards::NoteDeviceProvenForCard by the card an
+   * envelope names, NoteDeviceProven for one that names none): every checked envelope's, and a Blocked sender's, whose
+   * messages are dropped all the same. Not owned, any thread; none: no proof is kept. Set before anything is received.
    */
   void SetDeviceProofs(PeerCards* cards);
   /**

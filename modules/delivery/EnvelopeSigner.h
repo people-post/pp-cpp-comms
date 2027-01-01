@@ -41,7 +41,8 @@ public:
   static Roe<void> CheckBodyShape(const RelayEnvelope& envelope);
   /**
    * Build the signed bytes and sign them with `sign` (the sending device's raw signer, `IdentityStore::SignDeviceBytes`):
-   * `envelope.signature` is the typed signature, base64.
+   * `envelope.signature` is the typed signature, base64. An envelope that says which card of ours is the newest
+   * (`sender_card_at`) says it in the signed bytes too: its `ext` gains the entry (SenderCardEntry).
    */
   static Roe<void> Sign(RelayEnvelope& envelope, const RawSignFn& sign);
   /**

@@ -1,11 +1,21 @@
 #include "conversation/EpochBumpCoordinator.h"
 #include "conversation/types/Names.h"
 
+#include <cstdint>
+#include <limits>
+
 namespace pp::conversation {
 
 EpochBumpCoordinator::EpochBumpCoordinator(IThreadStore& store) : store_(store) {}
 
 Roe<uint32_t> EpochBumpCoordinator::StartNewSecureChat(const std::string& thread_id) {
+  const auto epoch = store_.GetChatTargetSessionEpoch(thread_id);
+  if (!epoch) {
+    return epoch.error();
+  }
+  if (*epoch == std::numeric_limits<uint32_t>::max()) {
+    return Error("No session epoch after the last");
+  }
   return store_.BumpLocalChatTargetEpoch(thread_id);
 }
 

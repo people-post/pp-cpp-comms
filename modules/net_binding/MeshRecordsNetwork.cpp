@@ -35,6 +35,7 @@ public:
     reach.devices_of = std::move(ports.devices_of);
     reach.proven_devices_of = std::move(ports.proven_devices_of);
     peers_.SetPorts(std::move(reach));
+    transports_.SetOwnCardAt(std::move(ports.own_card_at));
   }
   void SetProfileDataDir(std::string profile_data_dir) override {
     transports_.SetProfileDataDir(std::move(profile_data_dir));

@@ -12,6 +12,8 @@
 #include <atomic>
 #include <filesystem>
 #include <gtest/gtest.h>
+
+#include <limits>
 #include <thread>
 #include "messaging/types/Names.h"
 
@@ -26,6 +28,9 @@ ByteVector TestDek() {
   }
   return dek;
 }
+
+/** Our clock in these tests. */
+constexpr int64_t kNow = 1'800'000'000'000;
 
 class E2ePublicSessionLogicTest : public ::testing::Test {
 protected:
@@ -114,7 +119,8 @@ TEST_F(E2ePublicSessionLogicTest, CreatesOnceAndAnnouncesUntilConfirmed) {
   EXPECT_EQ(second->master_psk, first->master_psk);
 
   // Bob wrote under it: confirmed, no more key_init.
-  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{first->master_psk, false}, std::nullopt, 1000));
+  ASSERT_TRUE(
+      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{first->master_psk, false}, std::nullopt, 1000, kNow));
   auto third = EnsureE2ePublicMasterPsk(*psk_, key, 1, bob->public_key);
   ASSERT_TRUE(static_cast<bool>(third));
   EXPECT_FALSE(third->key_init_b64.has_value());
@@ -176,9 +182,9 @@ TEST_F(E2ePublicSessionLogicTest, BothOpeningAtOnceSettleOnTheLowerId) {
   auto at_bob = AutoKeyEstablishment::DeriveMasterPskFromKeyInit(bob->private_key, *alice_opened->key_init_b64);
   ASSERT_TRUE(at_alice && at_bob);
   ASSERT_TRUE(
-      ReconcileE2ePublicSession(*psk_, to_bob, 1, AutoKeyRead{*at_alice, true}, bob_opened->key_init_b64, 1000));
-  ASSERT_TRUE(
-      ReconcileE2ePublicSession(bob_psk, to_alice, 1, AutoKeyRead{*at_bob, true}, alice_opened->key_init_b64, 1000));
+      ReconcileE2ePublicSession(*psk_, to_bob, 1, AutoKeyRead{*at_alice, true}, bob_opened->key_init_b64, 1000, kNow));
+  ASSERT_TRUE(ReconcileE2ePublicSession(bob_psk, to_alice, 1, AutoKeyRead{*at_bob, true}, alice_opened->key_init_b64,
+                                        1000, kNow));
 
   auto alice_now = psk_->Load(to_bob);
   auto bob_now = bob_psk.Load(to_alice);
@@ -193,7 +199,8 @@ TEST_F(E2ePublicSessionLogicTest, AConfirmedSessionGivesWayToTheOneThePeerNowUse
   PeerSessionKey key{"account", "account:bob", CryptoChannel::E2ePublic};
   auto opened = EnsureE2ePublicMasterPsk(*psk_, key, 1, bob->public_key);
   ASSERT_TRUE(opened);
-  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{opened->master_psk, false}, std::nullopt, 1000));
+  ASSERT_TRUE(
+      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{opened->master_psk, false}, std::nullopt, 1000, kNow));
 
   // Bob starts over (reinstall) and opens a new session to us.
   auto alice = HybridKem::GenerateKeyPair();
@@ -201,7 +208,7 @@ TEST_F(E2ePublicSessionLogicTest, AConfirmedSessionGivesWayToTheOneThePeerNowUse
   auto fresh = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
   ASSERT_TRUE(fresh);
   ASSERT_TRUE(
-      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{fresh->master_psk, true}, fresh->key_init_b64, 2000));
+      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{fresh->master_psk, true}, fresh->key_init_b64, 2000, kNow));
   auto now = psk_->Load(key);
   ASSERT_TRUE(now && now->has_value());
   EXPECT_EQ((*now)->master_psk_b64, std::optional<std::string>(Base64Encode(fresh->master_psk)));
@@ -218,12 +225,13 @@ TEST_F(E2ePublicSessionLogicTest, AnOlderOpenerDoesNotUndoTheSessionThePeerUses)
   auto earlier = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
   ASSERT_TRUE(current && earlier);
   // Bob's session, then Bob writing under it at t=3000.
+  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, true}, current->key_init_b64,
+                                        2000, kNow));
   ASSERT_TRUE(
-      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, true}, current->key_init_b64, 2000));
-  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, false}, std::nullopt, 3000));
+      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, false}, std::nullopt, 3000, kNow));
 
-  ASSERT_TRUE(
-      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{earlier->master_psk, true}, earlier->key_init_b64, 1500));
+  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{earlier->master_psk, true}, earlier->key_init_b64,
+                                        1500, kNow));
   auto now = psk_->Load(key);
   ASSERT_TRUE(now && now->has_value());
   EXPECT_EQ((*now)->master_psk_b64, std::optional<std::string>(Base64Encode(current->master_psk))) << "kept";
@@ -231,11 +239,85 @@ TEST_F(E2ePublicSessionLogicTest, AnOlderOpenerDoesNotUndoTheSessionThePeerUses)
   auto later = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
   ASSERT_TRUE(later);
   ASSERT_TRUE(
-      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{later->master_psk, true}, later->key_init_b64, 4000));
+      ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{later->master_psk, true}, later->key_init_b64, 4000, kNow));
   now = psk_->Load(key);
   ASSERT_TRUE(now && now->has_value());
   EXPECT_EQ((*now)->master_psk_b64, std::optional<std::string>(Base64Encode(later->master_psk)))
       << "a newer start wins";
+}
+
+/**
+ * The peer was heard at `heard`, and opens another session at `came`, both by its clock: whether we move to it. Its time
+ * counts while it is at most the skew ahead of ours; one further ahead gives way once the peer's clock is right.
+ */
+TEST_F(E2ePublicSessionLogicTest, ATimeHeardFarAheadGivesWayToAClockPutRight) {
+  constexpr int64_t kSkew = 5LL * 60 * 1000;
+  constexpr int64_t kLast = kNow + kSkew; // the furthest ahead a right clock may seem
+  constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
+  constexpr int64_t kLeast = std::numeric_limits<int64_t>::min();
+  struct Case {
+    int64_t heard;
+    int64_t came;
+    bool moves;
+  };
+  auto alice = HybridKem::GenerateKeyPair();
+  ASSERT_TRUE(alice);
+  auto current = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
+  auto other = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
+  ASSERT_TRUE(current && other);
+  int n = 0;
+  for (const Case& c : {
+           Case{kLast, kLast - 1, false},
+           Case{kLast, kLast, false},
+           Case{kLast, kLast + 1, true},
+           Case{kLast + 1, kLast + 1, false},
+           Case{kLast + 1, kLast, true},
+           Case{kMost, kLast, true},
+           Case{kMost, kNow - 1, true},
+           Case{kMost, kLast + 1, false}, // its clock is ahead still: compared as it says
+           Case{kMost, kMost, false},
+           Case{kMost - 1, kMost, true},
+           Case{kLeast, kLeast, false},
+           Case{kLeast, 0, true},
+           Case{0, 0, false},
+           Case{0, kLeast, false},
+       }) {
+    SCOPED_TRACE(std::to_string(c.heard) + " then " + std::to_string(c.came));
+    PeerSessionKey key{"account", "account:bob" + std::to_string(++n), CryptoChannel::E2ePublic};
+    ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, true}, current->key_init_b64,
+                                          c.heard, kNow));
+    ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{other->master_psk, true}, other->key_init_b64,
+                                          c.came, kNow));
+    auto now = psk_->Load(key);
+    ASSERT_TRUE(now && now->has_value());
+    EXPECT_EQ((*now)->master_psk_b64,
+              std::optional<std::string>(Base64Encode(c.moves ? other->master_psk : current->master_psk)));
+    EXPECT_EQ((*now)->auto_key_peer_heard_ms, std::optional<int64_t>(c.moves ? c.came : c.heard));
+  }
+}
+
+/** Heard under the session it has, with its clock put right: an opener older than that does not move the pair. */
+TEST_F(E2ePublicSessionLogicTest, AClockPutRightIsHeardUnderTheSameSession) {
+  auto alice = HybridKem::GenerateKeyPair();
+  ASSERT_TRUE(alice);
+  PeerSessionKey key{"account", "account:bob", CryptoChannel::E2ePublic};
+  auto current = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
+  auto earlier = AutoKeyEstablishment::EncapsulateForRecipient(alice->public_key);
+  ASSERT_TRUE(current && earlier);
+  const auto heard_at = [&](const int64_t at) {
+    ASSERT_TRUE(
+        ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, false}, std::nullopt, at, kNow));
+  };
+  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{current->master_psk, true}, current->key_init_b64,
+                                        kNow * 2, kNow));
+  heard_at(kNow);
+  heard_at(kNow - 2000); // a late one
+  ASSERT_TRUE(ReconcileE2ePublicSession(*psk_, key, 1, AutoKeyRead{earlier->master_psk, true}, earlier->key_init_b64,
+                                        kNow - 1000, kNow));
+  auto now = psk_->Load(key);
+  ASSERT_TRUE(now && now->has_value());
+  EXPECT_EQ((*now)->master_psk_b64, std::optional<std::string>(Base64Encode(current->master_psk)));
+  EXPECT_EQ((*now)->auto_key_peer_heard_ms, std::optional<int64_t>(kNow));
 }
 
 } // namespace

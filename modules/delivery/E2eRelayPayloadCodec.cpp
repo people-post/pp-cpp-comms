@@ -185,9 +185,10 @@ Roe<ThreadMessage> E2eRelayPayloadCodec::DecryptEnvelope(const RelayEnvelope& en
                                                          const std::string& local_contact_id,
                                                          const PeerSessionKey& target_key, IPeerSessionStore& psk_store,
                                                          const std::optional<ByteVector>& local_kem_private_key,
-                                                         AutoKeyRead* read) {
-  auto plaintext =
-      DecryptEnvelopePlaintext(envelope, local_contact_id, target_key, psk_store, local_kem_private_key, read);
+                                                         AutoKeyRead* read,
+                                                         const std::optional<ByteVector>& later_epoch_key) {
+  auto plaintext = DecryptEnvelopePlaintext(envelope, local_contact_id, target_key, psk_store, local_kem_private_key,
+                                            read, later_epoch_key);
   if (!plaintext) {
     return plaintext.error();
   }
@@ -196,7 +197,8 @@ Roe<ThreadMessage> E2eRelayPayloadCodec::DecryptEnvelope(const RelayEnvelope& en
 
 Roe<std::vector<uint8_t>> E2eRelayPayloadCodec::DecryptEnvelopePlaintext(
     const RelayEnvelope& envelope, const std::string& local_contact_id, const PeerSessionKey& target_key,
-    IPeerSessionStore& psk_store, const std::optional<ByteVector>& local_kem_private_key, AutoKeyRead* read) {
+    IPeerSessionStore& psk_store, const std::optional<ByteVector>& local_kem_private_key, AutoKeyRead* read,
+    const std::optional<ByteVector>& later_epoch_key) {
   if (envelope.body.e2e.payload_b64.empty()) {
     return Error("Missing E2E payload");
   }
@@ -230,6 +232,10 @@ Roe<std::vector<uint8_t>> E2eRelayPayloadCodec::DecryptEnvelopePlaintext(
       return plaintext;
     }
     failure = plaintext.error();
+  } else if (later_epoch_key) {
+    if (auto plaintext = DecryptUnder(envelope, *expected_aad, *later_epoch_key)) {
+      return plaintext;
+    }
   }
   if (!auto_key) {
     return failure;
