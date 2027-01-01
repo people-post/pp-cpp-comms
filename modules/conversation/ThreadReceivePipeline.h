@@ -99,6 +99,12 @@ void TakeRowNotes(const IInboundRowSteps::Pass& pass, ThreadReceiveOutcome& outc
 } // namespace thread_receive
 
 /**
+ * How far past ours an epoch may be for a private chat to follow the other side there. It bounds one step, not the walk:
+ * the other side can still take its own chat with us on to the last epoch, step by step.
+ */
+inline constexpr uint32_t kMostEpochsFollowed = 1000;
+
+/**
  * The thread steps of the receive pipeline, over the thread store, the pairwise sessions, the group rosters, the
  * sender check (its kept cards and card hooks), this device's keys, and the app's row steps and group copy reader —
  * none owned; all outlive it. It owns the membership step, the timeline step (a chat copy takes its turn there, from
@@ -155,6 +161,14 @@ private:
                        ThreadReceiveOutcome& outcome);
   /** A quiet control message bumps no unread count, preview or notice. */
   void MaybeSuppressInboxChrome(ThreadReceiveOutcome& outcome, const ThreadMessage& message) const;
+  /**
+   * The key to try on a private chat's envelope of an epoch past ours (`ours`), for which none may be held: the chat's
+   * current one, as the other side starts a chat over with the same key by moving its epoch alone (E019). None when this
+   * side's chat is marked or paused — its own person picks what comes next — or the epoch is more than
+   * kMostEpochsFollowed past ours.
+   */
+  std::optional<ByteVector> KeyOfLaterEpoch(const RelayEnvelope& envelope, const PeerSessionKey& key,
+                                            const std::string& thread_id, std::optional<uint32_t> ours) const;
   Roe<void> ValidateInboundPskRotate(const RelayEnvelope& envelope, const ThreadMessage& message) const;
   Roe<void> ApplyInboundPskRotate(const std::string& thread_id, const RelayEnvelope& envelope,
                                   const ThreadMessage& message);

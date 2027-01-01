@@ -36,8 +36,8 @@ pairwise copies (`GroupE2ePayloadCodec`) and mentions; the receive pipeline's me
 Step 3c brought the thread-bound key state and admission. The keys (`lib/conversation`), on delivery's pairwise
 sessions: a private chat's PSK generated, imported, verified, rotated and its bundle exported
 (`PskSessionCoordinator`, from delivery), a public 1:1 chat's device lock and auto-rekey (`PublicPskLockCoordinator`,
-from delivery), the epoch-only bump of Start new secure chat and the compromised chat's
-pause (`EpochBumpCoordinator`, from messaging). They work on the thread's key state through
+from delivery), the epoch-only bump of Start new secure chat — the other side follows on the first message it reads at
+the new epoch (`ThreadReceivePipeline`) — and the compromised chat's pause (`EpochBumpCoordinator`, from messaging). They work on the thread's key state through
 `IThreadKeyState` (`common/thread`): the session the thread is under (`GetThreadChatTarget`, `ThreadChatTarget`) and
 its epoch moved with the key (`CancelOldEpochPending`, `AdoptChatTargetEpoch`, `BumpLocalChatTargetEpoch`), over
 delivery's `IChatTargets`; `IThreadSync` extends it and the app's thread store fills it, the keys themselves staying in
