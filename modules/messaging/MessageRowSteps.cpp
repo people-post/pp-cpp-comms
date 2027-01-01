@@ -95,6 +95,11 @@ void MessageRowSteps::ApplyInboundRetract(const ThreadMessage& persisted, Pass& 
   }
   auto deleted = store_.DeleteMessageContent(persisted.thread_id, target.id);
   if (deleted && *deleted) {
+    // Ours, deleted on another of our devices: what this one has still to send of it is not sent. Anyone else's delete
+    // calls off nothing. After the delete, so that no copy is made of the row again.
+    if (cancel_pending_send_ && target.sender_contact_id == kLocalSelfContactId) {
+      cancel_pending_send_(target.id);
+    }
     // No edited words outlive the message; an edit of ours still queued is not sent (our delete, from another device).
     (void)BlankEditRowsFor(store_, persisted.thread_id, target.id, {}, cancel_pending_send_);
   }

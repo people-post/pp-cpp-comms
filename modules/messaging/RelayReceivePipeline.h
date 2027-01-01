@@ -153,8 +153,9 @@ public:
     row_steps_.SetOnMessageEdited(std::move(callback));
   }
   /**
-   * Drops a message's queued send (MeshDeliveryOrchestrator::CancelPendingSend): an edit of ours not sent yet is not
-   * sent once something received here voids it (our delete or a newer edit, from another of our devices).
+   * Drops a message's queued send (MeshDeliveryOrchestrator::CancelPendingSend): a message of ours is not sent any more
+   * once another of our devices deleted it, nor an edit of ours once something received here voids it (our delete or a
+   * newer edit, from another of our devices).
    */
   void SetCancelPendingSend(std::function<void(const std::string& message_id)> cancel) {
     row_steps_.SetCancelPendingSend(std::move(cancel));

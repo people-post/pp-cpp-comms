@@ -6,6 +6,7 @@
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/PeerDisplaySources.h"
 #include "messaging/hub/WatchedPeerCards.h"
+#include "messaging/hub/tests/OurOtherDevice.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
@@ -118,7 +119,18 @@ public:
     kept_.push_back(envelope);
     return {};
   }
-  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return RelayPollResult{}; }
+  /** Our mailbox: each record is read once. */
+  void Put(RelayEnvelope record) {
+    std::lock_guard lock(mu_);
+    ours_.push_back(std::move(record));
+  }
+  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override {
+    std::lock_guard lock(mu_);
+    RelayPollResult result;
+    result.messages.swap(ours_);
+    result.next_cursor = result.messages.empty() ? "" : "c" + std::to_string(++read_);
+    return result;
+  }
   Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return RelayDeleteResult{}; }
   Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return ChatHistoryResponse{}; }
@@ -146,6 +158,8 @@ public:
 private:
   std::mutex mu_;
   std::vector<RelayEnvelope> kept_;
+  std::vector<RelayEnvelope> ours_;
+  int read_ = 0;
   size_t asked_ = 0;
   size_t largest_ = 0;
 };
@@ -377,6 +391,32 @@ protected:
     relay_->on_taken = mesh_->CopyAcceptedHook();
     watched_.Watch([this](const std::string& account) { return mesh_->Late()->WaitsFor(account); },
                    [this](const std::string& account) { mesh_->Late()->CardChanged(account); });
+  }
+
+  /** Our other device deletes our message `id` of `chat` for everyone, and this one hears of it. */
+  void DeleteOnOurOtherDevice(const std::string& chat, const std::string& id, const SentCopyTarget& target) {
+    relay_->Put(test::DeletedOnOurOtherDevice(identity_, test::NamedDevice("ours-1"), id, target));
+    mesh_->SyncInboxFromWake(true);
+    const auto deleted = [&] { return store_.GetMessage(chat, id).value()->content_type == ChatContentType::Deleted; };
+    for (int n = 0; n < 10'000 && !deleted(); ++n) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(deleted());
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  }
+  /** The messages the relay took by the end of the next syncs, each with whom it is for. */
+  std::set<std::pair<std::string, std::string>> TakenInTheNextSyncs() {
+    for (int sync = 0; sync < 3; ++sync) {
+      mesh_->SyncInboxFromWake(true);
+      EXPECT_TRUE(AppRuntime::DrainWorkersThenUI());
+      EXPECT_TRUE(AppRuntime::DrainWorkersThenUI());
+    }
+    std::set<std::pair<std::string, std::string>> taken;
+    for (const RelayEnvelope& record : relay_->Take()) {
+      taken.emplace(record.message_id, record.recipient_account_id.value_or(""));
+    }
+    return taken;
   }
 
   std::string ChatWith(const Peer& peer) {
@@ -885,6 +925,80 @@ TEST_F(RelayRecordsTest, ALateCopyThatCannotGoNowGoesAfterTheNextMessageThatDoes
     }
   }
   EXPECT_EQ(to_far, (std::vector<std::string>{next->id, missed->id}));
+}
+
+// A message that waits to be tried again and is deleted on another device of ours goes no more; its chat goes on.
+TEST_F(RelayRecordsTest, AMessageDeletedOnOurOtherDeviceIsNotSentAnyMore) {
+  WeHave(2);
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  relay_->refuses = [](const RelayEnvelope&) { return true; };
+  const auto deleted = mesh_->SendUserMessage(chat, "deleted");
+  const auto next = mesh_->SendUserMessage(chat, "next");
+  ASSERT_TRUE(deleted && next);
+  Settle(1);
+  ASSERT_TRUE(mesh_->SendStartedMs(deleted->id)) << "queued";
+  DeleteOnOurOtherDevice(chat, deleted->id, {.peer_account = peer.account.account_id});
+  EXPECT_FALSE(mesh_->SendStartedMs(deleted->id));
+  relay_->refuses = nullptr;
+  EXPECT_EQ(TakenInTheNextSyncs(),
+            (std::set<std::pair<std::string, std::string>>{{next->id, peer.account.account_id}}));
+}
+
+// In a group: one member has it, the other's copy waits to be tried again.
+TEST_F(RelayRecordsTest, AMembersCopyOfAMessageDeletedOnOurOtherDeviceIsNotSentAnyMore) {
+  WeHave(2);
+  const Peer near = Someone(1);
+  const Peer far = Someone(1);
+  const std::string chat = GroupOf({&near, &far});
+  relay_->refuses = [&far](const RelayEnvelope& record) {
+    return record.recipient_account_id == far.account.account_id;
+  };
+  const auto deleted = mesh_->SendGroupMessage(chat, "deleted");
+  const auto kept = mesh_->SendGroupMessage(chat, "kept");
+  ASSERT_TRUE(deleted && kept);
+  Settle(4);
+  ASSERT_TRUE(mesh_->SendStartedMs(deleted->id)) << "the far one's copy is queued";
+  (void)relay_->Take(); // what the near one got
+  DeleteOnOurOtherDevice(chat, deleted->id, {.group_id = "group:g"});
+  EXPECT_FALSE(mesh_->SendStartedMs(deleted->id));
+  relay_->refuses = nullptr;
+  EXPECT_EQ(TakenInTheNextSyncs(), (std::set<std::pair<std::string, std::string>>{{kept->id, far.account.account_id}}));
+}
+
+// A late copy on its way ends with the message, and the member's other late ones go on.
+TEST_F(RelayRecordsTest, ALateCopyOfAMessageDeletedOnOurOtherDeviceEndsAndHoldsNothingUp) {
+  WeHave(2);
+  KeepWhatIsMissed();
+  const Peer near = Someone(1);
+  const Peer far = Stranger(1);
+  const std::string chat = GroupOf({&near, &far});
+  auto deleted = mesh_->SendGroupMessage(chat, "one");
+  auto missed = mesh_->SendGroupMessage(chat, "other");
+  ASSERT_TRUE(deleted && missed);
+  Settle(2);
+  mesh_->SyncInboxFromWake(true); // the start is behind us
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  (void)relay_->Take();
+  relay_->refuses = [](const RelayEnvelope&) { return true; };
+  Learn(far);
+  Settle(1); // the first goes alone, with our card, and is to be tried again
+  if (!mesh_->SendStartedMs(deleted->id)) {
+    std::swap(deleted, missed); // of one millisecond, either is the first
+  }
+  ASSERT_TRUE(mesh_->SendStartedMs(deleted->id));
+  ASSERT_FALSE(mesh_->SendStartedMs(missed->id));
+  DeleteOnOurOtherDevice(chat, deleted->id, {.group_id = "group:g"});
+  relay_->refuses = nullptr;
+  EXPECT_TRUE(TakenInTheNextSyncs().empty());
+
+  const auto next = mesh_->SendGroupMessage(chat, "next"); // what reaches the member brings what they missed
+  ASSERT_TRUE(next);
+  const std::set<std::pair<std::string, std::string>> taken = TakenInTheNextSyncs();
+  EXPECT_TRUE(taken.contains({next->id, far.account.account_id}));
+  EXPECT_TRUE(taken.contains({missed->id, far.account.account_id}));
+  EXPECT_FALSE(taken.contains({deleted->id, far.account.account_id}));
+  EXPECT_TRUE(missed_.ListFor(far.account.account_id)->empty());
 }
 
 // A device that starts again: the rows of its last run.
