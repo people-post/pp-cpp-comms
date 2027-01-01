@@ -85,6 +85,11 @@ struct DeliveryOutcome {
    * request's end, so its row stays queued. False on every outcome that ends the request.
    */
   bool retrying = false;
+  /**
+   * As this request ended, another of the same message was on its way still, or had delivered it with the outcome not
+   * told to its end: the row is that one's to mark. A failure then does not fail the message.
+   */
+  bool others_decide = false;
   /** The relay refused these bytes for good (RelayRefusedForGood): the same send would be refused at any time. */
   bool refused = false;
   /** The relay refused it for its stranger quota (the recipient has not added us): the chat is held. */
@@ -389,6 +394,8 @@ private:
   bool quiet_round_ = false;
   /** By message id (SendStartedMs). */
   std::unordered_map<std::string, ActiveSend> active_;
+  /** By message id: how many of its deliveries are being told (Finish), after their requests ended. */
+  std::unordered_map<std::string, int> telling_delivered_;
   /** Order lanes a retry batch is sending now: another batch leaves them alone. */
   std::unordered_set<std::string> batch_lanes_;
   /**

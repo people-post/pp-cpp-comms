@@ -113,16 +113,28 @@ void DeliveryOutbox::Report(DeliveryOutcome outcome) {
 void DeliveryOutbox::Finish(DeliveryOutcome outcome) {
   bool followers = false;
   const std::string thread_id = outcome.thread_id;
+  const std::string message_id = outcome.message_id;
+  const bool marks_delivered = outcome.ok && !outcome.once && !thread_id.empty();
   if (!thread_id.empty()) {
     std::lock_guard lock(mutex_);
-    EndActiveLocked(outcome.message_id);
+    EndActiveLocked(message_id);
+    outcome.others_decide = active_.contains(message_id) || telling_delivered_.contains(message_id);
+    if (marks_delivered) {
+      ++telling_delivered_[message_id];
+    }
     // Its chat's later messages that waited untried behind it go now, in order.
-    followers = !active_.contains(outcome.message_id) && outcome.group_member.empty() &&
+    followers = !active_.contains(message_id) && outcome.group_member.empty() &&
                 std::any_of(queue_.begin(), queue_.end(), [&](const Pending& item) {
                   return item.thread_id == thread_id && item.group_member.empty() && item.attempt_count == 0;
                 });
   }
   Report(std::move(outcome));
+  if (marks_delivered) {
+    std::lock_guard lock(mutex_);
+    if (const auto it = telling_delivered_.find(message_id); --it->second == 0) {
+      telling_delivered_.erase(it);
+    }
+  }
   if (followers) {
     AppRuntime::PostWorkerNormal(lifetime_.Bind([this, thread_id]() { Retry(thread_id); }));
   }
