@@ -154,15 +154,15 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessageLocked(const ThreadMe
     const bool hidden = edit || IsHiddenNewsMessage(stored) ||
                         (thread->second.kind == ThreadKind::Direct && hidden_in_direct_ && hidden_in_direct_(stored));
     if (!hidden && !(in_place && thread->second.listed)) {
-      Thread& chat = thread->second;
+      Thread& listing = thread->second;
       const int64_t now = util::NowUnixMs();
       const std::pair<int64_t, int64_t> times{MessageGotMs(stored, now), MessageShownMs(stored, now)};
       // A chat not listed yet has nothing that placed it: this message does.
-      if (!chat.listed || times > std::pair{chat.updated_at, chat.last_sent_at}) {
-        std::tie(chat.updated_at, chat.last_sent_at) = times;
+      if (!listing.listed || times > std::pair{listing.updated_at, listing.last_sent_at}) {
+        std::tie(listing.updated_at, listing.last_sent_at) = times;
       }
-      chat.preview = stored.text;
-      chat.listed = true;
+      listing.preview = stored.text;
+      listing.listed = true;
     }
   }
   if (stored.delivery == MessageDelivery::Pending && stored.relay_visible) {
