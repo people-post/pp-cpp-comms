@@ -198,6 +198,27 @@ TEST(InboundSenderTest, ANewerCardIsAskedForByWhatTheDeviceSigned) {
   EXPECT_EQ(check(envelope), std::vector<int64_t>{9}) << "nothing signed: what is beside it says so";
 }
 
+TEST(InboundSenderTest, AnUnknownDevicesCardIsAskedForByTheEntryFirst) {
+  InboundSender sender([](const std::string&) { return std::optional<AccountCard>{}; });
+  std::vector<int64_t> asked;
+  sender.SetOnUnknownSenderDevice(
+      [&](const std::string&, const std::string&, const int64_t issued_at) { asked.push_back(issued_at); });
+  const auto check = [&](const RelayEnvelope& envelope) {
+    asked.clear();
+    EXPECT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::NoCard);
+    return asked;
+  };
+  RelayEnvelope envelope = SignedBy(Sender().device, 7);
+  for (const std::optional<int64_t> beside : {std::optional<int64_t>{}, std::optional<int64_t>{5}, {9}}) {
+    envelope.body.e2e.sender_card_at = beside;
+    EXPECT_EQ(check(envelope), std::vector<int64_t>{7}) << "the entry's number goes before the field's";
+  }
+  envelope = SignedBy(Sender().device);
+  EXPECT_TRUE(check(envelope).empty()) << "neither says a card";
+  envelope.body.e2e.sender_card_at = 9;
+  EXPECT_EQ(check(envelope), std::vector<int64_t>{9}) << "no entry: the field says so";
+}
+
 TEST(InboundSenderTest, TheSenderCheckedIsTheOneTheEnvelopeNames) {
   // Another account whose card lists the device too.
   const test::TestAccount other = test::TestAccount::Make();

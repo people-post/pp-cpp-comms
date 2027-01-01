@@ -16,7 +16,7 @@ namespace pp::delivery {
  * says nothing, and the envelope is as good.
  *
  * It says which card the device's signature is under (InboundSender). `sender_card_at` says the same beside the
- * signature: what a receiver reads before it can verify anything.
+ * signature, for a receiver that does not read the entry; it counts only where no entry says a card.
  */
 inline constexpr uint16_t kExtSenderCard = 0x000a;
 
