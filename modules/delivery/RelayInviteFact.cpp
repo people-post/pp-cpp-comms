@@ -130,10 +130,12 @@ void TakeIn(ThreadMessage& row) {
   Store(row, opening);
 }
 
-bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, const LineState state) {
+bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, const int64_t through,
+          const LineState state) {
   auto parsed = Parse(row);
   if (!parsed || !*parsed || (*parsed)->relay_id != relay_id || (*parsed)->invitee != invitee ||
-      (*parsed)->state == state) {
+      (*parsed)->state == state || (*parsed)->state == LineState::Ended || !(*parsed)->invite ||
+      (*parsed)->invite->issued_at > through) {
     return false;
   }
   Opening opening = std::move(**parsed);

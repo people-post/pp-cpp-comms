@@ -36,8 +36,9 @@ struct NodeRelayPayment {
    */
   std::string request_text;
   /**
-   * The relay says its owner revoked us (`"membership": "revoked"`, any outcome): the relay goes from ours at once, and nothing
-   * else of the answer is acted on (no request, no registration).
+   * The relay says its owner revoked us (`"membership": "revoked"`, any outcome): the relay goes from ours at once, and
+   * nothing else of the answer is acted on (no request, no registration). Not set for what it says of an earlier
+   * registration of ours while we hold an invite we have not registered with: the answer is then as any.
    */
   bool revoked = false;
 };

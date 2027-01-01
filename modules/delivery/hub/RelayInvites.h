@@ -32,8 +32,8 @@ namespace pp::delivery {
  *   `invite-revoke`: no new mail for the invitee; `delete_mail` deletes what waits); the relay tells the invitee.
  * - **Others' to us:** an invite from the relay's owner — signed by the sender's account key, naming us — is kept
  *   (the newest per relay). A Join asks the relay first: an invite it no longer takes is refused, and the line says
- *   ended. "Not now" hides it on this device. When the relay says our membership was revoked, the relay goes at once
- *   and the line says ended (Revoked).
+ *   ended. "Not now" hides it on this device. When a relay we joined says our membership was revoked, the relay goes at
+ *   once and the line says ended (Revoked); an invite given since stays, to be joined.
  *
  * Any thread; one change at a time.
  */
@@ -48,8 +48,11 @@ public:
     std::function<std::optional<std::string>(const std::string& account)> account_key;
     /** Sends the opening (a line) into the 1:1 chat with `account`: held and retried as any message. */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
-    /** The opening of `relay_id` to `invitee` in the 1:1 chat with `account` reads `state` (relay_invite::Mark). */
-    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+    /**
+     * The openings of `relay_id` to `invitee` in the 1:1 chat with `account`, issued at `through` or before, read
+     * `state` (relay_invite::Mark).
+     */
+    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
                        relay_invite::LineState state)>
         mark;
     /** Tells our relay the invite `issued` ended (its signed `invite-revoke`), reached as listed or at its link. */
@@ -61,7 +64,8 @@ public:
     std::function<Roe<NodeRelayMembers>(const RelayId& relay_id, const NodeRelayLink& link)> members;
     /**
      * Whether another account's relay `relay_id` still takes the invite we hold (its pay status, the invite with it:
-     * `invite_required` when it does not). An error: not known (not reached); the Join goes on.
+     * `invite_required` when it does not). That it revoked an earlier registration of ours is no answer to that: the
+     * registration the Join makes is. An error: not known (not reached); the Join goes on.
      */
     std::function<Roe<bool>(const RelayId& relay_id)> still_admitted;
     /** Adds the relay `relay_id` from the invite we hold (NodeRelaysWorkflow::AcceptInvite). */
@@ -121,9 +125,13 @@ public:
   Roe<void> NotNow(const RelayId& relay_id);
   /**
    * Another account's relay `relay_id` says the owner revoked us (`"membership": "revoked"`): the relay goes at once,
-   * as for a provider's `receipt_revoked`, and the invite's line says ended. Applied again to the same effect.
+   * as for a provider's `receipt_revoked`, and the line of the invite we are in by says ended. Only for a relay that
+   * took our registration since we added it, and no word on a newer invite: `through` is
+   * OurNodeRelaysList::RevokedThrough when the relay was asked, and nothing goes when it is another by now (the relay
+   * took a registration of ours since; asked again, it says what it holds). Applied again to the same effect; when it
+   * returns, a word being applied by another thread is applied too. Not from `drop_relay`.
    */
-  void Revoked(const RelayId& relay_id);
+  void Revoked(const RelayId& relay_id, std::optional<int64_t> through);
   /** Invites we hold to relays we have not added, not run out, and not put off here ("Not now"). */
   std::vector<ReceivedInvite> Pending() const;
   /** Who holds an invite of ours to `relay_id`, joined or waiting (listed here or not). */
@@ -144,15 +152,20 @@ private:
   Roe<RelayInvite> CheckInvite(const relay_invite::Opening& opening, const std::string& sender) const;
   /** Reads the relays of the invites `which` picks (`throttled`: not one read within kReadAgainMs). */
   void ReadAt(const std::function<bool(const IssuedInvite&)>& which, bool throttled);
-  /** The invite to `relay_id` ended without our being told: dropped, and its line reads ended. */
-  void Ended(const RelayId& relay_id);
-  void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+  /**
+   * The invites of `provider`, its owner, to `relay_id` issued at `through` or before ended: their lines read ended,
+   * and the one we hold is dropped. A newer one we hold was not what was judged: it stays.
+   */
+  void Ended(const RelayId& relay_id, const std::string& provider, int64_t through);
+  void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee, int64_t through,
             relay_invite::LineState state) const;
   void Changed() const;
 
   OurNodeRelaysStore& store_;
   Ports ports_;
   std::mutex mu_;
+  /** One Revoked at a time, from its look at the list until the relay went: taken before mu_ and the list's own. */
+  std::mutex revoked_mu_;
   /** When each relay (its id hex) was last read (Unix ms): in memory. */
   std::map<std::string, int64_t> read_at_;
 };

@@ -16,6 +16,7 @@
 #include <sodium.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <random>
 #include <string>
@@ -105,6 +106,9 @@ public:
       return RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
     }
     if (op == "pay-quote") {
+      if (meanwhile) {
+        meanwhile();
+      }
       if (!refusal.empty()) {
         Object refused;
         refused.set("error", std::string("x"));
@@ -136,6 +140,8 @@ public:
   long refusal_status = 400;
   /** What `pay-quote`'s answers say of our membership. */
   RelayMembership membership = RelayMembership::kUnstated;
+  /** Runs as `pay-quote` is answered. */
+  std::function<void()> meanwhile;
   /** `end-set` gets no answer (the call fails). */
   bool unanswered = false;
   std::vector<Sent> sent;
@@ -190,7 +196,7 @@ protected:
       return NodeRelayReach{.transport = node_, .audience = std::make_shared<FixedRelayAudience>("QmNode")};
     };
     ports.paid = [this](const RelayId& relay_id) { paid_.push_back(relay_id); };
-    ports.revoked = [this](const RelayId& relay_id) { revoked_.push_back(relay_id); };
+    ports.revoked = [this](const RelayId& relay_id, int64_t) { revoked_.push_back(relay_id); };
     ports.now_ms = [] { return kNow; };
     return ports;
   }
@@ -559,6 +565,55 @@ TEST_F(NodeRelayPaymentsTest, AnAnswerThatSaysWeWereRevokedStopsTheRelayAndNothi
   ASSERT_TRUE(status);
   EXPECT_FALSE(status->revoked);
   EXPECT_EQ(revoked_.size(), 3u);
+}
+
+// Said while the relay is not ours, or took no registration of ours since we added it, it is of an earlier one: the price
+// is read and quoted as for any invite, so that it can be paid and joined.
+TEST_F(NodeRelayPaymentsTest, AWordOnAnEarlierRegistrationLeavesAnInvitesPriceReadable) {
+  for (const bool added : {false, true}) {
+    SCOPED_TRACE(added);
+    List(false);
+    OurNodeRelaysList list = store_.List();
+    if (added) {
+      list.relays[0].joined_by = 0;
+    } else {
+      list.relays.clear();
+    }
+    ASSERT_TRUE(store_.Replace(list));
+    NodeRelayPayments payments(store_, marks_, Ports());
+    node_->offers = {OwnersOffer()};
+    node_->quotes = {Pending(1)};
+    node_->quote_calls = 0;
+    node_->membership = RelayMembership::kRevoked;
+    const auto quote = payments.Quote(relay_id_, 1);
+    ASSERT_TRUE(quote) << quote.error().message;
+    EXPECT_FALSE(quote->revoked);
+    EXPECT_TRUE(quote->matches);
+    EXPECT_FALSE(quote->request_text.empty());
+    EXPECT_TRUE(revoked_.empty());
+  }
+}
+
+// The answer speaks of when it was asked: not of a registration the relay took meanwhile.
+TEST_F(NodeRelayPaymentsTest, ARegistrationTakenWhileAStatusIsAskedIsNotWhatItSaysWasRevoked) {
+  List(false);
+  OurNodeRelaysList list = store_.List();
+  list.relays[0].joined_by = 0;
+  ASSERT_TRUE(store_.Replace(list));
+  NodeRelayPayments payments(store_, marks_, Ports());
+  node_->offers = {OwnersOffer()};
+  node_->quotes = {Pending(1)};
+  node_->membership = RelayMembership::kRevoked;
+  node_->meanwhile = [this] { store_.NoteJoinedBy(relay_id_, Invited().invite.issued_at); };
+  auto status = payments.Status(relay_id_);
+  ASSERT_TRUE(status) << status.error().message;
+  EXPECT_FALSE(status->revoked);
+  EXPECT_TRUE(revoked_.empty());
+
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status) << status.error().message;
+  EXPECT_TRUE(status->revoked) << "said of this registration now";
+  EXPECT_EQ(revoked_.size(), 1u);
 }
 
 TEST_F(NodeRelayPaymentsTest, ARelayWeAreInvitedToIsPricedBeforeItIsAdded) {

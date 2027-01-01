@@ -203,6 +203,7 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   EXPECT_EQ(list.relays[0].owner, kMe);
   EXPECT_EQ(list.relays[0].addrs, std::vector<std::string>{"/ip4/10.0.0.2/udp/443/adp/2/p2p/" + relay_.PeerId()});
   EXPECT_FALSE(list.relays[0].certificate_b64.empty());
+  EXPECT_FALSE(list.relays[0].joined_by) << "ours: no invite";
   EXPECT_EQ(applied_, 1);
   EXPECT_EQ(changed_, 1);
 
@@ -275,6 +276,7 @@ TEST_F(NodeRelaysWorkflowTest, AFriendsRelayIsAddedFromItsOwnersInvite) {
   ASSERT_TRUE(workflow.AcceptInvite(relay_.Set().Id())) << "by the link the invite came with";
   ASSERT_EQ(store_.List().relays.size(), 1u);
   EXPECT_EQ(store_.List().relays[0].owner, "account:friend");
+  EXPECT_EQ(store_.List().relays[0].joined_by, 0) << "it took no registration of ours since";
   EXPECT_FALSE(workflow.Status()[0].ours);
 }
 

@@ -318,6 +318,15 @@ TEST_F(NodeRelayRulesTest, ARefusalAndAnAnswerThatRevokedUsWriteNoLine) {
   ASSERT_TRUE(refused) << refused.error().message;
   EXPECT_EQ(refused->outcome, RelayPayQuoteOutcome::kPaymentUnavailable);
   relay_->refused = false;
+  OurNodeRelaysStore* const kept = runtimes_.relays.NodeRelays().Store(kOwner);
+  ASSERT_TRUE(kept->Update([this](OurNodeRelaysList& list) -> Roe<bool> {
+    list.relays.push_back(
+        OurNodeRelay{.relay_id = relay_id_, .peer_id = "QmNode", .owner = ann_.account_id, .joined_by = now_ - 1000});
+    return true;
+  })) << "we are in by the invite";
+  runtimes_.relays.NodeRelays().AttachMesh(kOwner, std::make_shared<OneRelay>(relay_),
+                                           [this](std::function<void()> task) { posted_.push_back(std::move(task)); });
+  posted_.clear();
   relay_->membership = RelayMembership::kRevoked;
   auto revoked = hub_->OwnerPay().Status(relay_id_);
   ASSERT_TRUE(revoked) << revoked.error().message;
@@ -325,6 +334,21 @@ TEST_F(NodeRelayRulesTest, ARefusalAndAnAnswerThatRevokedUsWriteNoLine) {
   EXPECT_TRUE(revoked->quote.HasQuote()) << "the quote of before comes with it";
   EXPECT_TRUE(Lines().empty()) << "the relay still ours here: its going runs on a worker";
   EXPECT_EQ(posted_.size(), 1u);
+}
+
+// Said of a registration the relay holds from before; we are in by none of its invites now.
+TEST_F(NodeRelayRulesTest, TheQuoteForAnInviteNotJoinedYetIsReadAsAnyWhateverTheRelaySaysOfBefore) {
+  ASSERT_NO_FATAL_FAILURE(OpenInvited());
+  relay_->membership = RelayMembership::kRevoked;
+  auto quote = hub_->OwnerPay().Quote(relay_id_, 1);
+  ASSERT_TRUE(quote) << quote.error().message;
+  EXPECT_FALSE(quote->revoked);
+  EXPECT_FALSE(quote->request_text.empty());
+  const auto lines = Lines();
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_EQ(lines[0].kind, NodeRelayLineKind::PayCard);
+  EXPECT_TRUE(lines[0].payable);
+  EXPECT_TRUE(posted_.empty()) << "the invite stays";
 }
 
 } // namespace

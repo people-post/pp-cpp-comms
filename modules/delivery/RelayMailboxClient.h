@@ -58,9 +58,10 @@ public:
   void SetSendHooks(RelaySendHooks hooks);
   /**
    * A node relay's poll answer says its owner revoked our membership (`"membership": "revoked"`, pp-specs
-   * NODE_RELAY_RECORDS.md § Membership): told on the poll's thread, at each such answer. Set before the first poll.
+   * NODE_RELAY_RECORDS.md § Membership): told on the poll's thread, at each such answer. `asking` runs as each poll is
+   * asked, and what it returns is what that poll's answer tells: the answer speaks of then. Set before the first poll.
    */
-  void SetOnMembershipRevoked(std::function<void()> on_revoked) { on_membership_revoked_ = std::move(on_revoked); }
+  void SetOnMembershipRevoked(std::function<std::function<void()>()> asking) { membership_asked_ = std::move(asking); }
   Roe<void> Send(const RelayEnvelope& envelope) override;
   Roe<RelayPollResult> PollInbox(const std::string& requester_account_id, const std::string& cursor) override;
   Roe<RelayDeleteResult> AckInbox(const std::string& requester_account_id, const std::string& cursor) override;
@@ -89,7 +90,7 @@ private:
   std::shared_ptr<IRelayAudience> audience_;
   mutable std::mutex hooks_mutex_;
   RelaySendHooks send_hooks_;
-  std::function<void()> on_membership_revoked_;
+  std::function<std::function<void()>()> membership_asked_;
 };
 
 } // namespace pp::delivery

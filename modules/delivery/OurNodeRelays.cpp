@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <utility>
 #include "delivery/types/Names.h"
 
@@ -148,6 +149,14 @@ const ReceivedInvite* OurNodeRelaysList::InviteTo(const RelayId& relay_id) const
   return it == received.end() ? nullptr : &*it;
 }
 
+std::optional<int64_t> OurNodeRelaysList::RevokedThrough(const RelayId& relay_id) const {
+  const OurNodeRelay* const relay = Find(relay_id);
+  if (relay == nullptr || relay->joined_by == 0) {
+    return std::nullopt;
+  }
+  return relay->joined_by.value_or(std::numeric_limits<int64_t>::max());
+}
+
 Roe<OurNodeRelaysList> WithNodeRelayAdded(const OurNodeRelaysList& list, OurNodeRelay relay) {
   if (relay.relay_id.empty() || relay.peer_id.empty()) {
     return Error(kRelayLinkUnreadable);
@@ -196,6 +205,9 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     }
     if (relay.owner_confirmed) {
       entry.set("owner_confirmed", true); // absent: not said yet
+    }
+    if (relay.joined_by) {
+      entry.set("joined_by", *relay.joined_by); // absent: not noted
     }
     entry.set("certificate_b64", relay.certificate_b64);
     entry.set("registration", RecordToObject(relay.registration));
@@ -279,6 +291,7 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       relay.relays = mesh::NamedRelays(named, relay.peer_id);
       relay.owner = entry->getString("owner").value_or("");
       relay.owner_confirmed = !relay.owner.empty() && entry->getIf<bool>("owner_confirmed").value_or(false);
+      relay.joined_by = entry->getIf<int64_t>("joined_by");
       relay.certificate_b64 = entry->getString("certificate_b64").value_or("");
       if (const Object* record = entry->getObject("registration")) {
         relay.registration = RecordFromObject(*record);
@@ -343,6 +356,12 @@ OurNodeRelaysList OurNodeRelaysStore::Load() {
   if (auto list = OurNodeRelaysFromJson(*text)) {
     list_ = std::move(*list);
   }
+  for (OurNodeRelay& relay : list_.relays) {
+    // Kept before `joined_by` was noted: the invite held now is the newest that can have brought us in.
+    if (const ReceivedInvite* const held = list_.InviteTo(relay.relay_id); held && !relay.joined_by) {
+      relay.joined_by = held->invite.issued_at;
+    }
+  }
   return list_;
 }
 
@@ -371,6 +390,21 @@ Roe<void> OurNodeRelaysStore::Replace(const OurNodeRelaysList& list) {
     return true;
   });
   return set ? Roe<void>() : Roe<void>(set.error());
+}
+
+void OurNodeRelaysStore::NoteJoinedBy(const RelayId& relay_id, const int64_t issued_at) {
+  auto noted = Update([&](OurNodeRelaysList& list) -> Roe<bool> {
+    const auto relay = std::find_if(list.relays.begin(), list.relays.end(),
+                                    [&relay_id](const OurNodeRelay& r) { return r.relay_id == relay_id; });
+    if (relay == list.relays.end() || relay->joined_by.value_or(0) >= issued_at) {
+      return false;
+    }
+    relay->joined_by = issued_at;
+    return true;
+  });
+  if (!noted) {
+    logging::getLogger("OurNodeRelays").warning << "the invite we are in by not kept: " << noted.error().message;
+  }
 }
 
 void OurNodeRelaysStore::Record(const std::string& key, const RelayRegistrationRecord& record) {
