@@ -523,6 +523,17 @@ TEST_F(StartedOverChatTest, AnotherKeyIsTriedOnceAndMovesNothing) {
   ExpectBobRefuses(alice_.Send(alices_chat_, bob_, "under a new code"), kLaterKeyTried);
 }
 
+TEST_F(StartedOverChatTest, ACopyForOneDeviceIsNoPrivateChatsAndMovesNothing) {
+  // Private chats have the account's copy alone: one that names our device has no session, so no epoch of ours to pass.
+  StartOver(alice_, alices_chat_);
+  RelayEnvelope envelope = alice_.Send(alices_chat_, bob_, "for one device");
+  ASSERT_EQ(envelope.body.e2e.copies.size(), 1u);
+  envelope.body.e2e.copies.front().recipient_device = bob_.keys.device.peer_id;
+  alice_.Sign(envelope);
+
+  ExpectBobRefuses(envelope, 1 + kNoLaterKeyTried); // the device's session looked for, then the envelope's key
+}
+
 TEST_F(StartedOverChatTest, APublicChatTriesNoKeyOfAnEarlierEpoch) {
   const Thread alices = alice_.DirectThreadTo(bob_);
   const Thread bobs = bob_.DirectThreadTo(alice_);
