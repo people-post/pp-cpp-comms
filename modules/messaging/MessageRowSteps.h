@@ -44,7 +44,10 @@ public:
           callback) {
     on_message_edited_ = std::move(callback);
   }
-  /** Drops a message's queued send: an edit of ours not sent yet, voided by something received here. */
+  /**
+   * Drops a message's queued send: a message of ours deleted on another of our devices, or an edit of ours voided by
+   * something received here.
+   */
   void SetCancelPendingSend(std::function<void(const std::string& message_id)> cancel) {
     cancel_pending_send_ = std::move(cancel);
   }

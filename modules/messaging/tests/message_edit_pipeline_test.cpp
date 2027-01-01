@@ -831,6 +831,56 @@ TEST_F(SentCopyUnsentEditTest, OurDeleteFromTheOtherDeviceCancelsIt) {
   EXPECT_EQ(phone_->RowsHolding(chat_.id, "secret words"), 0u);
 }
 
+// A message of ours that still waits goes no more once our other device deleted it.
+TEST_F(SentCopyUnsentEditTest, OurDeleteFromTheOtherDeviceCancelsTheMessage) {
+  auto waiting = phone_->Send(chat_, *bob_, "not for Bob after all");
+  ASSERT_TRUE(waiting) << waiting.error().message;
+  const std::string id = waiting->message_id;
+  outbox_.Send(id, *waiting);
+  ASSERT_TRUE(
+      phone_->Receive(mac_->SentCopyTo(*phone_, Retract("mac-delete", id, sent_ + 2 * kMin), ToBob())).persisted);
+  EXPECT_EQ(phone_->Row(chat_.id, id).value().content_type, ChatContentType::Deleted);
+  outbox_.Retry();
+  EXPECT_EQ(outbox_.SentIds(), std::vector<std::string>{"phone-edit"}) << "what else waits goes";
+}
+
+// The delete names its chat: a message with that id in another one is not meant.
+TEST_F(SentCopyUnsentEditTest, OurDeleteInAnotherChatCancelsNothingHere) {
+  auto waiting = phone_->Send(chat_, *bob_, "see you there");
+  ASSERT_TRUE(waiting);
+  const std::string id = waiting->message_id;
+  outbox_.Send(id, *waiting);
+  const SentCopyTarget to_mallory{.peer_account = mallory_->account};
+  ASSERT_TRUE(
+      phone_->Receive(mac_->SentCopyTo(*phone_, Retract("mac-delete", id, sent_ + 2 * kMin), to_mallory)).persisted);
+  EXPECT_EQ(phone_->Row(chat_.id, id).value().text, "see you there");
+  EXPECT_EQ(outbox_.queued.size(), 2u) << "it and the edit";
+}
+
+// Someone else's delete calls off nothing of ours: neither of a message of theirs that has the id of one of ours that
+// waits in another chat, nor of ours itself.
+TEST_F(SentCopyUnsentEditTest, SomeoneElsesDeleteCancelsNothing) {
+  auto waiting = phone_->Send(chat_, *bob_, "see you there");
+  ASSERT_TRUE(waiting);
+  const std::string id = waiting->message_id;
+  outbox_.Send(id, *waiting);
+  phone_->JoinGroup(kGroup, {mallory_.get(), phone_.get()});
+  ASSERT_TRUE(phone_->Receive(mallory_->SendGroup(kGroup, *phone_, Text(id, "the same id", sent_))).persisted);
+  ASSERT_TRUE(
+      phone_->Receive(mallory_->SendGroup(kGroup, *phone_, Retract("her-delete", id, sent_ + 2 * kMin))).persisted);
+  EXPECT_EQ(phone_->Row(phone_->group_thread, id).value().content_type, ChatContentType::Deleted) << "hers";
+  EXPECT_EQ(phone_->Row(chat_.id, id).value().text, "see you there");
+
+  ThreadMessage mine = Text("ours-in-the-group", "hello all", sent_);
+  mine.thread_id = phone_->group_thread;
+  mine.sender_contact_id = kLocalSelfContactId;
+  ASSERT_TRUE(phone_->store->AppendMessage(mine));
+  outbox_.queued.emplace_back(mine.id, RelayEnvelope{});
+  (void)phone_->Receive(mallory_->SendGroup(kGroup, *phone_, Retract("her-delete-2", mine.id, sent_ + 2 * kMin)));
+  EXPECT_EQ(phone_->Row(phone_->group_thread, mine.id).value().text, "hello all");
+  EXPECT_EQ(outbox_.queued.size(), 3u) << "both messages and the edit";
+}
+
 TEST_F(SentCopyUnsentEditTest, ANewerEditFromTheOtherDeviceCancelsIt) {
   ASSERT_TRUE(
       phone_->Receive(mac_->SentCopyTo(*phone_, Edit("mac-edit", "mine-1", "see you at 9", sent_ + 2 * kMin), ToBob()))

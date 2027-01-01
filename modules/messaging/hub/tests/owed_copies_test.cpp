@@ -2,6 +2,7 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/PeerDisplaySources.h"
+#include "messaging/hub/tests/OurOtherDevice.h"
 #include "core/people/RelayGrantSigner.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 #include "delivery/E2eRelayPayloadCodec.h"
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -37,6 +39,7 @@
 #include <mutex>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -84,7 +87,18 @@ public:
     copies.Took(envelope);
     return {};
   }
-  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return RelayPollResult{}; }
+  /** Our mailbox: each record is read once. */
+  void Put(RelayEnvelope record) {
+    std::lock_guard lock(mu_);
+    ours_.push_back(std::move(record));
+  }
+  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override {
+    std::lock_guard lock(mu_);
+    RelayPollResult result;
+    result.messages.swap(ours_);
+    result.next_cursor = result.messages.empty() ? "" : "c" + std::to_string(++read_);
+    return result;
+  }
   Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return RelayDeleteResult{}; }
   Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
   Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return ChatHistoryResponse{}; }
@@ -94,6 +108,11 @@ public:
   std::function<void(const RelayEnvelope&)> on_send;
   std::map<std::string, Error> refusals;
   Copies copies;
+
+private:
+  std::mutex mu_;
+  std::vector<RelayEnvelope> ours_;
+  int read_ = 0;
 };
 
 /** Links to the devices the reach says are linked, and to no other; notes whom it was asked to open. */
@@ -107,6 +126,9 @@ public:
     const bool linked = reach_.Linked(key) && !broken;
     if (broken) {
       ++lost;
+      if (on_lost) {
+        on_lost(envelope);
+      }
     } else if (linked) {
       copies.Took(envelope);
     } else {
@@ -124,6 +146,8 @@ public:
   /** A link that is up and takes nothing, and what was lost on it. */
   std::atomic<bool> broken{false};
   std::atomic<int> lost{0};
+  /** Set between sends: called with each that is lost, before it is told. */
+  std::function<void(const RelayEnvelope&)> on_lost;
   Copies copies;
 
 private:
@@ -585,6 +609,50 @@ TEST_F(OwedCopiesTest, ACopyCalledOffOnItsWayHoldsNothingUp) {
   ASSERT_TRUE(mesh_->SendUserMessage(chat_, "third"));
   Settle();
   EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 1u);
+  EXPECT_FALSE(HasRows());
+}
+
+// Deleted on another device of ours while its owed copy is on its way: that copy goes no other way, and the next go.
+TEST_F(OwedCopiesTest, AnOwedCopyOfAMessageDeletedOnOurOtherDeviceEnds) {
+  mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
+      .preferred = relay_, .history = relay_, .sender = relay_.get(), .inboxes = {RelayInbox{"https://r", relay_}}});
+  const test::TestDevice other = test::NamedDevice("ours");
+  AccountCard card = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+  card.devices.push_back(other.Entry());
+  card.issued_at += 1;
+  ASSERT_TRUE(mesh_->OwnAccountCards().Learn(
+      SignAccountCard(card, [this](const auto& bytes) { return identity_.SignAccountBytes(bytes); }).value(),
+      util::NowUnixMs()));
+  const auto first = mesh_->SendUserMessage(chat_, "first");
+  ASSERT_TRUE(first);
+  Settle();
+  ASSERT_TRUE(HasRows());
+  const auto deleted = [&] {
+    return store_.GetMessage(chat_, first->id).value()->content_type == ChatContentType::Deleted;
+  };
+  relay_->knows_them = true;
+  reach_.SetLinked(laptop_, true);
+  links_->broken = true;
+  links_->on_lost = [&](const RelayEnvelope& envelope) {
+    if (envelope.message_id != first->id || deleted()) {
+      return;
+    }
+    // The relay is the way it would go next.
+    relay_->Put(test::DeletedOnOurOtherDevice(identity_, other, first->id, {.peer_account = bo_.account_id}));
+    mesh_->SyncInboxFromWake(true);
+    for (int n = 0; n < 10'000 && !deleted(); ++n) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  };
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_, "second"));
+  Settle();
+  ASSERT_TRUE(deleted());
+  EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 0u);
+  const auto third = mesh_->SendUserMessage(chat_, "third");
+  ASSERT_TRUE(third);
+  Settle();
+  EXPECT_EQ(relay_->copies.Of(first->id, laptop_), 0u);
+  EXPECT_EQ(relay_->copies.Of(third->id, laptop_), 1u) << "what is owed holds up nothing";
   EXPECT_FALSE(HasRows());
 }
 
