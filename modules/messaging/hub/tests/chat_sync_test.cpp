@@ -823,7 +823,7 @@ std::vector<uint64_t> SeqsFromTo(uint64_t from, uint64_t to) {
 
 } // namespace
 
-// Opening the chat takes what the peer sent since, in order: a page, then the rest on the next asks.
+// Opening the chat takes what the peer sent since, in order, page after page.
 TEST(ChatSyncTest, OpeningTheChatTakesWhatFollowsInOrder) {
   for (const size_t page_bytes : {kWholePage, kSmallPage}) {
     for (const uint64_t missed : {1u, 33u, 60u}) {
@@ -833,22 +833,13 @@ TEST(ChatSyncTest, OpeningTheChatTakesWhatFollowsInOrder) {
       harness.sync.SetPeerHistoryClient(peer);
       harness.SeedPeerSeq(1, "one");
 
-      uint64_t held = 1;
-      size_t asks = 0;
-      for (; held < 1 + missed && asks < missed; ++asks) {
-        const auto taken = harness.sync.TailSync(harness.thread.id);
-        ASSERT_TRUE(taken) << taken.error().message;
-        ASSERT_GT(taken->ingested, 0u);
-        held += taken->ingested;
-        const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
-        EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
-        EXPECT_EQ(state.contiguous_peer_seq, held);
-        EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, held));
-      }
-      EXPECT_EQ(held, 1 + missed);
-      if (page_bytes == kWholePage) {
-        EXPECT_EQ(asks, missed > kDefaultTailSyncLimit ? 2u : 1u);
-      }
+      const auto taken = harness.sync.TailSync(harness.thread.id);
+      ASSERT_TRUE(taken) << taken.error().message;
+      EXPECT_EQ(taken->ingested, missed);
+      EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 1 + missed));
+      const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+      EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+      EXPECT_EQ(state.contiguous_peer_seq, 1 + missed);
     }
   }
 }
@@ -892,5 +883,312 @@ TEST(ChatSyncTest, WithNothingHeldTheNewestPageComesThenTheOlder) {
     }
     EXPECT_EQ(lowest, 1u);
     EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+  }
+}
+
+namespace {
+
+/** The peer's messages, sent in an order of the answerer's own; counts what it is asked. */
+class AnswersInItsOrder : public MockChatHistoryPeerClient {
+public:
+  enum class Order { AsAsked, OldestFirst, NewestFirst, Mixed };
+
+  AnswersInItsOrder(const SyncTestHarness& harness, uint64_t sent, Order order) : order_(order) {
+    SetPeerReachable("account:peer");
+    for (uint64_t seq = 1; seq <= sent; ++seq) {
+      AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text " + std::to_string(seq)));
+    }
+  }
+
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) override {
+    ++asks;
+    auto page = MockChatHistoryPeerClient::FetchChatHistory(request);
+    if (!page || order_ == Order::AsAsked) {
+      return page;
+    }
+    std::ranges::sort(page->messages, {}, &RelayEnvelope::sender_seq);
+    if (order_ == Order::NewestFirst) {
+      std::ranges::reverse(page->messages);
+    } else if (order_ == Order::Mixed) {
+      std::ranges::stable_partition(page->messages, [](const RelayEnvelope& e) { return e.sender_seq % 3 == 0; });
+    }
+    return page;
+  }
+
+  size_t asks = 0;
+
+private:
+  Order order_;
+};
+
+constexpr AnswersInItsOrder::Order kOrders[] = {AnswersInItsOrder::Order::AsAsked,
+                                                AnswersInItsOrder::Order::OldestFirst,
+                                                AnswersInItsOrder::Order::NewestFirst, AnswersInItsOrder::Order::Mixed};
+
+/** An answerer that always says that there is more: with nothing (`page` empty), or with one page again and again. */
+class AlwaysHasMore : public MockChatHistoryPeerClient {
+public:
+  explicit AlwaysHasMore(std::vector<RelayEnvelope> page) : page_(std::move(page)) { SetPeerReachable("account:peer"); }
+
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) override {
+    ++asks;
+    ChatHistoryResponse response;
+    response.channel = request.channel;
+    response.session_epoch = request.session_epoch;
+    response.messages = page_;
+    response.has_more = true;
+    return response;
+  }
+
+  size_t asks = 0;
+
+private:
+  std::vector<RelayEnvelope> page_;
+};
+
+} // namespace
+
+// Opening the chat asks for what follows the last message held, oldest first, and takes each page in the order of its
+// numbers whatever order it came in; one sync goes on to the end.
+TEST(ChatSyncTest, WhatFollowsIsTakenInOrderWhoeverAnswers) {
+  for (const auto order : kOrders) {
+    for (const uint64_t missed : {33u, 51u, 120u}) {
+      SCOPED_TRACE(std::to_string(missed) + " missed, order " + std::to_string(static_cast<int>(order)));
+      SyncTestHarness harness("follows_any_order");
+      const auto peer = std::make_shared<AnswersInItsOrder>(harness, 1 + missed, order);
+      harness.sync.SetPeerHistoryClient(peer);
+      harness.SeedPeerSeq(1, "one");
+
+      const auto taken = harness.sync.TailSync(harness.thread.id);
+      ASSERT_TRUE(taken) << taken.error().message;
+      EXPECT_EQ(taken->ingested, missed);
+      EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 1 + missed));
+      const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+      EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+      EXPECT_EQ(state.contiguous_peer_seq, 1 + missed);
+      EXPECT_EQ(peer->asks, (missed + kDefaultTailSyncLimit - 1) / kDefaultTailSyncLimit);
+    }
+  }
+}
+
+// The same through the relay, which answers when the peer's device is not there.
+TEST(ChatSyncTest, WhatFollowsIsTakenInOrderFromTheRelay) {
+  constexpr uint64_t kMissed = 60;
+  SyncTestHarness harness("follows_relay");
+  harness.SeedPeerSeq(1, "one");
+  for (uint64_t seq = 2; seq <= 1 + kMissed; ++seq) {
+    harness.relay->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  const auto taken = harness.sync.TailSync(harness.thread.id);
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 1 + kMissed));
+  EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+}
+
+// With nothing held: the newest page, and what follows the floor in a chat that was cleared.
+TEST(ChatSyncTest, WithNothingHeldAPageIsTakenInOrderWhoeverAnswers) {
+  for (const auto order : kOrders) {
+    for (const uint64_t sent : {2u, 60u}) {
+      SCOPED_TRACE(std::to_string(sent) + " sent, order " + std::to_string(static_cast<int>(order)));
+      SyncTestHarness harness("nothing_any_order");
+      const auto peer = std::make_shared<AnswersInItsOrder>(harness, sent, order);
+      harness.sync.SetPeerHistoryClient(peer);
+      ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+      EXPECT_EQ(HeldSeqs(harness),
+                SeqsFromTo(sent > kDefaultTailSyncLimit ? sent - kDefaultTailSyncLimit + 1 : 1, sent));
+      EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+    }
+    {
+      constexpr uint64_t kFloor = 7;
+      SCOPED_TRACE("cleared, order " + std::to_string(static_cast<int>(order)));
+      SyncTestHarness harness("cleared_any_order");
+      const auto peer = std::make_shared<AnswersInItsOrder>(harness, kFloor + 60, order);
+      harness.sync.SetPeerHistoryClient(peer);
+      PeerSyncState cleared = DefaultPeerSyncState();
+      cleared.history_floor_seq = kFloor;
+      ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, cleared));
+      ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+      EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(kFloor + 1, kFloor + 60));
+      EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+    }
+  }
+}
+
+// Scrolling up: each page joins on to the oldest message held, whatever order it came in.
+TEST(ChatSyncTest, OlderHistoryIsTakenInOrderWhoeverAnswers) {
+  for (const auto order : kOrders) {
+    SCOPED_TRACE(static_cast<int>(order));
+    SyncTestHarness harness("older_any_order");
+    const auto peer = std::make_shared<AnswersInItsOrder>(harness, 59, order);
+    harness.sync.SetPeerHistoryClient(peer);
+    harness.SeedPeerSeq(60, "last");
+    for (const uint64_t from : {35u, 10u, 1u}) {
+      ASSERT_TRUE(harness.sync.ScrollBackfill(harness.thread.id));
+      EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->loaded_min_seq, from);
+    }
+    EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 60));
+    EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+  }
+}
+
+// One sync asks for ten pages at most; the rest comes with the next ones.
+TEST(ChatSyncTest, OneSyncAsksForTenPagesAtMost) {
+  constexpr uint64_t kMissed = 120;
+  SyncTestHarness harness("ten_pages");
+  const auto pages = std::make_shared<ShortPages>(5);
+  pages->SetPeerReachable("account:peer");
+  for (uint64_t seq = 2; seq <= 1 + kMissed; ++seq) {
+    pages->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  harness.sync.SetPeerHistoryClient(pages);
+  harness.SeedPeerSeq(1, "one");
+  for (const uint64_t through : {51u, 101u, 121u}) {
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, through));
+  }
+}
+
+// An answerer that always has more is asked on only while its pages move the run: an empty page is the sync's last, and
+// so is the same page again. Nothing is closed as empty on its word.
+TEST(ChatSyncTest, AnAnswererThatAlwaysHasMoreIsNotAskedOnWithoutProgress) {
+  {
+    SyncTestHarness harness("always_more_empty");
+    const auto peer = std::make_shared<AlwaysHasMore>(std::vector<RelayEnvelope>{});
+    harness.sync.SetPeerHistoryClient(peer);
+    harness.SeedPeerSeq(1, "one");
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    EXPECT_EQ(peer->asks, 1u);
+    const auto repaired = harness.sync.RepairGap(harness.thread.id, 2, 4);
+    ASSERT_TRUE(repaired);
+    EXPECT_FALSE(repaired->empty_gap_closed);
+    EXPECT_EQ(peer->asks, 2u);
+    const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+    EXPECT_EQ(state.contiguous_peer_seq, 1u);
+    EXPECT_TRUE(state.empty_closed_seqs.empty());
+  }
+  {
+    SyncTestHarness harness("always_more_again");
+    std::vector<RelayEnvelope> page;
+    for (const uint64_t seq : {4u, 3u, 2u}) {
+      page.push_back(harness.MakePeerEnvelope(seq, "text"));
+    }
+    const auto peer = std::make_shared<AlwaysHasMore>(std::move(page));
+    harness.sync.SetPeerHistoryClient(peer);
+    harness.SeedPeerSeq(1, "one");
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    EXPECT_EQ(peer->asks, 2u) << "the page that moved the run, and the one that did not";
+    EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 4));
+    EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
+  }
+}
+
+// A gap is repaired to its end by one ask of the person's, page after page, and lasts until nothing is missing.
+TEST(ChatSyncTest, AGapIsRepairedToItsEnd) {
+  SyncTestHarness harness("gap_pages");
+  const auto pages = std::make_shared<ShortPages>(5);
+  pages->SetPeerReachable("account:peer");
+  harness.sync.SetPeerHistoryClient(pages);
+  harness.SeedPeerSeq(1, "one");
+  const auto take = [&harness](uint64_t seq) {
+    return harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(seq, "text"), harness.local_account_id)
+        .decision;
+  };
+  const auto phase = [&harness] { return harness.store.GetPeerSyncState(harness.thread.id, 1)->phase; };
+  ASSERT_EQ(take(14), IngestDecision::AcceptGap);
+  EXPECT_EQ(take(2), IngestDecision::AcceptContiguous);
+  EXPECT_EQ(phase(), PeerSyncPhase::Gap) << "3 to 13 are still missing";
+
+  for (uint64_t seq = 3; seq <= 13; ++seq) {
+    pages->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  ASSERT_TRUE(harness.sync.RetryGapSync(harness.thread.id));
+  EXPECT_EQ(phase(), PeerSyncPhase::Ok);
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 14));
+}
+
+// While messages before the newest one are missing, opening the chat asks from the first missing one: they come first.
+TEST(ChatSyncTest, WithAGapOpeningTheChatTakesTheMissingOnesFirst) {
+  constexpr uint64_t kSent = 80;
+  SyncTestHarness harness("gap_then_open");
+  harness.SeedPeerSeq(1, "one");
+  ASSERT_EQ(
+      harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(20, "text"), harness.local_account_id).decision,
+      IngestDecision::AcceptGap);
+  const auto peer = std::make_shared<AnswersInItsOrder>(harness, kSent, AnswersInItsOrder::Order::AsAsked);
+  harness.sync.SetPeerHistoryClient(peer);
+  ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+  EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, kSent));
+  const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+  EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(state.contiguous_peer_seq, kSent);
+}
+
+// A hole that nobody can fill: in a private chat the missing ones come first, and nothing past the newest message is
+// asked for while one is missing.
+TEST(ChatSyncTest, AHoleNobodyCanFillStaysAGapInAPrivateChat) {
+  SyncTestHarness harness("hole_private");
+  harness.SeedPeerSeq(1, "one");
+  const auto peer = std::make_shared<ShortPages>(50);
+  peer->SetPeerReachable("account:peer");
+  for (uint64_t seq = 3; seq <= 80; ++seq) {
+    peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  ASSERT_TRUE(harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(20, "text"), harness.local_account_id)
+                  .persisted);
+  harness.sync.SetPeerHistoryClient(peer);
+  std::vector<uint64_t> held = SeqsFromTo(3, 20);
+  held.insert(held.begin(), 1);
+  for (int opening = 0; opening < 2; ++opening) {
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+    EXPECT_EQ(state.phase, PeerSyncPhase::Gap) << "2 is still missing";
+    EXPECT_EQ(state.loaded_max_seq, 20u);
+    EXPECT_EQ(HeldSeqs(harness), held);
+  }
+}
+
+// Opening a public chat takes its newest page, whatever is missing below it: its copies are numbered by the sending
+// device and leave the account's numbering where it is, and a gap kept in that one holds nothing up.
+TEST(ChatSyncTest, OpeningAPublicChatTakesItsNewestPageOverAHole) {
+  for (const bool gap_kept : {false, true}) {
+    SCOPED_TRACE(gap_kept ? "a gap in the account's numbering" : "nothing in the account's numbering");
+    SyncTestHarness harness("hole_public", ThreadChannel::E2ePublic);
+    std::vector<uint64_t> held = SeqsFromTo(40, 99);
+    held.insert(held.begin(), 1);
+    for (const uint64_t seq : held) {
+      if (gap_kept) {
+        harness.SeedPeerSeq(seq, "text");
+      } else {
+        ASSERT_TRUE(
+            harness.receive_pipeline.ProcessEnvelope(harness.MakePeerEnvelope(seq, "text"), harness.local_account_id)
+                .persisted);
+      }
+    }
+    PeerSyncState kept = DefaultPeerSyncState();
+    if (gap_kept) {
+      kept.contiguous_peer_seq = 1;
+      kept.loaded_min_seq = 1;
+      kept.loaded_max_seq = 99;
+      kept.phase = PeerSyncPhase::Gap;
+      ASSERT_TRUE(harness.store.SetPeerSyncState(harness.thread.id, 1, kept));
+    }
+    EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->loaded_max_seq, kept.loaded_max_seq);
+
+    const auto peer = std::make_shared<MockChatHistoryPeerClient>();
+    peer->SetPeerReachable("account:peer");
+    peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(2, "text")); // in the hole: asked for with the gap only
+    for (uint64_t seq = 100; seq <= 160; ++seq) {
+      peer->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+    }
+    harness.sync.SetPeerHistoryClient(peer);
+    const auto taken = harness.sync.TailSync(harness.thread.id);
+    ASSERT_TRUE(taken) << taken.error().message;
+    EXPECT_EQ(taken->ingested, gap_kept ? 51u : 50u);
+    if (gap_kept) {
+      held.insert(held.begin() + 1, 2);
+    }
+    const std::vector<uint64_t> newest = SeqsFromTo(111, 160);
+    held.insert(held.end(), newest.begin(), newest.end());
+    EXPECT_EQ(HeldSeqs(harness), held);
   }
 }
