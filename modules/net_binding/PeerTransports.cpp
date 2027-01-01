@@ -49,6 +49,10 @@ std::shared_ptr<IChatBlobPeerService> PeerTransports::BlobService() const {
   return Blob();
 }
 
+void PeerTransports::SetOwnCardAt(std::function<int64_t()> own_card_at) {
+  own_card_at_ = std::move(own_card_at);
+}
+
 void PeerTransports::Attach(peer_rpc::PeerPorts& node, peer_rpc::PeerTargets targets, WorkerPost worker_post) {
   if (node_ == &node && History() && BlobClient()) {
     return; // already attached to this node
@@ -78,6 +82,7 @@ void PeerTransports::Attach(peer_rpc::PeerPorts& node, peer_rpc::PeerTargets tar
   auto history = std::make_shared<AmpChatHistoryTransport>(std::move(history_port), store_, identity_, psk_store_,
                                                            signing_key_resolver_, worker_post);
   history->SetTargets(std::move(targets));
+  history->SetOwnCardAt(own_card_at_);
   history->Start();
   {
     std::lock_guard lock(mutex_);

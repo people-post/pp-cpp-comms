@@ -2,6 +2,7 @@
 
 #include "messaging/SentCopy.h"
 
+#include "delivery/SenderCardEntry.h"
 #include "delivery/DeliveryNotice.h"
 
 #include <cstdlib>
@@ -361,8 +362,7 @@ void RelayReceivePipeline::ReportUnverifiedControl(const RelayEnvelope& envelope
   text << "control lane: signature check failed reason=" << reason.view() << " message_id=" << envelope.message_id
        << " sender=" << pp::logging::LogId(envelope.sender_contact_id)
        << " sender_device=" << pp::logging::LogId(envelope.sender_device) << " card=" << CheckedCardWord(check).view()
-       << " card_issued_at=" << OptionalMs(check.card_at)
-       << " sender_card_at=" << OptionalMs(envelope.body.e2e.sender_card_at)
+       << " card_issued_at=" << OptionalMs(check.card_at) << " sender_card_at=" << OptionalMs(CardNamedBy(envelope))
        << " card_rode=" << (envelope.body.e2e.sender_card ? (check.carried_refused ? "refused" : "taken") : "no")
        << " route=" << envelope.route.kind << " channel=" << ThreadChannelToString(envelope.route.channel)
        << " copy=" << (account_copy ? "account" : "device") << " held_for_card=" << (held ? 1 : 0);

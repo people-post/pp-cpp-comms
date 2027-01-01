@@ -52,6 +52,11 @@ public:
     std::function<std::vector<std::string>(const std::string& account)> devices_of;
     /** Its devices that proved themselves its own: the ones its contact's addresses are booked for. */
     std::function<std::vector<std::string>(const std::string& account)> proven_devices_of;
+    /**
+     * The `issued_at` of the newest account card of ours kept here: what a history answer's envelopes name (0: none).
+     * Only reads, and from any thread: asked on the worker that serves.
+     */
+    std::function<int64_t()> own_card_at;
   };
 
   virtual ~RecordsNetwork() = default;

@@ -22,8 +22,8 @@ const test::TestAccount& Sender() {
   return account;
 }
 
-/** A control-lane envelope from `Sender()`, its account copy, signed by `device`. */
-RelayEnvelope SignedBy(const test::TestDevice& device) {
+/** A control-lane envelope from `Sender()`, its account copy, signed by `device`; under the card of `card_at`, if set. */
+RelayEnvelope SignedBy(const test::TestDevice& device, const std::optional<int64_t> card_at = std::nullopt) {
   RelayEnvelope envelope;
   envelope.message_id = "inbound-sender-test-1";
   envelope.sender_contact_id = Sender().account_id;
@@ -33,6 +33,7 @@ RelayEnvelope SignedBy(const test::TestDevice& device) {
   envelope.timestamp = 1'762'646'400'000;
   envelope.body.e2e.copies = {RelayCopy{
       .payload_b64 = Base64Encode(WriteTypedBlob(pp::crypto::BlobKind::kAeadSealed, ByteVector(48, 0x5a)).value())}};
+  envelope.body.e2e.sender_card_at = card_at;
   EXPECT_TRUE(EnvelopeSigner::Sign(envelope, [&](const std::vector<uint8_t>& bytes) { return device.Sign(bytes); }));
   return envelope;
 }
@@ -134,8 +135,9 @@ TEST(InboundSenderTest, OtherRecordsCardsGoToTheSameHooksAndNoHookIsNoCall) {
 DeviceProofs Recording(std::vector<std::string>& calls, const bool& proven) {
   return {.proven = [&proven](const std::string&, const std::string&) { return proven; },
           .prove =
-              [&calls](const std::string& account, const std::string& device, const int64_t signed_at) {
-                calls.push_back("proven " + account + " " + device + " " + std::to_string(signed_at));
+              [&calls](const std::string& account, const std::string& device, const DeviceProof& proof) {
+                calls.push_back("proven " + account + " " + device + " " + std::to_string(proof.signed_at) +
+                                (proof.card_issued_at ? " under " + std::to_string(*proof.card_issued_at) : ""));
               }};
 }
 
@@ -156,6 +158,65 @@ TEST(InboundSenderTest, AVerifiedEnvelopeProvesItsDeviceOnceTheCardItCarriedIsKe
   envelope.message_id = "inbound-sender-test-3"; // the signature no longer verifies
   EXPECT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::Mismatch);
   EXPECT_TRUE(calls.empty());
+}
+
+TEST(InboundSenderTest, AProofNamesTheCardItsDeviceSignedUnder) {
+  InboundSender sender(Kept(Sender().DeviceCard(5)));
+  std::vector<std::string> calls;
+  const bool proven = false;
+  sender.SetDeviceProofs(Recording(calls, proven));
+  const RelayEnvelope envelope = SignedBy(Sender().device, 5);
+  const std::string proof = "proven " + Sender().account_id + " " + Sender().device.peer_id + " " +
+                            std::to_string(envelope.timestamp) + " under 5";
+  ASSERT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::Verified);
+  sender.NoteProof(envelope);
+  EXPECT_EQ(calls, (std::vector<std::string>{proof, proof})) << "on both ways a proof is noted";
+}
+
+TEST(InboundSenderTest, ANewerCardIsAskedForByWhatTheDeviceSigned) {
+  InboundSender sender(Kept(Sender().DeviceCard(5)));
+  std::vector<int64_t> asked;
+  sender.SetOnSenderCardVersion(
+      [&](const std::string&, const std::string&, const int64_t issued_at) { asked.push_back(issued_at); });
+  const auto check = [&](const RelayEnvelope& envelope) {
+    asked.clear();
+    EXPECT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result,
+              SenderSignatureCheck::Result::Verified);
+    return asked;
+  };
+  RelayEnvelope envelope = SignedBy(Sender().device, 7);
+  EXPECT_EQ(check(envelope), std::vector<int64_t>{7});
+  for (const std::optional<int64_t> beside : {std::optional<int64_t>{}, std::optional<int64_t>{5}, {9}}) {
+    envelope.body.e2e.sender_card_at = beside;
+    EXPECT_EQ(check(envelope), std::vector<int64_t>{7}) << "what is beside the signature does not count then";
+  }
+  envelope = SignedBy(Sender().device, 5);
+  envelope.body.e2e.sender_card_at = 9;
+  EXPECT_TRUE(check(envelope).empty());
+  envelope = SignedBy(Sender().device);
+  envelope.body.e2e.sender_card_at = 9;
+  EXPECT_EQ(check(envelope), std::vector<int64_t>{9}) << "nothing signed: what is beside it says so";
+}
+
+TEST(InboundSenderTest, AnUnknownDevicesCardIsAskedForByTheEntryFirst) {
+  InboundSender sender([](const std::string&) { return std::optional<AccountCard>{}; });
+  std::vector<int64_t> asked;
+  sender.SetOnUnknownSenderDevice(
+      [&](const std::string&, const std::string&, const int64_t issued_at) { asked.push_back(issued_at); });
+  const auto check = [&](const RelayEnvelope& envelope) {
+    asked.clear();
+    EXPECT_EQ(sender.Check(envelope, InboundTargetFromEnvelope(envelope)).result, SenderSignatureCheck::Result::NoCard);
+    return asked;
+  };
+  RelayEnvelope envelope = SignedBy(Sender().device, 7);
+  for (const std::optional<int64_t> beside : {std::optional<int64_t>{}, std::optional<int64_t>{5}, {9}}) {
+    envelope.body.e2e.sender_card_at = beside;
+    EXPECT_EQ(check(envelope), std::vector<int64_t>{7}) << "the entry's number goes before the field's";
+  }
+  envelope = SignedBy(Sender().device);
+  EXPECT_TRUE(check(envelope).empty()) << "neither says a card";
+  envelope.body.e2e.sender_card_at = 9;
+  EXPECT_EQ(check(envelope), std::vector<int64_t>{9}) << "no entry: the field says so";
 }
 
 TEST(InboundSenderTest, TheSenderCheckedIsTheOneTheEnvelopeNames) {

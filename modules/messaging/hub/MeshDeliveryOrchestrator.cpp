@@ -241,6 +241,15 @@ void MeshDeliveryOrchestrator::WireOutbox() {
     auto kept = card_service_.Kept(key);
     return kept && *kept ? std::move((*kept)->proven_devices) : std::vector<std::string>{};
   };
+  // A look at the card kept, on the worker that answers a peer: no answer issues one (OwnCards::Card may).
+  reach.own_card_at = [this]() -> int64_t {
+    const auto identity = identity_.Get();
+    if (!identity) {
+      return 0;
+    }
+    const auto kept = account_keys_.Kept(identity->account_id);
+    return kept && *kept && (*kept)->newest_card ? (*kept)->newest_card->issued_at : 0;
+  };
   network_->SetPorts(std::move(reach));
   // Who may have our card unasked: as the network's audience says now (the setting may change at any time).
   card_service_.SetAudience([this]() { return network_->CardAudience(); });
@@ -1026,12 +1035,15 @@ void MeshDeliveryOrchestrator::SetDeviceProofs(PeerCards* cards) {
   receive_pipeline_->SetDeviceProofs(DeviceProofs{
       .proven = proven,
       .prove =
-          [this, cards, proven](const std::string& account, const std::string& device, const int64_t signed_at) {
+          [this, cards, proven](const std::string& account, const std::string& device, const DeviceProof& proof) {
             if (proven(account, device)) {
               return;
             }
-            // Refused is ordinary: an envelope signed before the card kept now proves nothing under it.
-            if (auto kept = cards->NoteDeviceProven(account, device, signed_at); !kept) {
+            // By the card the envelope names, and by that alone; one that names none (an app from before it did) by its
+            // time. Refused is ordinary: an envelope signed under an older card proves nothing under the one kept now.
+            auto kept = proof.card_issued_at ? cards->NoteDeviceProvenForCard(account, device, *proof.card_issued_at)
+                                             : cards->NoteDeviceProven(account, device, proof.signed_at);
+            if (!kept) {
               log().debug << "device not proven: " << kept.error().message;
               return;
             }

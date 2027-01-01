@@ -793,8 +793,8 @@ public:
     }
     return ChatHistoryResponder::Serve(
         store_, sessions_, asked, "account:peer", harness_.peer.device.peer_id,
-        [this](const std::vector<uint8_t>& bytes) { return harness_.peer.device.Sign(bytes); }, link, resolver_,
-        util::NowUnixMs(), page_bytes_);
+        [this](const std::vector<uint8_t>& bytes) { return harness_.peer.device.Sign(bytes); }, /*own_card_at=*/0, link,
+        resolver_, util::NowUnixMs(), page_bytes_);
   }
 
 private:
