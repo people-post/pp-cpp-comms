@@ -859,6 +859,33 @@ TEST_F(FirstOfAnEpochTest, WhatCameAndWasRefusedIsNotMissing) {
   EXPECT_FALSE(Missing());
 }
 
+// A refused message of a later epoch, as far as one is followed and at the last there is: the chat goes on where it is.
+TEST_F(FirstOfAnEpochTest, ARefusedMessageOfALaterEpochLeavesTheChatAsItWas) {
+  const RelayEnvelope one_more = Next("one more");
+  const auto before = bob_.store.GetPeerSyncState(bobs_chat_.id, 1).value();
+  bob_.rows->refuse = true;
+  for (const uint32_t epoch : {1 + kMostEpochsFollowed, kLastEpoch}) {
+    SCOPED_TRACE(epoch);
+    MoveTo(alice_, alices_chat_, epoch);
+    const ThreadReceiveOutcome outcome = bob_.ReceiveDirect(Next("refused"));
+    EXPECT_EQ(outcome.decision, IngestDecision::HardReject);
+    EXPECT_EQ(EpochOf(bob_, bobs_chat_), 1u);
+    const auto kept = bob_.store.GetPeerSyncState(bobs_chat_.id, epoch).valueOr(PeerSyncState{});
+    EXPECT_EQ(kept.contiguous_peer_seq, epoch == kLastEpoch ? 0u : 1u) << "past the bound no copy is read";
+  }
+  bob_.rows->refuse = false;
+
+  const ThreadReceiveOutcome next = bob_.ReceiveDirect(one_more);
+  EXPECT_EQ(next.decision, IngestDecision::AcceptContiguous);
+  EXPECT_TRUE(next.persisted);
+  const auto after = bob_.store.GetPeerSyncState(bobs_chat_.id, 1).value();
+  EXPECT_EQ(after.contiguous_peer_seq, before.contiguous_peer_seq + 1);
+  EXPECT_EQ(after.phase, PeerSyncPhase::Ok);
+  const RelayEnvelope answer = bob_.Send(bobs_chat_, alice_, "an answer");
+  EXPECT_EQ(answer.session_epoch, 1u);
+  EXPECT_EQ(answer.sender_seq, 2u) << "and its own numbers go on";
+}
+
 TEST_F(FirstOfAnEpochTest, ThePersonEndsIt) {
   StartOver(alice_, alices_chat_);
   const RelayEnvelope one = Next("one");
