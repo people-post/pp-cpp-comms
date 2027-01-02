@@ -47,11 +47,24 @@ struct IngestClassifierResult {
   bool persist_message = false;
   /** Older history this device asked for: below everything it held of the numbering. */
   bool asked_for = false;
+  /**
+   * In a private chat, numbers are missing now that nothing said were before this message: between it and the newest
+   * seen, or between it and the oldest held. False for one among messages already missing, and for the next after the
+   * newest.
+   */
+  bool opens_gap = false;
   /** Why, when the message is not kept (for the receive log): a fixed string, never empty then. */
   const char* reason = "";
 };
 
-/** Ingest classifier — authoritative over ReplayWindow. */
+/**
+ * Ingest classifier — authoritative over ReplayWindow.
+ *
+ * In a private chat (`strict_mode`) the rows and ids held say what came before, and no window is used. Two different
+ * messages at one number of an epoch mark the chat; nothing else does. A number past the next one leaves a gap, and so
+ * does one below everything held that was not asked for and does not join on to it: the run goes back to it. A number
+ * of the run that holds no row is a late message. After a clear the run begins at the floor.
+ */
 class E2eIngestClassifier {
 public:
   static IngestClassifierResult Classify(const IngestClassifierInput& input, ReplayWindow& replay_window);

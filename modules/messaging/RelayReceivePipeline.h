@@ -169,6 +169,12 @@ public:
   /** The membership step (a group's changes that queued in a burst). */
   const InboundMembership& Membership() const { return threads_.Membership(); }
 
+  /**
+   * `envelope` is `device`'s own: signed by it, as its account's, and verified with its key from the account's card
+   * kept here. Nothing of the message is taken.
+   */
+  bool SignedByDevice(const RelayEnvelope& envelope, const std::string& device) const;
+
   RelayReceiveOutcome ProcessEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id,
                                       bool authorized_older_backfill = false,
                                       MessageTransport transport = MessageTransport::Relay);

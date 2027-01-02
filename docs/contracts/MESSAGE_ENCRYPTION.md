@@ -193,9 +193,31 @@ Peer verify keys: `PeerSigningKeyStore` / `PeerKemKeyStore`, filled from account
 
 1. Build binary `ChatPayload` → canonical AAD from envelope fields → `MessageCipher::Encrypt` → blob → base64 → `body.e2e.payload_b64`.
 2. `EnvelopeSigner::BuildSignBytes` → sign.
-3. Receive: skip a copy for another device of ours (`recipient_device` set and not ours) → verify with the sending device's key from the sender's card (keep a carried, newer card once it verified) → resolve PSK for `envelope.session_epoch` in the copy's session (the device pair's, or the account's for an account copy; its `key_init` opened with this device's or the account's KEM key) → decrypt with AAD from envelope → `ChatPayloadCodec::Decode` → ingest, numbered per sending device. After the signature verified, a refusal never leaves the sender's seq waiting: a newer format is stored as "update to view", and a message refused on its content (a membership or control update that does not apply, the reaction cap, a `psk_rotate` refused) — or a system kind this build does not know that carries no fallback text, dropped unseen (MK009) — has its seq closed as empty (`empty_closed_seqs`: a resend is a late fill, refused or applied again, never a gap repair or a private chat's compromise latch). Only an epoch advance waits for a stored message (the next one at that epoch moves it).
+3. Receive: skip a copy for another device of ours (`recipient_device` set and not ours) → verify with the sending device's key from the sender's card (keep a carried, newer card once it verified) → resolve PSK for `envelope.session_epoch` in the copy's session (the device pair's, or the account's for an account copy; its `key_init` opened with this device's or the account's KEM key) → decrypt with AAD from envelope → `ChatPayloadCodec::Decode` → ingest, numbered per sending device. After the signature verified, a refusal never leaves the sender's seq waiting: a newer format is stored as "update to view", and a message refused on its content (a membership or control update that does not apply, the reaction cap, a `psk_rotate` refused) — or a system kind this build does not know that carries no fallback text, dropped unseen (MK009) — has its seq consumed: closed as empty (`empty_closed_seqs`: a resend is a late fill, refused or applied again, never a gap repair), or in a private chat passed in its turn ([§ A private chat's numbers](#a-private-chats-numbers)). Only an epoch advance waits for a stored message (the next one at that epoch moves it).
 
 Outbound HKDF uses `chat_targets.session_epoch`; inbound uses `envelope.session_epoch` (E019).
+
+### A private chat's numbers
+
+A private chat (`e2e`) has one run of numbers per side and epoch, from 1 to `kMaxSenderSeq` (2^62); one above it is refused in every channel, and no message of ours is numbered past it. `contiguous_peer_seq` is the run's end: nothing up to it is missing. The rows held say which numbers after it are there; no window and no list of closed numbers is kept for it. Where a message that verified and decrypted goes (`conversation/E2eIngestClassifier`, `conversation/ThreadTimelineIngest`):
+
+| Its number | What happens |
+|---|---|
+| the next after the run | taken; the run goes on through what is held after it |
+| further ahead, however far | taken; the chat is in `Gap` until nothing before its newest message is missing |
+| at or below the run, where no message is held | taken, as a late one |
+| held, by the same message | dropped: a duplicate |
+| held, by a different message | the chat is marked compromised: this alone marks one |
+| at or below the floor of a cleared chat | dropped |
+
+A gap ends by the missing messages, or:
+
+- **By the sender's own device.** A page of history that came over our own link to a device, with two messages next to each other on it that this device signed itself and that its account's kept card lists: the device has none between them to give, and the run goes past their numbers. It may have had some: a responder leaves out of a private chat's page its messages that failed or still wait, those cleared there, and an annotation it cannot serve. A page of anyone else, one with messages that did not read, and an empty one end nothing.
+- **By the person.** `ConversationsFacade::ContinueWithoutMissing`: the run goes to the newest message.
+
+A message that comes after either is taken as a late one. A gap is asked for as a whole, from the nearest message held before it (or the floor) to the nearest after it, both in the ask, a page after another: when a message opens it, and each time the chat is opened. A message whose number is among those missing, or the next after the newest, opens none and asks for nothing, in whatever order they come. One ask of a chat runs at a time; gaps that open meanwhile are asked for together after it. It holds up nothing that comes after it.
+
+A copy of a newer app, whose signature this build cannot check, is passed only as the very next number of the run: its number is nobody's word.
 
 ## Code
 
@@ -213,7 +235,7 @@ messages and the at-rest store use is pp-cpp-core's (`core/crypto/`); generic pi
 | `MediaKeyWrap` | [pp-cpp-realtime](https://github.com/people-post/pp-cpp-realtime)'s `modules/live` | A broadcast's media key wrapped for a viewer (a call's key rides its lane copy, M024) |
 | `MessageCipher` | pp-cpp-core `core/crypto` | AEAD encrypt/decrypt |
 | `EncryptedPayload` | pp-cpp-core `core/crypto` | Blob codec + base64 |
-| `ReplayWindow` | pp-cpp-crypto (`crypto/ReplayWindow.h`) | Seq acceptance helper (D013 classifier, `conversation/E2eIngestClassifier`, is authoritative); in memory, so the classifier starts it at the persisted `contiguous_peer_seq` (`CatchUpTo`) |
+| `ReplayWindow` | pp-cpp-crypto (`crypto/ReplayWindow.h`) | Seq acceptance helper (D013 classifier, `conversation/E2eIngestClassifier`, is authoritative); in memory, so the classifier starts it at the persisted `contiguous_peer_seq` (`CatchUpTo`); not in a private chat, where the rows held say it |
 
 Implementation: [projects/e2e-message-crypto/PHASES.md](../../projects/e2e-message-crypto/PHASES.md) phase c1.
 

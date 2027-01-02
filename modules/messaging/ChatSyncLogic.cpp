@@ -82,6 +82,34 @@ bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncSt
   return request.max_sender_seq && state.loaded_min_seq > 0 && *request.max_sender_seq < state.loaded_min_seq;
 }
 
+std::optional<Hole> NextHole(const PeerSyncState& state, const uint64_t from, const HeldNumbers& held) {
+  if (state.phase != PeerSyncPhase::Gap) {
+    return std::nullopt;
+  }
+  const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
+  uint64_t passed = std::max(from, run);
+  if (passed < state.loaded_max_seq) {
+    passed = held.in_turn(passed + 1, state.loaded_max_seq);
+  }
+  if (passed >= state.loaded_max_seq) {
+    return std::nullopt;
+  }
+  // Nothing held yet (the run began with a message refused): the floor, or the run itself.
+  const uint64_t start = state.history_floor_seq > 0 ? state.history_floor_seq : std::max<uint64_t>(run, 1);
+  return Hole{std::max(held.up_to(passed).value_or(start), state.history_floor_seq), held.from(passed + 1)};
+}
+
+std::optional<uint64_t> AskOnFrom(const ChatHistoryRequest& request, const uint64_t last, const bool has_more) {
+  const uint64_t asked_from = request.min_sender_seq.value_or(0);
+  if (!has_more || last < asked_from || last >= kMaxSenderSeq) {
+    return std::nullopt;
+  }
+  if (request.max_sender_seq && last + 1 >= *request.max_sender_seq) {
+    return std::nullopt;
+  }
+  return last > asked_from ? last : last + 1;
+}
+
 void CloseEmptyGap(PeerSyncState& state, const uint64_t min_seq, const uint64_t max_seq) {
   for (uint64_t seq = min_seq; seq <= max_seq; ++seq) {
     if (std::find(state.empty_closed_seqs.begin(), state.empty_closed_seqs.end(), seq) ==

@@ -114,6 +114,34 @@ Roe<RelayEnvelope> OutboundMessageToEnvelope(const ThreadMessage& message, const
   return envelope;
 }
 
+/** The rows `query` asks for, as many, without the messages that did not go out: failed, or still waiting to. */
+Roe<std::vector<ThreadMessage>> SentRows(const IThreadStore& store, const std::string& thread_id, SeqRangeQuery query) {
+  const size_t wanted = query.limit;
+  std::vector<ThreadMessage> sent;
+  while (true) {
+    auto rows = store.GetMessagesBySeqRange(thread_id, query);
+    if (!rows) {
+      return rows.error();
+    }
+    for (ThreadMessage& row : *rows) {
+      if (row.delivery != MessageDelivery::Failed && row.delivery != MessageDelivery::Pending && sent.size() < wanted) {
+        sent.push_back(std::move(row));
+      }
+    }
+    if (rows->size() < query.limit || sent.size() >= wanted) {
+      return sent;
+    }
+    const uint64_t last = rows->back().sender_seq.value_or(0);
+    if (query.ascending) {
+      query.min_sender_seq = last + 1;
+    } else if (last > 1) {
+      query.max_sender_seq = last - 1;
+    } else {
+      return sent;
+    }
+  }
+}
+
 } // namespace
 
 Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerSessionStore& psk_store,
@@ -158,7 +186,8 @@ Roe<ChatHistoryResponse> ChatHistoryResponder::Serve(IThreadStore& store, IPeerS
       request.channel == ThreadChannel::E2e && request.min_sender_seq && !request.max_sender_seq;
   query.ascending = request.order != "desc" || follows_a_number;
 
-  auto rows = store.GetMessagesBySeqRange(thread->id, query);
+  auto rows = request.channel == ThreadChannel::E2e ? SentRows(store, thread->id, query)
+                                                    : store.GetMessagesBySeqRange(thread->id, query);
   if (!rows) {
     return rows.error();
   }

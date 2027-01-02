@@ -214,6 +214,11 @@ public:
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void SyncWithPeer(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void RetryGapSync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
+  /**
+   * The person goes on without the messages a private chat is missing: its gap is over here (PeerSyncPhase::Ok), and
+   * what comes of them later is still taken. Nothing for a chat in no gap; an error for one that is not private.
+   */
+  Roe<void> ContinueWithoutMissing(const std::string& thread_id);
   Roe<uint32_t> StartNewSecureChat(const std::string& thread_id);
   Roe<void> PauseIntegrityOnly(const std::string& thread_id);
   Roe<PskExportView> EnsurePskGenerated(const std::string& thread_id);

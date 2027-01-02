@@ -1,6 +1,7 @@
 #include "conversation/E2eIngestClassifier.h"
 
 #include "core/crypto/CryptoConstants.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <algorithm>
 #include "conversation/types/Names.h"
@@ -34,6 +35,48 @@ void ApplyRelaxedPersist(PeerSyncState& state, const uint64_t sender_seq) {
   if (state.phase == PeerSyncPhase::Compromised) {
     state.phase = PeerSyncPhase::Ok;
   }
+}
+
+/** A private chat's message that nothing refused, at a number no row holds: its place in the one run of numbers. */
+IngestClassifierResult PlaceInPrivateChat(const IngestClassifierInput& input) {
+  IngestClassifierResult result;
+  result.persist_message = true;
+  result.sync_state = input.sync_state;
+  PeerSyncState& state = result.sync_state;
+  state.empty_closed_seqs.clear(); // no list of closed numbers is kept: the run is past them
+  state.empty_closed_ranges.clear();
+  const uint64_t seq = input.sender_seq;
+
+  if (state.contiguous_peer_seq == 0 && state.loaded_max_seq == 0 && state.history_floor_seq == 0) {
+    result.decision = IngestDecision::AcceptBootstrap;
+    state.contiguous_peer_seq = state.loaded_min_seq = state.loaded_max_seq = seq;
+    return result;
+  }
+
+  state.contiguous_peer_seq = std::max(state.contiguous_peer_seq, state.history_floor_seq);
+  const uint64_t run = state.contiguous_peer_seq;
+  const uint64_t oldest = state.loaded_min_seq;
+  result.opens_gap = seq > run && seq - 1 > std::max(run, state.loaded_max_seq);
+  if (seq > run) {
+    const bool next = seq == run + 1;
+    result.decision = next ? IngestDecision::AcceptContiguous : IngestDecision::AcceptGap;
+    state.contiguous_peer_seq = next ? seq : run;
+  } else if (oldest != 0 && seq >= oldest) {
+    result.decision = IngestDecision::AcceptLateFill;
+  } else if (input.authorized_older_backfill) {
+    result.decision = IngestDecision::AcceptBackfill;
+    result.asked_for = true;
+  } else if (seq + 1 == oldest) {
+    result.decision = IngestDecision::AcceptBackfill; // joined on to the oldest held: nothing between them is missing
+  } else {
+    result.decision = IngestDecision::AcceptGap;
+    result.opens_gap = true;
+    state.contiguous_peer_seq = seq;
+  }
+  state.loaded_min_seq = oldest == 0 ? seq : std::min(oldest, seq);
+  state.loaded_max_seq = std::max(state.loaded_max_seq, seq);
+  state.phase = state.contiguous_peer_seq < state.loaded_max_seq ? PeerSyncPhase::Gap : PeerSyncPhase::Ok;
+  return result;
 }
 
 } // namespace
@@ -71,8 +114,10 @@ void E2eIngestClassifier::ApplyBackfillMessage(PeerSyncState& state, const uint6
 IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput& input, ReplayWindow& replay_window) {
   IngestClassifierResult result;
   result.sync_state = input.sync_state;
-  // The window is memory, the sync state is persisted: start the window where the thread is.
-  replay_window.CatchUpTo(input.sync_state.contiguous_peer_seq);
+  if (!input.strict_mode) {
+    // The window is memory, the sync state is persisted: start the window where the thread is.
+    replay_window.CatchUpTo(input.sync_state.contiguous_peer_seq);
+  }
 
   if (input.has_message_id) {
     result.decision = IngestDecision::BenignDuplicate;
@@ -82,6 +127,12 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
   if (input.sender_seq == 0) {
     result.decision = IngestDecision::HardReject;
     result.reason = "seq 0";
+    return result;
+  }
+
+  if (input.sender_seq > kMaxSenderSeq) {
+    result.decision = IngestDecision::HardReject;
+    result.reason = "seq above the highest there is";
     return result;
   }
 
@@ -134,6 +185,10 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
     return result;
   }
 
+  if (input.strict_mode) {
+    return PlaceInPrivateChat(input);
+  }
+
   if (IsLateFill(input.sync_state, input.sender_seq)) {
     result.decision = IngestDecision::AcceptLateFill;
     result.persist_message = true;
@@ -150,12 +205,6 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
       result.persist_message = true;
       result.asked_for = true;
       ApplyBackfillMessage(result.sync_state, input.sender_seq);
-      return result;
-    }
-    if (input.strict_mode) {
-      result.decision = IngestDecision::SoftCompromised;
-      result.sync_state.phase = PeerSyncPhase::Compromised;
-      result.reason = "seq went back in a private chat";
       return result;
     }
     // Accept rewind/non-contiguous; contiguous advances only on strict increase.
@@ -190,12 +239,6 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
   }
 
   if (input.sender_seq == 1 && input.sync_state.contiguous_peer_seq > 0) {
-    if (input.strict_mode) {
-      result.decision = IngestDecision::SoftCompromised;
-      result.sync_state.phase = PeerSyncPhase::Compromised;
-      result.reason = "out of order in a private chat";
-      return result;
-    }
     // Peer restart-looking seq=1 — accept without latching compromised.
     result.decision = IngestDecision::AcceptBackfill;
     result.persist_message = true;
@@ -221,12 +264,6 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
           result.sync_state.phase = PeerSyncPhase::Ok;
         }
       }
-      return result;
-    }
-    if (input.strict_mode) {
-      result.decision = IngestDecision::SoftCompromised;
-      result.sync_state.phase = PeerSyncPhase::Compromised;
-      result.reason = "out of order in a private chat";
       return result;
     }
     // Gap beyond replay window — still persist; leave Gap for UI repair without pretending the contiguous tail jumped

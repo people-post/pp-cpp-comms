@@ -24,6 +24,16 @@ public:
   virtual Roe<std::vector<ThreadMessage>> GetMessagesBySeqRange(const std::string& thread_id,
                                                                 const SeqRangeQuery& query) const = 0;
   /**
+   * How far the numbers are held one after another from `query.min_sender_seq` (1 when it has none) on, and no further
+   * than `query.max_sender_seq`: the last of them, or the one before the first when that is not held. The rows are those
+   * GetMessagesBySeqRange gives; `query`'s limit and order are not read.
+   *
+   * A private chat asks it with each message while some are missing, over all it holds of the peer: a store answers it
+   * from its numbers, reading no message. Here it is answered by reading the messages, a page after another.
+   * testing/HeldInTurnConformance.h has the cases.
+   */
+  virtual Roe<uint64_t> LastHeldInTurn(const std::string& thread_id, const SeqRangeQuery& query) const;
+  /**
    * The receive state of the peer's numbering at `session_epoch` — of one of its devices with `sender_device`.
    *
    * In a private chat (ThreadChannel::E2e) `history_floor_seq` is the chat target's: one per peer and epoch, whichever

@@ -616,6 +616,14 @@ std::optional<RelayReceivePipeline::NewerTarget> RelayReceivePipeline::NewerEnve
   return target;
 }
 
+bool RelayReceivePipeline::SignedByDevice(const RelayEnvelope& envelope, const std::string& device) const {
+  if (device.empty() || envelope.sender_device != device || RelayEnvelopeNeedsUpdate(envelope)) {
+    return false;
+  }
+  const auto verified = sender_.Verify(envelope, InboundTargetFromEnvelope(envelope));
+  return verified && *verified;
+}
+
 RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelope& received,
                                                                const std::string& local_account_id,
                                                                const MessageTransport transport) {
@@ -643,16 +651,10 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelo
     return outcome;
   }
   auto seen = store_.HasMessageId(target->thread_id, envelope.message_id);
-  if (!seen || *seen) {
-    outcome.decision = IngestDecision::BenignDuplicate;
-    if (seen) {
-      outcome.stored_thread_id = target->thread_id;
-      outcome.stored_message_id = envelope.message_id;
-    }
-    return outcome; // closed and shown when it first came
-  }
-  const std::string numbering = CopyNumbering(envelope);
-  if (target->epoch && *target->epoch == envelope.session_epoch && envelope.sender_seq > 0) {
+  const bool private_chat = envelope.route.kind == kRelayRouteDirect && envelope.route.channel == ThreadChannel::E2e;
+  // In a private chat also when it comes again: its number waits for its turn (CloseNewerSeq).
+  if (seen && (!*seen || private_chat) && target->epoch && *target->epoch == envelope.session_epoch &&
+      envelope.sender_seq > 0) {
     const std::unique_lock<std::mutex> turn = threads_.Timeline().Turn();
     threads_.Timeline().CloseNewerSeq({.thread_id = target->thread_id,
                                        .session_epoch = envelope.session_epoch,
@@ -660,7 +662,16 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelo
                                        .message_id = envelope.message_id,
                                        .sender = envelope.sender_contact_id,
                                        .seq_owner = target->seq_owner,
-                                       .numbering = numbering});
+                                       .numbering = CopyNumbering(envelope),
+                                       .private_chat = private_chat});
+  }
+  if (!seen || *seen) {
+    outcome.decision = IngestDecision::BenignDuplicate;
+    if (seen) {
+      outcome.stored_thread_id = target->thread_id;
+      outcome.stored_message_id = envelope.message_id;
+    }
+    return outcome; // closed and shown when it first came
   }
   // The one row the user sees: "update to view", at the message's time, with no seq (it holds none).
   ThreadMessage placeholder = UnreadablePlaceholder(Error(detail));

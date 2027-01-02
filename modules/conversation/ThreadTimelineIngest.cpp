@@ -1,5 +1,7 @@
 #include "conversation/ThreadTimelineIngest.h"
 
+#include "delivery/types/MessagingLimits.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include "conversation/types/Names.h"
@@ -31,6 +33,14 @@ bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>
     changed = true;
   }
   return changed;
+}
+
+void AdvanceThroughHeld(PeerSyncState& state, const HeldInTurn& held) {
+  if (state.contiguous_peer_seq < state.loaded_max_seq) {
+    state.contiguous_peer_seq =
+        std::max(state.contiguous_peer_seq, held(state.contiguous_peer_seq + 1, state.loaded_max_seq));
+  }
+  state.phase = state.contiguous_peer_seq < state.loaded_max_seq ? PeerSyncPhase::Gap : PeerSyncPhase::Ok;
 }
 
 } // namespace thread_timeline
@@ -84,7 +94,7 @@ PeerSyncState ThreadTimelineIngest::GroupSyncState(const TimelineCopy& copy) con
 }
 
 IngestClassifierResult ThreadTimelineIngest::Classify(const TimelineCopy& copy, const PeerSyncState& sync_state,
-                                                      const uint32_t chat_target_epoch, const bool strict,
+                                                      const uint32_t chat_target_epoch,
                                                       const bool authorized_older_backfill) {
   IngestClassifierInput classifier_input;
   classifier_input.sender_seq = copy.sender_seq;
@@ -92,7 +102,7 @@ IngestClassifierResult ThreadTimelineIngest::Classify(const TimelineCopy& copy, 
   classifier_input.message_id = copy.message_id;
   classifier_input.sync_state = sync_state;
   classifier_input.chat_target_epoch = chat_target_epoch;
-  classifier_input.strict_mode = strict;
+  classifier_input.strict_mode = copy.private_chat;
   classifier_input.authorized_older_backfill = authorized_older_backfill;
   auto stored = store_.HasMessageId(copy.thread_id, copy.message_id); // the caller's check came before this turn
   classifier_input.has_message_id = stored && *stored;
@@ -114,7 +124,17 @@ void ThreadTimelineIngest::ConsumeRefusedSeq(const TimelineCopy& copy, const Ing
     return; // the next message at the new epoch advances it; nothing waits on this seq
   }
   PeerSyncState state = classified.sync_state;
-  thread_timeline::CloseRefusedSeq(state, copy.sender_seq);
+  if (copy.private_chat) {
+    const bool went_back =
+        classified.decision == IngestDecision::AcceptGap && state.contiguous_peer_seq == copy.sender_seq;
+    if (went_back || classified.decision == IngestDecision::AcceptLateFill) {
+      return; // the run went past this number before: nothing waits on it
+    }
+    thread_timeline::AdvanceThroughHeld(state,
+                                        HeldOf(copy.thread_id, copy.session_epoch, copy.seq_owner, copy.numbering));
+  } else {
+    thread_timeline::CloseRefusedSeq(state, copy.sender_seq);
+  }
   if (auto kept = store_.SetPeerSyncState(copy.thread_id, copy.session_epoch, state, copy.numbering); !kept) {
     log().warning << "refused message_id=" << copy.message_id << ": seq not consumed: " << kept.error().message;
     return;
@@ -184,7 +204,12 @@ Filed ThreadTimelineIngest::Commit(const TimelineCopy& copy, const ThreadMessage
     return Filed::No;
   }
   PeerSyncState state = classified.sync_state;
-  if (state.phase == PeerSyncPhase::Gap) {
+  if (copy.private_chat) {
+    if (classified.decision != IngestDecision::AcceptEpochAdvance) {
+      thread_timeline::AdvanceThroughHeld(state,
+                                          HeldOf(copy.thread_id, copy.session_epoch, copy.seq_owner, copy.numbering));
+    }
+  } else if (state.phase == PeerSyncPhase::Gap) {
     // The run goes on through what was stored past it, also before a restart: the replay window knows only its own time.
     (void)thread_timeline::AdvanceContiguous(state, [&](const uint64_t seq) {
       return FindMessageIdAtSeq(copy.thread_id, copy.session_epoch, copy.seq_owner, seq, copy.numbering).has_value();
@@ -205,7 +230,22 @@ void ThreadTimelineIngest::CloseNewerSeq(const TimelineCopy& copy) {
   if (auto loaded = store_.GetPeerSyncState(copy.thread_id, copy.session_epoch, copy.numbering)) {
     state = *loaded;
   }
-  if (copy.sender_seq <= state.history_floor_seq) {
+  if (copy.sender_seq <= state.history_floor_seq || copy.sender_seq > kMaxSenderSeq) {
+    return;
+  }
+  if (copy.private_chat) {
+    const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
+    if (run == 0 || copy.sender_seq != run + 1 || state.phase == PeerSyncPhase::Compromised) {
+      return;
+    }
+    state.contiguous_peer_seq = copy.sender_seq;
+    state.loaded_min_seq = state.loaded_min_seq == 0 ? copy.sender_seq : state.loaded_min_seq;
+    state.loaded_max_seq = std::max(state.loaded_max_seq, copy.sender_seq);
+    thread_timeline::AdvanceThroughHeld(state,
+                                        HeldOf(copy.thread_id, copy.session_epoch, copy.seq_owner, copy.numbering));
+    if (auto kept = store_.SetPeerSyncState(copy.thread_id, copy.session_epoch, state, copy.numbering); !kept) {
+      log().warning << "newer envelope message_id=" << copy.message_id << ": seq not closed: " << kept.error().message;
+    }
     return;
   }
   const bool fresh = state.contiguous_peer_seq == 0 && state.loaded_max_seq == 0;
@@ -241,6 +281,51 @@ Roe<void> ThreadTimelineIngest::UpdateSyncState(const std::string& thread_id, co
     return {};
   }
   return store_.SetPeerSyncState(thread_id, session_epoch, *state);
+}
+
+Roe<bool> ThreadTimelineIngest::CloseBetween(const std::string& thread_id, const uint32_t session_epoch,
+                                             const std::string& seq_owner, const uint64_t below, const uint64_t above) {
+  bool moved = false;
+  auto kept = UpdateSyncState(thread_id, session_epoch, [&](PeerSyncState& state) {
+    const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
+    if (state.phase == PeerSyncPhase::Compromised || run == 0 || run < below || run + 1 >= above) {
+      return false;
+    }
+    state.contiguous_peer_seq = above - 1;
+    state.loaded_max_seq = std::max(state.loaded_max_seq, state.contiguous_peer_seq);
+    thread_timeline::AdvanceThroughHeld(state, HeldOf(thread_id, session_epoch, seq_owner, {}));
+    moved = true;
+    return true;
+  });
+  if (!kept) {
+    return kept.error();
+  }
+  return moved;
+}
+
+Roe<void> ThreadTimelineIngest::EndGap(const std::string& thread_id, const uint32_t session_epoch) {
+  return UpdateSyncState(thread_id, session_epoch, [](PeerSyncState& state) {
+    if (state.phase != PeerSyncPhase::Gap) {
+      return false;
+    }
+    state.contiguous_peer_seq = std::max(state.contiguous_peer_seq, state.loaded_max_seq);
+    state.phase = PeerSyncPhase::Ok;
+    return true;
+  });
+}
+
+thread_timeline::HeldInTurn ThreadTimelineIngest::HeldOf(const std::string& thread_id, const uint32_t session_epoch,
+                                                         const std::string& seq_owner,
+                                                         const std::string& sender_device) const {
+  return [this, thread_id, session_epoch, seq_owner, sender_device](const uint64_t first, const uint64_t last) {
+    SeqRangeQuery query;
+    query.session_epoch = session_epoch;
+    query.seq_owner_contact_id = seq_owner;
+    query.sender_device = sender_device;
+    query.min_sender_seq = first;
+    query.max_sender_seq = last;
+    return store_.LastHeldInTurn(thread_id, query).valueOr(first - 1);
+  };
 }
 
 std::optional<std::string> ThreadTimelineIngest::FindMessageIdAtSeq(const std::string& thread_id,

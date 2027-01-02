@@ -228,8 +228,9 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
   auto finish = std::make_shared<std::function<void(Roe<std::string>)>>();
   // A frame, a timeout or a failed open completes on the io lane: the response (up to a page of 100 messages) is parsed
   // on a worker, and the caller's continuation runs there too.
-  *finish = [finish_once, post_worker = post_worker_](Roe<std::string> value) {
-    RunWorker(post_worker, [finish_once, value = std::make_shared<Roe<std::string>>(std::move(value))]() {
+  auto answered_by = std::make_shared<std::string>(); // the PeerId the channel is opened to
+  *finish = [finish_once, answered_by, post_worker = post_worker_](Roe<std::string> value) {
+    RunWorker(post_worker, [finish_once, answered_by, value = std::make_shared<Roe<std::string>>(std::move(value))]() {
       if (!*value) {
         (*finish_once)(value->error());
         return;
@@ -243,7 +244,11 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
         (*finish_once)(Error("chat history: the peer's app cannot read the request (update_needed)"));
         return;
       }
-      (*finish_once)(ChatHistoryResponseFromJson(*root));
+      auto response = ChatHistoryResponseFromJson(*root);
+      if (response) {
+        response->answered_by = *answered_by;
+      }
+      (*finish_once)(std::move(response));
     });
   };
 
@@ -273,6 +278,7 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;
   }
+  *answered_by = target;
   constexpr auto kFetchTimeout = std::chrono::milliseconds(8000);
   std::weak_ptr<Impl> weak = impl_;
   peer_rpc::AskPeer(wire.port,

@@ -99,10 +99,20 @@ Roe<bool> AnnotationCapReached(const IMessageRows& store, const std::string& thr
   return static_cast<size_t>(counted) >= kMaxAnnotationsPerTarget;
 }
 
+Roe<void> CheckOwnNumber(const uint64_t sender_seq) {
+  if (sender_seq == 0 || sender_seq > kMaxSenderSeq) {
+    return Error("This chat cannot number another message — start over to go on");
+  }
+  return {};
+}
+
 Roe<ThreadMessage> AppendOutboundMessage(IChatTargets& targets, IMessageRows& store, ThreadMessage message) {
   auto sender_seq = targets.AllocateSenderSeq(message.thread_id);
   if (!sender_seq) {
     return sender_seq.error();
+  }
+  if (auto within = CheckOwnNumber(*sender_seq); !within) {
+    return within.error();
   }
   auto session_epoch = targets.GetChatTargetSessionEpoch(message.thread_id);
   if (!session_epoch) {
@@ -259,6 +269,9 @@ Roe<PairCopy> SealPairCopy(const ThreadMessage& message, const std::string& send
   auto seq = psk_store.AllocateSenderSeq(pair);
   if (!seq) {
     return seq.error();
+  }
+  if (auto within = CheckOwnNumber(*seq); !within) {
+    return within.error();
   }
   PairCopy copy{.numbered = message};
   copy.numbered.session_epoch = session->epoch;

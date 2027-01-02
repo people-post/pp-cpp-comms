@@ -27,6 +27,12 @@ namespace {
 /** The most pages one sync asks for going up: the rest comes with the next sync. */
 constexpr size_t kMaxSyncPages = 10;
 
+/** It says that it is the chat's peer's, in the chat's own numbering at `session_epoch`. Nothing is verified here. */
+bool OfPeersNumbering(const Thread& thread, const uint32_t session_epoch, const RelayEnvelope& envelope) {
+  return envelope.sender_contact_id == thread.peer_identity_value && envelope.session_epoch == session_epoch &&
+         envelope.route.channel == thread.channel && envelope.recipient_device.empty();
+}
+
 } // namespace
 
 ChatSyncWorkflow::ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
@@ -110,15 +116,38 @@ bool ChatSyncWorkflow::PassesEmptyGapGuard(const std::string& thread_id, const u
   return rows->empty();
 }
 
-Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& thread_id,
-                                                            const ChatHistoryRequest& request,
-                                                            ChatHistoryResponse response,
-                                                            const MessageTransport transport) {
+bool ChatSyncWorkflow::CloseIfNoneBetween(const Thread& thread, const ChatHistoryResponse& page,
+                                          const RelayEnvelope& below, const RelayEnvelope& above) {
+  if (above.sender_seq <= below.sender_seq + 1) {
+    return false;
+  }
+  const auto its_own = [&](const RelayEnvelope& envelope) {
+    return OfPeersNumbering(thread, page.session_epoch, envelope) &&
+           receive_pipeline_.SignedByDevice(envelope, page.answered_by);
+  };
+  const auto state = store_.GetPeerSyncState(thread.id, page.session_epoch);
+  if (!state || state->phase == PeerSyncPhase::Compromised) {
+    return false;
+  }
+  const uint64_t run = std::max(state->contiguous_peer_seq, state->history_floor_seq);
+  if (run < below.sender_seq || run + 1 >= above.sender_seq || !its_own(below) || !its_own(above)) {
+    return false;
+  }
+  auto closed = receive_pipeline_.Timeline().CloseBetween(thread.id, page.session_epoch, chat_sync::SeqOwner(thread),
+                                                          below.sender_seq, above.sender_seq);
+  return closed && *closed;
+}
+
+Roe<ChatSyncWorkflow::SyncPage> ChatSyncWorkflow::IngestHistoryResponse(const std::string& thread_id,
+                                                                        const ChatHistoryRequest& request,
+                                                                        ChatHistoryResponse response,
+                                                                        const MessageTransport transport) {
   if (response.session_epoch != request.session_epoch) {
     return Error("History response epoch mismatch");
   }
 
-  ChatSyncResult result;
+  SyncPage page{.result = {}, .has_more = response.has_more};
+  ChatSyncResult& result = page.result;
   bool changed = false;
 
   auto thread = store_.GetThread(thread_id);
@@ -139,17 +168,32 @@ Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& t
   // No more than was asked for (and never past the batch cap), whatever the responder sent.
   const size_t cap = chat_sync::HistoryResponseCap(request);
   size_t taken = 0;
+  const bool private_chat = (*thread)->channel == ThreadChannel::E2e;
+  const bool says_what_is_not = private_chat && !authorized_older_backfill && !response.left_out;
+  const RelayEnvelope* before = nullptr;
   for (const RelayEnvelope& envelope : response.messages) {
     if (taken++ >= cap) {
       break;
     }
+    if (says_what_is_not && before && CloseIfNoneBetween(**thread, response, *before, envelope)) {
+      result.empty_gap_closed = true;
+    }
+    before = &envelope;
+    const bool of_this_numbering = OfPeersNumbering(**thread, request.session_epoch, envelope);
     if (auto removed = store_.WasMessageRemoved(RemovedMessageSender(envelope.sender_contact_id, local_account_id),
                                                 envelope.message_id);
         removed && *removed) {
-      continue; // its chat was cleared or deleted here: history brings none of it back
+      // Its chat was cleared or deleted here: history brings none of it back. What follows it is still asked for.
+      if (of_this_numbering && receive_pipeline_.SignedByDevice(envelope, envelope.sender_device)) {
+        page.last = std::max(page.last, envelope.sender_seq);
+      }
+      continue;
     }
     const RelayReceiveOutcome outcome =
         receive_pipeline_.ProcessEnvelope(envelope, local_account_id, authorized_older_backfill, transport);
+    if (of_this_numbering && outcome.sender_verified) {
+      page.last = std::max(page.last, envelope.sender_seq); // the number its sender gave it, not one the page names
+    }
     if (outcome.in_place) {
       inbox_.NotifyChatOrderMoved(outcome.thread_id);
     }
@@ -170,7 +214,7 @@ Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& t
     }
   }
 
-  if (result.ingested == 0 && !response.has_more && request.min_sender_seq && request.max_sender_seq) {
+  if (!private_chat && result.ingested == 0 && !response.has_more && request.min_sender_seq && request.max_sender_seq) {
     // In the timeline's turn, from the guard to the write: a copy above the gap committed meanwhile is not dropped.
     auto closed =
         receive_pipeline_.Timeline().UpdateSyncState(thread_id, request.session_epoch, [&](PeerSyncState& state) {
@@ -187,7 +231,7 @@ Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& t
     }
   }
 
-  if (result.ingested > 0 || result.empty_gap_closed) {
+  if (!private_chat && (result.ingested > 0 || result.empty_gap_closed)) {
     AdvanceContiguousThroughStoredSeqs(thread_id, request.session_epoch);
   }
 
@@ -195,7 +239,7 @@ Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& t
     on_messages_changed_();
   }
 
-  return result;
+  return page;
 }
 
 void ChatSyncWorkflow::AdvanceContiguousThroughStoredSeqs(const std::string& thread_id, const uint32_t session_epoch) {
@@ -314,9 +358,7 @@ void ChatSyncWorkflow::FetchPageAsync(const std::string& thread_id, ChatHistoryR
       finish(response.error());
       return;
     }
-    const bool has_more = response->has_more;
-    auto result = IngestHistoryResponse(thread_id, request, std::move(*response), transport);
-    finish(result ? Roe<SyncPage>(SyncPage{*result, has_more}) : Roe<SyncPage>(result.error()));
+    finish(IngestHistoryResponse(thread_id, request, std::move(*response), transport));
   };
 
   if (peer && peer->IsPeerReachable(request.peer_identity_value)) {
@@ -420,13 +462,8 @@ void ChatSyncWorkflow::FollowNewestAsync(const std::string& thread_id, std::func
     on_done(Error("Sync disabled while thread is compromised"));
     return;
   }
-  // A private chat's messages are taken in turn: what follows only once nothing before it is missing.
+  // A private chat's messages are taken in turn, each page oldest first.
   const bool in_turn = (*thread)->channel == ThreadChannel::E2e;
-  if (in_turn && sync_state->phase == PeerSyncPhase::Gap) {
-    on_done(taken);
-    return;
-  }
-
   auto request = BuildRequest(**thread, *session_epoch, sync_state->history_floor_seq,
                               chat_sync::TailMinSeq(*sync_state), std::nullopt, kDefaultTailSyncLimit, "asc");
   if (!request) {
@@ -446,7 +483,101 @@ void ChatSyncWorkflow::FollowNewestAsync(const std::string& thread_id, std::func
                                  });
     return;
   }
-  FetchUpAsync(thread_id, *request, std::move(on_done), 0, taken);
+  FollowPrivateAsync(**thread, *sync_state, std::move(*request), std::move(on_done), taken);
+}
+
+void ChatSyncWorkflow::FollowPrivateAsync(const Thread& thread, const PeerSyncState& state, ChatHistoryRequest request,
+                                          std::function<void(Roe<ChatSyncResult>)> on_done, ChatSyncResult taken) {
+  auto sync = std::make_shared<PrivateSync>(PrivateSync{.thread_id = thread.id,
+                                                        .session_epoch = request.session_epoch,
+                                                        .asks = 0,
+                                                        .taken = taken,
+                                                        .on_done = std::move(on_done)});
+  // What is missing before the newest message held was asked for already: only a hole this leaves after it is now.
+  const uint64_t newest = std::max(state.loaded_max_seq, state.history_floor_seq);
+  AskUpAsync(sync, std::move(request), [this, sync, newest]() {
+    sync->asks = 0;
+    RepairHolesAsync(sync, newest);
+  });
+}
+
+void ChatSyncWorkflow::AskUpAsync(const std::shared_ptr<PrivateSync>& sync, ChatHistoryRequest request,
+                                  std::function<void()> then) {
+  ++sync->asks;
+  auto on_page = [this, sync, request, then = std::move(then)](Roe<SyncPage> page) mutable {
+    if (!page) {
+      // What came before the page that failed is taken: the sync did that much.
+      const bool nothing_yet = sync->asks == 1 && sync->taken.ingested == 0 && !sync->taken.empty_gap_closed;
+      sync->on_done(nothing_yet ? Roe<ChatSyncResult>(page.error()) : Roe<ChatSyncResult>(sync->taken));
+      return;
+    }
+    MergeSyncResult(sync->taken, page->result);
+    const auto next = chat_sync::AskOnFrom(request, page->last, page->has_more);
+    if (!next || sync->asks >= kMaxSyncPages) {
+      then();
+      return;
+    }
+    request.min_sender_seq = *next;
+    AskUpAsync(sync, std::move(request), std::move(then));
+  };
+  FetchPageAsync(sync->thread_id, std::move(request), std::move(on_page));
+}
+
+std::optional<chat_sync::Hole> ChatSyncWorkflow::NextHole(const Thread& thread, const uint32_t session_epoch,
+                                                          const PeerSyncState& state, const uint64_t from) const {
+  SeqRangeQuery query;
+  query.session_epoch = session_epoch;
+  query.seq_owner_contact_id = chat_sync::SeqOwner(thread);
+  const auto nearest = [&](SeqRangeQuery one) -> std::optional<uint64_t> {
+    one.limit = 1;
+    const auto rows = store_.GetMessagesBySeqRange(thread.id, one);
+    return rows && !rows->empty() ? rows->front().sender_seq : std::nullopt;
+  };
+  return chat_sync::NextHole(state, from,
+                             {.in_turn =
+                                  [&](const uint64_t first, const uint64_t last) {
+                                    SeqRangeQuery up = query;
+                                    up.min_sender_seq = first;
+                                    up.max_sender_seq = last;
+                                    return store_.LastHeldInTurn(thread.id, up).valueOr(first - 1);
+                                  },
+                              .from =
+                                  [&](const uint64_t first) {
+                                    SeqRangeQuery up = query;
+                                    up.min_sender_seq = first;
+                                    return nearest(up);
+                                  },
+                              .up_to =
+                                  [&](const uint64_t last) {
+                                    SeqRangeQuery down = query;
+                                    down.max_sender_seq = last;
+                                    down.ascending = false;
+                                    return nearest(down);
+                                  }});
+}
+
+void ChatSyncWorkflow::RepairHolesAsync(const std::shared_ptr<PrivateSync>& sync, const uint64_t from) {
+  const auto thread = store_.GetThread(sync->thread_id);
+  const auto state = store_.GetPeerSyncState(sync->thread_id, sync->session_epoch);
+  const auto hole = thread && *thread && state && sync->asks < kMaxSyncPages
+                        ? NextHole(**thread, sync->session_epoch, *state, from)
+                        : std::nullopt;
+  if (!hole) {
+    sync->on_done(sync->taken);
+    return;
+  }
+  auto request = BuildRequest(**thread, sync->session_epoch, 0, hole->below, hole->above, kMaxPollBatchMessages, "asc");
+  if (!request) {
+    sync->on_done(request.error());
+    return;
+  }
+  AskUpAsync(sync, std::move(*request), [this, sync, above = hole->above]() {
+    if (!above) {
+      sync->on_done(sync->taken);
+      return;
+    }
+    RepairHolesAsync(sync, *above);
+  });
 }
 
 Roe<ChatSyncResult> ChatSyncWorkflow::RepairGap(const std::string& thread_id, const uint64_t gap_min,
@@ -498,6 +629,10 @@ void ChatSyncWorkflow::RepairGapAsync(const std::string& thread_id, const uint64
     return;
   }
 
+  if ((*thread)->channel == ThreadChannel::E2e) {
+    RepairKnownGapAsync(thread_id, std::move(finish));
+    return;
+  }
   const auto range = chat_sync::ClampGapRange(gap_min, gap_max, sync_state->history_floor_seq);
   if (!range) {
     finish(ChatSyncResult{});
@@ -554,6 +689,20 @@ void ChatSyncWorkflow::RepairKnownGapAsync(const std::string& thread_id,
   auto sync_state = store_.GetPeerSyncState(thread_id, *session_epoch);
   if (!sync_state) {
     finish(sync_state.error());
+    return;
+  }
+  auto thread = store_.GetThread(thread_id);
+  if (thread && *thread && (*thread)->channel == ThreadChannel::E2e) {
+    if (sync_state->phase != PeerSyncPhase::Gap) {
+      finish(ChatSyncResult{});
+      return;
+    }
+    RepairHolesAsync(std::make_shared<PrivateSync>(PrivateSync{.thread_id = thread_id,
+                                                               .session_epoch = *session_epoch,
+                                                               .asks = 0,
+                                                               .taken = {},
+                                                               .on_done = std::move(finish)}),
+                     0);
     return;
   }
   const auto gap = chat_sync::KnownGap(*sync_state);

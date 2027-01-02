@@ -881,6 +881,7 @@ Roe<ChatHistoryResponse> ChatHistoryResponseFromJson(const Object& json) {
     for (const Value& item_value : messages->elements) {
       const Object* item = asObject(item_value);
       if (!item) {
+        response.left_out = true;
         continue;
       }
       // A single bad message (e.g. one with an unsafe message_id) must not fail the whole
@@ -888,16 +889,19 @@ Roe<ChatHistoryResponse> ChatHistoryResponseFromJson(const Object& json) {
       if (item->contains("blob_b64")) {
         auto inbound = ParseRelayInboundRecord(*item);
         if (!inbound) {
+          response.left_out = true;
           continue;
         }
         auto envelope = RelayEnvelopeFromInboundRecord(*inbound);
         if (!envelope) {
+          response.left_out = true;
           continue;
         }
         response.messages.push_back(*envelope);
       } else {
         auto envelope = ParseRelayEnvelope(*item);
         if (!envelope) {
+          response.left_out = true;
           continue;
         }
         response.messages.push_back(*envelope);

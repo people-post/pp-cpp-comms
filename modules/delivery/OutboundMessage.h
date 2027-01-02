@@ -45,6 +45,9 @@ Roe<void> CheckAnnotationCap(const IMessageRows& store, const std::string& threa
  */
 Roe<bool> AnnotationCapReached(const IMessageRows& store, const std::string& thread_id, const std::string& target_id);
 
+/** A number of ours may go out: at most kMaxSenderSeq, which every receiver refuses past. */
+Roe<void> CheckOwnNumber(uint64_t sender_seq);
+
 /**
  * Number `message` on its thread's chat target (sender seq, session epoch), check the reaction cap and append it to
  * `store` (the app's thread store is both).

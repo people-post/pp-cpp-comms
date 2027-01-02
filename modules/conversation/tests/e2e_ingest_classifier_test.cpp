@@ -170,6 +170,7 @@ TEST(E2eIngestClassifierTest, LateFillAcceptedWhenSeqWasEmptyClosed) {
   input.session_epoch = 1;
   input.message_id = "msg-2";
   input.chat_target_epoch = 1;
+  input.strict_mode = false;
   input.sync_state = DefaultPeerSyncState();
   input.sync_state.contiguous_peer_seq = 1;
   input.sync_state.loaded_max_seq = 1;
@@ -206,8 +207,7 @@ TEST(E2eIngestClassifierTest, AuthorizedBackfillAcceptsOlderSeqBelowContiguous) 
 }
 
 // Replay windows live in memory; after a restart the window starts at 0 while the persisted
-// state says 50 messages came in order. A strict private chat's message 52 arriving before 51 is a gap
-// to fill, not a sign the chat was tampered with.
+// state says 50 messages came in order. A public chat's message 52 arriving before 51 is a gap to fill.
 TEST(E2eIngestClassifierTest, AGapAfterARestartIsAGapNotACompromise) {
   using namespace pp::conversation;
 
@@ -216,7 +216,7 @@ TEST(E2eIngestClassifierTest, AGapAfterARestartIsAGapNotACompromise) {
   input.session_epoch = 1;
   input.message_id = "msg-52";
   input.chat_target_epoch = 1;
-  input.strict_mode = true;
+  input.strict_mode = false;
   input.sync_state = DefaultPeerSyncState();
   input.sync_state.contiguous_peer_seq = 50;
   input.sync_state.loaded_max_seq = 50;
@@ -245,6 +245,7 @@ TEST(E2eIngestClassifierTest, AGapStaysAGapWhileMessagesAboveTheTailAreMissing) 
   input.session_epoch = 1;
   input.message_id = "msg-8";
   input.chat_target_epoch = 1;
+  input.strict_mode = false;
   input.sync_state = DefaultPeerSyncState();
   input.sync_state.contiguous_peer_seq = 3;
   input.sync_state.loaded_min_seq = 1;
@@ -301,6 +302,7 @@ TEST(E2eIngestClassifierTest, AGapEndsWhenTheTailReachesTheHighestStoredSeq) {
   input.session_epoch = 1;
   input.message_id = "msg-6";
   input.chat_target_epoch = 1;
+  input.strict_mode = false;
   input.sync_state = DefaultPeerSyncState();
   input.sync_state.contiguous_peer_seq = 3;
   input.sync_state.loaded_min_seq = 1;

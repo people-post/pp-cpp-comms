@@ -42,7 +42,9 @@ inline constexpr uint64_t kWorkManagerAlertsOnBackupIntervalMs = 3ULL * 60ULL * 
 /** WorkManager when alerts off (~15 min Android minimum). */
 inline constexpr uint64_t kWorkManagerAlertsOffIntervalMs = 15ULL * 60ULL * 1000ULL;
 inline constexpr int kMaxOutboxRetryAttempts = 5;
-inline constexpr int kMaxGapRepairRounds = 5;
+/** The highest number a message may have (`sender_seq`), ours and a peer's: one above it is refused. */
+inline constexpr uint64_t kMaxSenderSeq = uint64_t{1} << 62;
+/** The most numbers one gap repair of a public chat names (a private chat's names the whole gap). */
 inline constexpr uint64_t kMaxGapRepairSeqSpan = 500;
 inline constexpr size_t kDefaultTailSyncLimit = 50;
 /** One older-history page per user-initiated sync. */
