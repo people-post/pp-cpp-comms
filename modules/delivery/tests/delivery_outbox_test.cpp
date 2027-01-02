@@ -283,40 +283,106 @@ TEST_F(DeliveryOutboxTest, OverALinkWhatGoesAheadGoesFirstAndWithoutItTheMessage
   }
 }
 
+/** One send over a link that waits for its answer, each way the outbox has to one. */
+class LinkAnswerTest : public DeliveryOutboxTest {
+protected:
+  enum class Way { ControlBesideTheRelay, Message, MessageAfterANotice, Retry, RecipientTheRelayDoesNotKnow };
+  static constexpr Way kWays[] = {Way::ControlBesideTheRelay, Way::Message, Way::MessageAfterANotice, Way::Retry,
+                                  Way::RecipientTheRelayDoesNotKnow};
+
+  /** A fresh outbox whose send of `way` waits at `link_`. */
+  std::unique_ptr<DeliveryOutbox> SendBy(const Way way) {
+    relay_ = way == Way::RecipientTheRelayDoesNotKnow
+                 ? std::make_unique<FakeRelay>(
+                       1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"))
+                 : std::make_unique<FakeRelay>(way == Way::Retry ? 1 : 0);
+    link_ = std::make_shared<LateLink>();
+    auto outbox =
+        std::make_unique<DeliveryOutbox>([link = link_]() -> std::shared_ptr<IDirectMessageClient> { return link; });
+    outbox->SetRelayClient(relay_.get());
+    outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
+      std::lock_guard lock(mu_);
+      outcomes_.push_back(outcome);
+    });
+    DeliveryRequest request = way == Way::ControlBesideTheRelay ? Control("m1") : ToRelay("t1", "m1");
+    if (way == Way::RecipientTheRelayDoesNotKnow) {
+      request.amp_fallback_key = "account:bob";
+    } else {
+      request.amp_peer_key = "device";
+    }
+    if (way == Way::MessageAfterANotice) {
+      RelayEnvelope notice;
+      notice.message_id = "notice";
+      notice.timestamp = util::NowUnixMs();
+      request.envelope.ahead = std::make_shared<CardAhead>(notice);
+    }
+    link_->up = way != Way::Retry;
+    outbox->Send(std::move(request));
+    Drain();
+    if (way == Way::Retry) { // the relay failed it once; the link is there for the next try
+      link_->up = true;
+      outbox->Retry();
+      Drain();
+    }
+    return outbox;
+  }
+
+  std::unique_ptr<FakeRelay> relay_;
+  std::shared_ptr<LateLink> link_;
+};
+
 // A link may answer a send once the outbox that made it is gone (a node that runs on after it): the answer ends nothing
 // and reaches nothing of the outbox, whichever way the send went to the link. Run under the sanitizers.
-TEST_F(DeliveryOutboxTest, ALinksAnswerAfterTheOutboxIsGoneReachesNothingOfIt) {
-  enum class Way { ControlBesideTheRelay, Message, Retry, RecipientTheRelayDoesNotKnow };
-  for (const Way way : {Way::ControlBesideTheRelay, Way::Message, Way::Retry, Way::RecipientTheRelayDoesNotKnow}) {
+TEST_F(LinkAnswerTest, AnAnswerAfterTheOutboxIsGoneReachesNothingOfIt) {
+  for (const Way way : kWays) {
     for (const bool taken : {true, false}) {
       SCOPED_TRACE(std::to_string(static_cast<int>(way)) + (taken ? " taken" : " not taken"));
-      FakeRelay relay(way == Way::Retry ? 1 : 0);
-      FakeRelay knows_nobody(1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
-      auto link = std::make_shared<LateLink>();
-      test::TestOwner<DeliveryOutbox> outbox([link]() -> std::shared_ptr<IDirectMessageClient> { return link; });
-      outbox->SetRelayClient(way == Way::RecipientTheRelayDoesNotKnow ? &knows_nobody : &relay);
-      outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
-        std::lock_guard lock(mu_);
-        outcomes_.push_back(outcome);
-      });
-      DeliveryRequest request = way == Way::ControlBesideTheRelay ? Control("m1") : ToRelay("t1", "m1");
-      if (way == Way::RecipientTheRelayDoesNotKnow) {
-        request.amp_fallback_key = "account:bob";
-      } else {
-        request.amp_peer_key = "device";
-      }
-      link->up = way != Way::Retry;
-      outbox->Send(std::move(request));
-      Drain();
-      if (way == Way::Retry) { // the relay failed it once; the link is there for the next try
-        link->up = true;
-        outbox->Retry();
-        Drain();
-      }
+      auto outbox = SendBy(way);
       const size_t told = Outcomes().size();
-      ASSERT_TRUE(outbox.Free());
+      ASSERT_TRUE(test::FreeLikeTheApp(outbox));
 
-      EXPECT_EQ(link->Answer(taken), 1u);
+      EXPECT_EQ(link_->Answer(taken), 1u);
+      Drain();
+      EXPECT_EQ(Outcomes().size(), told);
+      EXPECT_EQ(link_->Answer(taken), 0u) << "nothing more was sent";
+    }
+  }
+}
+
+// An answer that comes while the outbox is there and the runtime is closed for its end: the step it would post is
+// dropped by the runtime's gate, then and after the runtime opened again. Run under the sanitizers.
+TEST_F(LinkAnswerTest, AnAnswerInsideTheTeardownStartsNoStepOnTheOutbox) {
+  for (const Way way : kWays) {
+    for (const bool taken : {true, false}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(way)) + (taken ? " taken" : " not taken"));
+      auto outbox = SendBy(way);
+      const size_t told = Outcomes().size();
+      ASSERT_TRUE(AppRuntime::QuiesceForTeardown(test::kTeardownQuiesceBudget));
+      EXPECT_EQ(link_->Answer(taken), 1u);
+      outbox.reset();
+      AppRuntime::ReopenAfterTeardown();
+      Drain();
+      EXPECT_EQ(Outcomes().size(), told);
+    }
+  }
+}
+
+// The step an answer posts may still wait for a worker when the outbox goes: it does nothing. The outbox is freed here
+// without the runtime's quiesce, as a host that has none would. Run under the sanitizers.
+TEST_F(LinkAnswerTest, AStepStillQueuedWhenTheOutboxGoesDoesNothing) {
+  for (const Way way : {Way::Message, Way::Retry, Way::RecipientTheRelayDoesNotKnow}) {
+    for (const bool taken : {true, false}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(way)) + (taken ? " taken" : " not taken"));
+      auto outbox = SendBy(way);
+      const size_t told = Outcomes().size();
+      std::promise<void> go_on;
+      const std::shared_future<void> may_go_on = go_on.get_future().share();
+      for (int i = 0; i < 64; ++i) { // more than there are workers: what is posted next waits behind them
+        AppRuntime::PostWorkerNormal([may_go_on] { may_go_on.wait(); });
+      }
+      EXPECT_EQ(link_->Answer(taken), 1u);
+      outbox.reset();
+      go_on.set_value();
       Drain();
       EXPECT_EQ(Outcomes().size(), told);
     }
@@ -341,7 +407,7 @@ public:
 };
 
 // A link's answer may be running on the link's thread as the outbox is freed: the free waits for it.
-TEST_F(DeliveryOutboxTest, FreeingTheOutboxWaitsForALinksAnswerThatIsRunning) {
+TEST_F(LinkAnswerTest, FreeingTheOutboxWaitsForAnAnswerThatIsRunning) {
   FakeRelay relay(0);
   auto link = std::make_shared<LateLink>();
   const auto line = std::make_shared<HeldLine>();
@@ -354,7 +420,11 @@ TEST_F(DeliveryOutboxTest, FreeingTheOutboxWaitsForALinksAnswerThatIsRunning) {
   Drain();
   line->hold = true;
   std::thread links([link] { link->Answer(/*taken=*/false); });
-  line->entered.get_future().wait();
+  if (line->entered.get_future().wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+    line->go_on.set_value();
+    links.join();
+    FAIL() << "the answer wrote no line to hold it at";
+  }
   // Let go of a moment later: a free that did not wait would be through before the answer ended.
   std::thread later([line] {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));

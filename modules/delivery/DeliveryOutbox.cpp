@@ -40,24 +40,36 @@ DeliveryOutbox::~DeliveryOutbox() {
   lifetime_.InvalidateAndWait();
 }
 
-namespace {
-
-/** Over a link: the notice ahead of `envelope`, when it has one, and `envelope` once that is answered. */
-void SendPairAsync(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
-                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) {
+void DeliveryOutbox::SendPair(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
+                              const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) const {
   if (!envelope.ahead) {
     chat->SendEnvelopeAsync(peer_key, envelope, std::move(on_done));
     return;
   }
-  chat->SendEnvelopeAsync(peer_key, envelope.ahead->Notice(),
-                          [chat, peer_key, envelope, on_done = std::move(on_done)](DirectSendRoe notice) mutable {
-                            if (!notice) {
-                              on_done(std::move(notice));
-                              return;
-                            }
-                            chat->SendEnvelopeAsync(peer_key, envelope, std::move(on_done));
-                          });
+  chat->SendEnvelopeAsync(
+      peer_key, envelope.ahead->Notice(),
+      lifetime_.Bind([chat, peer_key, envelope, on_done = std::move(on_done)](DirectSendRoe notice) mutable {
+        if (!notice) {
+          on_done(std::move(notice));
+          return;
+        }
+        chat->SendEnvelopeAsync(peer_key, envelope, std::move(on_done));
+      }));
 }
+
+template <typename Answer>
+std::function<void(Answer)> DeliveryOutbox::StepOnAnswer(std::function<void(Answer)> step, const bool critical) const {
+  return [step = lifetime_.Bind(std::move(step)), critical](Answer answer) {
+    auto run = [step, answer = std::move(answer)]() mutable { step(std::move(answer)); };
+    if (critical) {
+      AppRuntime::PostWorkerCritical(std::move(run));
+    } else {
+      AppRuntime::PostWorkerNormal(std::move(run));
+    }
+  };
+}
+
+namespace {
 
 /**
  * The Amp key each of `envelope`'s copies goes over a link by: the device it is for, or `account_key` for an account
@@ -347,13 +359,6 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     // the background meanwhile is given the time to hear the answer and record it (a relay that took the message while
     // the app was being suspended left the row unsent for good).
     auto background = std::make_shared<BackgroundActivity>("message send");
-    auto post_continue = [critical = request.critical_lane](std::function<void()> fn) {
-      if (critical) {
-        AppRuntime::PostWorkerCritical(std::move(fn));
-      } else {
-        AppRuntime::PostWorkerNormal(std::move(fn));
-      }
-    };
     // `direct`: the direct send's failure when it was tried — what the notice says when the relay
     // cannot carry the envelope either.
     auto finish_relay = [this, serial, request, background](std::optional<DirectSendFailure> direct) {
@@ -422,15 +427,15 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     if (ControlAlsoGoesDirect(connected, request.relay_recipient.has_value(), request.critical_lane)) {
       // A live link carries it in milliseconds where the inbox can take tens of seconds; the relay copy still goes (the
       // outcome is its), and the receiver applies whichever lands first.
-      SendPairAsync(
-          chat, request.amp_peer_key, request.envelope,
-          LinkAnswer([this, message_id = request.message_id, peer = request.amp_peer_key](const DirectSendRoe& direct) {
-            if (!direct) {
-              log().info << "control direct copy failed message_id=" << message_id
-                         << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
-                         << " (the relay copy stands)";
-            }
-          }));
+      SendPair(chat, request.amp_peer_key, request.envelope,
+               lifetime_.Bind(
+                   [this, message_id = request.message_id, peer = request.amp_peer_key](const DirectSendRoe& direct) {
+                     if (!direct) {
+                       log().info << "control direct copy failed message_id=" << message_id
+                                  << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
+                                  << " (the relay copy stands)";
+                     }
+                   }));
       finish_relay(std::nullopt);
       return;
     }
@@ -441,23 +446,22 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
       return;
     }
     // Fire and forget: this worker is free while the mesh pump drives the open + ack.
-    SendDirect(
-        chat, request.amp_peer_key, request.envelope,
-        [this, request, post_continue, finish_relay = std::move(finish_relay)](DirectSendRoe direct) mutable {
-          post_continue([this, request, direct = std::move(direct), finish_relay = std::move(finish_relay)]() mutable {
-            if (direct) {
-              DeliveryOutcome outcome = UnendedOf(request);
-              outcome.ok = true;
-              outcome.transport = MessageTransport::Direct;
-              Finish(std::move(outcome));
-              return;
-            }
-            log().info << "direct send failed message_id=" << request.message_id
-                       << " peer=" << pp::logging::LogId(request.amp_peer_key) << " err=" << direct.error().message
-                       << " (relay next when routed)";
-            finish_relay(direct.error());
-          });
-        });
+    SendDirect(chat, request.amp_peer_key, request.envelope,
+               StepOnAnswer<DirectSendRoe>(
+                   [this, request, finish_relay = std::move(finish_relay)](const DirectSendRoe& direct) {
+                     if (direct) {
+                       DeliveryOutcome outcome = UnendedOf(request);
+                       outcome.ok = true;
+                       outcome.transport = MessageTransport::Direct;
+                       Finish(std::move(outcome));
+                       return;
+                     }
+                     log().info << "direct send failed message_id=" << request.message_id
+                                << " peer=" << pp::logging::LogId(request.amp_peer_key)
+                                << " err=" << direct.error().message << " (relay next when routed)";
+                     finish_relay(direct.error());
+                   },
+                   request.critical_lane));
   };
   if (critical) {
     AppRuntime::PostWorkerCritical(std::move(work));
@@ -513,20 +517,15 @@ void DeliveryOutbox::SendDirect(const std::shared_ptr<IDirectMessageClient>& cha
                                 const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) {
   // Whatever the transport does, the attempt ends — its answer, or after direct_send_timeout_ a retryable "not
   // confirmed" (the relay next, or the queue).
-  SendPairAsync(chat, peer_key, envelope,
-                AnswerWithin<DirectSendRoe>(
-                    direct_send_timeout_,
-                    [this, peer_key]() -> DirectSendRoe {
-                      log().info << "direct send unanswered peer=" << pp::logging::LogId(peer_key) << " after "
-                                 << std::chrono::duration_cast<std::chrono::seconds>(direct_send_timeout_).count()
-                                 << " s";
-                      return DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered");
-                    },
-                    LinkAnswer(std::move(on_done))));
-}
-
-std::function<void(DirectSendRoe)> DeliveryOutbox::LinkAnswer(std::function<void(DirectSendRoe)> on_done) const {
-  return lifetime_.Bind(std::move(on_done));
+  SendPair(chat, peer_key, envelope,
+           AnswerWithin<DirectSendRoe>(
+               direct_send_timeout_,
+               [this, peer_key]() -> DirectSendRoe {
+                 log().info << "direct send unanswered peer=" << pp::logging::LogId(peer_key) << " after "
+                            << std::chrono::duration_cast<std::chrono::seconds>(direct_send_timeout_).count() << " s";
+                 return DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered");
+               },
+               std::move(on_done)));
 }
 
 template <typename Answer>
@@ -611,26 +610,24 @@ void DeliveryOutbox::WaitForNodeRelays(NodeRelayWait wait) {
   const std::shared_ptr<NodeRelayAnswer> node_relays = wait.node_relays;
   node_relays->WhenEnded(AnswerWithin<bool>(
       node_relay_answer_wait_, [] { return false; },
-      lifetime_.Bind([this, wait = std::move(wait)](const bool taken) { // it may be answered after this is gone
-        AppRuntime::PostWorkerNormal(lifetime_.Bind([this, wait, taken] {
-          if (EndIfCancelled(wait.outcome, wait.serial)) {
-            wait.after(); // cancelled while it waited: it goes no other way either
-            return;
-          }
-          if (!taken) {
-            wait.not_taken();
-            return;
-          }
-          if (wait.taken) {
-            wait.taken();
-          }
-          DeliveryOutcome outcome = wait.outcome;
-          outcome.ok = true;
-          outcome.transport = MessageTransport::Relay;
-          outcome.relay_recipient = wait.recipient;
-          Finish(std::move(outcome));
-          wait.after();
-        }));
+      StepOnAnswer<bool>([this, wait = std::move(wait)](const bool taken) {
+        if (EndIfCancelled(wait.outcome, wait.serial)) {
+          wait.after(); // cancelled while it waited: it goes no other way either
+          return;
+        }
+        if (!taken) {
+          wait.not_taken();
+          return;
+        }
+        if (wait.taken) {
+          wait.taken();
+        }
+        DeliveryOutcome outcome = wait.outcome;
+        outcome.ok = true;
+        outcome.transport = MessageTransport::Relay;
+        outcome.relay_recipient = wait.recipient;
+        Finish(std::move(outcome));
+        wait.after();
       })));
 }
 
@@ -704,9 +701,7 @@ void DeliveryOutbox::EndOverLinks(UnknownRecipient send) {
     }
     send.after();
   };
-  if (!TryAmpFallback(send.envelope, send.links_account, [finish](const std::vector<std::string>& took) {
-        AppRuntime::PostWorkerNormal([finish, took] { finish(took); });
-      })) {
+  if (!TryAmpFallback(send.envelope, send.links_account, StepOnAnswer<std::vector<std::string>>(finish))) {
     finish({});
   }
 }
@@ -1135,25 +1130,21 @@ void DeliveryOutbox::RunBatch(RetryBatch run) {
     const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
     if (!peer_key.empty() && chat && chat->IsPeerReachable(peer_key)) {
       const RelayEnvelope envelope = item.envelope;
-      SendDirect(
-          chat, peer_key, envelope,
-          [this, process, index, item = std::move(item),
-           try_relay = std::move(try_relay)](DirectSendRoe direct) mutable {
-            AppRuntime::PostWorkerNormal([this, process, index, item = std::move(item),
-                                          try_relay = std::move(try_relay), direct = std::move(direct)]() mutable {
-              if (direct) {
-                Finish(DeliveryOutcome{.thread_id = item.thread_id,
-                                       .message_id = item.message_id,
-                                       .ok = true,
-                                       .transport = MessageTransport::Direct,
-                                       .group_member = item.group_member,
-                                       .copy_device = item.copy_device});
-                (*process)(index + 1);
-                return;
-              }
-              try_relay(std::move(item));
-            });
-          });
+      SendDirect(chat, peer_key, envelope,
+                 StepOnAnswer<DirectSendRoe>([this, process, index, item = std::move(item),
+                                              try_relay = std::move(try_relay)](const DirectSendRoe& direct) mutable {
+                   if (direct) {
+                     Finish(DeliveryOutcome{.thread_id = item.thread_id,
+                                            .message_id = item.message_id,
+                                            .ok = true,
+                                            .transport = MessageTransport::Direct,
+                                            .group_member = item.group_member,
+                                            .copy_device = item.copy_device});
+                     (*process)(index + 1);
+                     return;
+                   }
+                   try_relay(std::move(item));
+                 }));
       return;
     }
     try_relay(std::move(item));

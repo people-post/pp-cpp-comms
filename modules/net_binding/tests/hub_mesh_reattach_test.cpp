@@ -23,6 +23,7 @@
 #include "core/people/CardKeys.h"
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 #include "crypto/PeerId.h"
+#include "common/Logger.h"
 #include "common/Utilities.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
@@ -525,6 +526,25 @@ TEST_F(HubMeshReachTest, AGapEndsByTheWordOfTheDeviceItsSendersCardNames) {
   AppRuntime::ReopenAfterTeardown();
 }
 
+/** How many control copies over a link the outbox said have failed, in this process. */
+class FailedControlCopies final : public logging::Handler {
+public:
+  static int Count() {
+    static const std::shared_ptr<FailedControlCopies> lines = [] {
+      auto made = std::make_shared<FailedControlCopies>();
+      logging::getLogger("DeliveryOutbox").addHandler(made);
+      return made;
+    }();
+    return lines->count_.load();
+  }
+  void emit(logging::Level, const std::string&, const std::string& message) override {
+    count_ += message.find("control direct copy failed") != std::string::npos ? 1 : 0;
+  }
+
+private:
+  std::atomic<int> count_{0};
+};
+
 /** The app's session as the hub's listener: on the way down the node stops, and goes, before messaging does. */
 struct StopsTheNode final : HubLifecycleListener {
   StopsTheNode(ConversationsHub& hub, LoopbackMeshOwner& node) : hub(hub), node(node) {}
@@ -532,8 +552,10 @@ struct StopsTheNode final : HubLifecycleListener {
     hub.DetachFromMesh();
     node.Stop();
   }
+  void OnMessagingDropped() override { failed_as_messaging_goes = FailedControlCopies::Count(); }
   ConversationsHub& hub;
   LoopbackMeshOwner& node;
+  std::optional<int> failed_as_messaging_goes;
 };
 
 /**
@@ -606,6 +628,7 @@ TEST_F(HubSendWaitingTest, AChannelThatEndsAfterTheHubIsGoneReachesNothingOfIt) 
 // The node stops inside the hub's way down, as the app's session stops it: the send ends while messaging is still
 // there.
 TEST_F(HubSendWaitingTest, ANodeStoppedOnTheWayDownEndsItsSendsBeforeMessagingGoes) {
+  const int failed = FailedControlCopies::Count();
   StopsTheNode session(*hub_, mesh_);
   hub_->SetLifecycleListener(&session);
   ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(10)));
@@ -613,6 +636,7 @@ TEST_F(HubSendWaitingTest, ANodeStoppedOnTheWayDownEndsItsSendsBeforeMessagingGo
   hub_->SetLifecycleListener(nullptr);
   AppRuntime::ReopenAfterTeardown();
   EXPECT_EQ(mesh_.Host(), nullptr);
+  EXPECT_EQ(session.failed_as_messaging_goes, failed + 1);
   theirs_.Stop();
 }
 
