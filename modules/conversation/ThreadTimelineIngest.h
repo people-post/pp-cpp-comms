@@ -118,9 +118,14 @@ public:
   /**
    * A message refused after its sender verified (a membership or control that did not apply, the annotation cap, a
    * psk_rotate refused): its seq is consumed — closed as empty in its numbering's sync state — so sync never stalls on
-   * it. Not at an epoch advance: the epoch moves with a stored message only. In a private chat no list of closed
-   * numbers is kept: the run moves past the next number in turn; one further ahead leaves a gap, and is refused again
-   * in its turn when the gap's repair brings it; one the run is past changes nothing.
+   * it. In a private chat no list of closed numbers is kept: the run moves past the next number in turn; one further
+   * ahead leaves a gap, and is refused again in its turn when the gap's repair brings it; one the run is past changes
+   * nothing.
+   *
+   * At an epoch advance the chat stays at its epoch, which moves with a stored message only. A private chat keeps the
+   * number in the state of the epoch it was of, for the message that moves the chat there; any other chat keeps
+   * nothing. Such a state stays until the chat is deleted: one an epoch, and none past the epochs a private chat
+   * follows (kMostEpochsFollowed), where no copy is read.
    */
   void ConsumeRefusedSeq(const TimelineCopy& copy, const IngestClassifierResult& classified);
   /**
@@ -151,8 +156,8 @@ public:
   /**
    * In a private chat, two messages that the sending device holds next to each other, as it said itself: it has none
    * between them to give, so a run that stands from `below` to before `above` moves to just before `above`, and on
-   * through what is held. Whether it moved. The caller checked who signed both and who gave them. Takes the turn
-   * itself, as UpdateSyncState does.
+   * through what is held. `below` 0: it holds none before `above`, the first of an epoch the peer moved to. Whether it
+   * moved. The caller checked who signed both and who gave them. Takes the turn itself, as UpdateSyncState does.
    */
   Roe<bool> CloseBetween(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
                          uint64_t below, uint64_t above);

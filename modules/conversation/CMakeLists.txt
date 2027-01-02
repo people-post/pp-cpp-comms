@@ -13,7 +13,7 @@ add_library(pp_conversation_types STATIC
   types/LiveInvitePolicy.cpp
   types/ThreadJson.cpp)
 target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})
-target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types)
+target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types PRIVATE sodium)
 pp_comms_apply_warnings(pp_conversation_types)
 
 # Built with the app only (no headless build uses it yet); its stores are the app's, behind ports.

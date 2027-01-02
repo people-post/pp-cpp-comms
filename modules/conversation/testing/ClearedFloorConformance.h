@@ -83,6 +83,17 @@ protected:
     EXPECT_TRUE(epoch);
     return State(chat, epoch.valueOr(1)).history_floor_seq;
   }
+  /** What is kept of the peer's number `seq`: "closed", "none", "this" for `id`'s digest, "another" for any other. */
+  std::string Kept(const std::string& chat, const uint32_t epoch, const uint64_t seq,
+                   const std::string& id = {}) const {
+    const auto removed = store_->GetRemovedAtSeq(chat, epoch, seq);
+    EXPECT_TRUE(removed);
+    if (!removed || removed->closed) {
+      EXPECT_FALSE(removed && removed->digest) << "closed, with a digest";
+      return "closed";
+    }
+    return !removed->digest ? "none" : *removed->digest == RemovedMessageDigest(id) ? "this" : "another";
+  }
   void Clear(const std::string& chat) { ASSERT_TRUE(store_->ClearMessages(chat, ClearMessagesOptions{})); }
   void Reopen() {
     if (GetParam().reopen) {
@@ -244,13 +255,168 @@ TEST_P(ClearedFloorConformance, EachChatHasItsOwnAndAPublicOneHasNone) {
   EXPECT_EQ(State(open, 1, "QmBobPhone").history_floor_seq, 0u);
 }
 
+// The digest is stored: it is the same in every version and on every device.
+TEST(RemovedMessageDigestTest, IsTheFirstEightBytesOfTheIdsSha256) {
+  EXPECT_EQ(RemovedMessageDigest("abc"), 0xba7816bf8f01cfeaULL);
+  EXPECT_EQ(RemovedMessageDigest(""), 0xe3b0c44298fc1c14ULL);
+}
+
+TEST_P(ClearedFloorConformance, ItKeepsADigestForEachOfThePeersMessagesRemoved) {
+  for (const bool deleted : {false, true}) {
+    SCOPED_TRACE(deleted ? "deleted" : "cleared");
+    std::string chat = Chat(With(deleted ? "carol" : "bob"));
+    const ThreadMessage first = Row(chat, 1, 1);
+    const ThreadMessage ours = Row(chat, 1, 2, /*ours=*/true);
+    const ThreadMessage fourth = Row(chat, 1, 4);
+    for (const ThreadMessage& row : {first, ours, fourth}) {
+      ASSERT_TRUE(store_->AppendMessage(row));
+    }
+    EXPECT_EQ(Kept(chat, 1, 1, first.id), "closed") << "nothing was removed: no number is below a floor";
+    if (deleted) {
+      ASSERT_TRUE(store_->DeleteThread(chat));
+    } else {
+      Clear(chat);
+    }
+    Reopen();
+    chat = Chat(With(deleted ? "carol" : "bob"));
+    EXPECT_EQ(Kept(chat, 1, 1, first.id), "this");
+    EXPECT_EQ(Kept(chat, 1, 1, fourth.id), "another") << "a digest is its own number's";
+    EXPECT_EQ(Kept(chat, 1, 2), "none") << "ours is not the peer's";
+    EXPECT_EQ(Kept(chat, 1, 3), "none");
+    EXPECT_EQ(Kept(chat, 1, 4, fourth.id), "this");
+    EXPECT_EQ(Kept(chat, 1, 5), "closed") << "above the floor";
+    EXPECT_EQ(Kept(chat, 2, 1), "closed") << "another epoch";
+  }
+}
+
+// All 64 bits are kept: the highest is set in one of these digests and clear in the other.
+TEST_P(ClearedFloorConformance, ADigestWithTheHighestBitSetIsKeptWhole) {
+  constexpr uint64_t kDigest = 0xce637cf20bcfcb0fULL;
+  ThreadMessage row = Row(Chat(With("bob")), 1, 1);
+  row.id = "message-high";
+  ASSERT_TRUE(store_->AppendMessage(row));
+  Clear(row.thread_id);
+  Reopen();
+  EXPECT_EQ(RemovedMessageDigest(row.id), kDigest);
+  EXPECT_EQ(store_->GetRemovedAtSeq(row.thread_id, 1, 1)->digest, std::optional<uint64_t>(kDigest));
+  EXPECT_EQ(Kept(row.thread_id, 1, 1, row.id), "this");
+}
+
+TEST_P(ClearedFloorConformance, ADigestWithTheHighestBitClearIsKeptWhole) {
+  constexpr uint64_t kDigest = 0x4e6ae68ceba8b77bULL;
+  ThreadMessage row = Row(Chat(With("bob")), 1, 1);
+  row.id = "message-low";
+  ASSERT_TRUE(store_->AppendMessage(row));
+  Clear(row.thread_id);
+  Reopen();
+  EXPECT_EQ(RemovedMessageDigest(row.id), kDigest);
+  EXPECT_EQ(store_->GetRemovedAtSeq(row.thread_id, 1, 1)->digest, std::optional<uint64_t>(kDigest));
+  EXPECT_EQ(Kept(row.thread_id, 1, 1, row.id), "this");
+}
+
+TEST_P(ClearedFloorConformance, TheDigestsOfEarlierClearsStay) {
+  const std::string chat = Chat(With("bob"));
+  const ThreadMessage first = Row(chat, 1, 1);
+  const ThreadMessage late = Row(chat, 1, 2);
+  const ThreadMessage third = Row(chat, 1, 3);
+  ASSERT_TRUE(store_->AppendMessage(first));
+  ASSERT_TRUE(store_->AppendMessage(third));
+  Clear(chat);
+  EXPECT_EQ(Kept(chat, 1, 2), "none");
+  ASSERT_TRUE(store_->AppendMessage(late)); // below the floor, and removed by the next clear
+  Clear(chat);
+  Clear(chat);
+  Reopen();
+  EXPECT_EQ(Floor(chat), 3u);
+  EXPECT_EQ(Kept(chat, 1, 1, first.id), "this");
+  EXPECT_EQ(Kept(chat, 1, 2, late.id), "this");
+  EXPECT_EQ(Kept(chat, 1, 3, third.id), "this");
+}
+
+TEST_P(ClearedFloorConformance, TheDigestsGoWhenTheEpochMoves) {
+  const auto cleared = [&](const std::string& peer) {
+    const std::string chat = Chat(With(peer));
+    Take(chat, 1, 1);
+    Clear(chat);
+    EXPECT_EQ(Kept(chat, 1, 1), "another");
+    return chat;
+  };
+  const std::string bumped = cleared("bob");
+  ASSERT_TRUE(store_->BumpLocalChatTargetEpoch(bumped));
+  const std::string adopted = cleared("carol");
+  ASSERT_TRUE(store_->AdoptChatTargetEpoch(adopted, 2));
+  const std::string followed = cleared("dave");
+  PeerSyncState first;
+  first.contiguous_peer_seq = first.loaded_min_seq = first.loaded_max_seq = 1;
+  ASSERT_TRUE(store_->AppendMessageWithPassiveEpochAdopt(Row(followed, 2, 9), 1, 2, first));
+  Reopen();
+  for (const std::string& chat : {bumped, adopted, followed}) {
+    EXPECT_EQ(Kept(chat, 1, 1), "closed") << "the epoch left";
+    ASSERT_TRUE(store_->AppendMessage(Row(chat, 2, 5)));
+    Clear(chat);
+    EXPECT_EQ(Kept(chat, 2, 1), "none") << "no digest of the epoch before";
+    EXPECT_EQ(Kept(chat, 2, 5), "another");
+  }
+}
+
+TEST_P(ClearedFloorConformance, WhatIsLeftOfAnEarlierEpochHasNoDigest) {
+  const std::string chat = Chat(With("bob"));
+  Take(chat, 1, 2);
+  ASSERT_TRUE(store_->BumpLocalChatTargetEpoch(chat));
+  Take(chat, 2, 3);
+  Clear(chat);
+  EXPECT_EQ(Kept(chat, 2, 2), "none");
+  EXPECT_EQ(Kept(chat, 2, 3), "another");
+}
+
+TEST_P(ClearedFloorConformance, AFloorThatCameWithAStateClosesWhatIsBelowIt) {
+  const std::string chat = Chat(With("bob"));
+  PeerSyncState state;
+  state.history_floor_seq = 4;
+  ASSERT_TRUE(store_->SetPeerSyncState(chat, 1, state));
+  const ThreadMessage sixth = Row(chat, 1, 6);
+  ASSERT_TRUE(store_->AppendMessage(sixth));
+  Clear(chat);
+  Reopen();
+  EXPECT_EQ(Floor(chat), 6u);
+  EXPECT_EQ(Kept(chat, 1, 4), "closed");
+  EXPECT_EQ(Kept(chat, 1, 5), "none");
+  EXPECT_EQ(Kept(chat, 1, 6, sixth.id), "this");
+  ASSERT_TRUE(store_->SetPeerSyncState(chat, 1, state)); // lower: passed over
+  EXPECT_EQ(Kept(chat, 1, 5), "none");
+}
+
+TEST_P(ClearedFloorConformance, WhatAnEarlierEpochClosedIsNotClosedInTheNext) {
+  const std::string chat = Chat(With("bob"));
+  PeerSyncState state;
+  state.history_floor_seq = 4;
+  ASSERT_TRUE(store_->SetPeerSyncState(chat, 1, state));
+  ASSERT_TRUE(store_->BumpLocalChatTargetEpoch(chat));
+  ASSERT_TRUE(store_->AppendMessage(Row(chat, 2, 5)));
+  Clear(chat);
+  Reopen();
+  EXPECT_EQ(Kept(chat, 2, 3), "none");
+  EXPECT_EQ(Kept(chat, 2, 5), "another");
+}
+
+TEST_P(ClearedFloorConformance, APublicChatKeepsNoDigests) {
+  const std::string open = Chat(With("bob", ThreadChannel::E2ePublic));
+  ASSERT_TRUE(store_->AppendMessage(Row(open, 1, 1)));
+  Clear(open);
+  EXPECT_EQ(Kept(open, 1, 1), "closed");
+}
+
 TEST_P(ClearedFloorConformance, TheHighestNumberIsKeptAsItIs) {
   constexpr uint64_t kTop = uint64_t{1} << 62;
   const std::string chat = Chat(With("bob"));
-  Take(chat, 1, kTop);
+  const ThreadMessage top = Row(chat, 1, kTop);
+  ASSERT_TRUE(store_->AppendMessage(top));
   Clear(chat);
   Reopen();
   EXPECT_EQ(Floor(chat), kTop);
+  EXPECT_EQ(Kept(chat, 1, kTop, top.id), "this");
+  EXPECT_EQ(Kept(chat, 1, kTop - 1), "none");
+  EXPECT_EQ(Kept(chat, 1, 1), "none");
 }
 
 } // namespace pp::conversation

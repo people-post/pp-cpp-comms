@@ -95,6 +95,8 @@ public:
                                                         const SeqRangeQuery& query) const override;
   Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                       const std::string& sender_device = {}) const override;
+  Roe<RemovedAtSeq> GetRemovedAtSeq(const std::string& thread_id, uint32_t session_epoch,
+                                    uint64_t sender_seq) const override;
   Roe<void> SetPeerSyncState(const std::string& thread_id, uint32_t session_epoch, const PeerSyncState& state,
                              const std::string& sender_device = {}) override;
   Roe<void> CancelOldEpochPending(const std::string& thread_id, uint32_t old_session_epoch) override;
@@ -132,7 +134,9 @@ private:
   struct Numbering {
     uint32_t session_epoch = 1;
     uint64_t next_outgoing_seq = 1;
-    uint64_t history_floor_seq = 0; // a private chat's (IThreadSync::GetPeerSyncState)
+    uint64_t history_floor_seq = 0;               // a private chat's (IThreadSync::GetPeerSyncState)
+    uint64_t closed_seq = 0;                      // nothing is known of the numbers up to it (GetRemovedAtSeq)
+    std::map<uint64_t, uint64_t> removed_digests; // of the peer's messages removed: by number (GetRemovedAtSeq)
   };
   /** A direct thread's target and the account-level session with that peer: one row, as in SQLite. */
   struct ChatTargetRow {

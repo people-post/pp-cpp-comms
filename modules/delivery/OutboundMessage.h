@@ -49,8 +49,8 @@ Roe<bool> AnnotationCapReached(const IMessageRows& store, const std::string& thr
 Roe<void> CheckOwnNumber(uint64_t sender_seq);
 
 /**
- * Number `message` on its thread's chat target (sender seq, session epoch), check the reaction cap and append it to
- * `store` (the app's thread store is both).
+ * Check the reaction cap, number `message` on its thread's chat target (sender seq, session epoch) and append it to
+ * `store` (the app's thread store is both). One the cap refuses takes no number.
  */
 Roe<ThreadMessage> AppendOutboundMessage(IChatTargets& targets, IMessageRows& store, ThreadMessage message);
 

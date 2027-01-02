@@ -107,6 +107,9 @@ Roe<void> CheckOwnNumber(const uint64_t sender_seq) {
 }
 
 Roe<ThreadMessage> AppendOutboundMessage(IChatTargets& targets, IMessageRows& store, ThreadMessage message) {
+  if (auto cap = CheckAnnotationCap(store, message.thread_id, message); !cap) {
+    return cap.error();
+  }
   auto sender_seq = targets.AllocateSenderSeq(message.thread_id);
   if (!sender_seq) {
     return sender_seq.error();
@@ -120,9 +123,6 @@ Roe<ThreadMessage> AppendOutboundMessage(IChatTargets& targets, IMessageRows& st
   }
   message.sender_seq = *sender_seq;
   message.session_epoch = *session_epoch;
-  if (auto cap = CheckAnnotationCap(store, message.thread_id, message); !cap) {
-    return cap.error();
-  }
   return store.AppendMessage(message);
 }
 

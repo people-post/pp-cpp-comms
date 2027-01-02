@@ -24,7 +24,7 @@ public:
   virtual Roe<Thread> UpsertThread(const Thread& thread) = 0;
   /**
    * Deletes the chat with its rows. First, as a clear does: what WasMessageRemoved answers from is remembered, and a
-   * private chat's floor rises; both stay (IThreadTranscript, IThreadSync::GetPeerSyncState).
+   * private chat's floor rises with its digests; all stay (IThreadTranscript, IThreadSync::GetPeerSyncState).
    */
   virtual Roe<bool> DeleteThread(const std::string& thread_id) = 0;
 

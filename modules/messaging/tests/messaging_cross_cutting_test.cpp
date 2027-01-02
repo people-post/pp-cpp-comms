@@ -1503,3 +1503,30 @@ TEST(MessagingCrossCuttingTest, AMessageEditedFortyTimesStillTakesReactions) {
   ASSERT_TRUE(flood.receive_failure.has_value());
   EXPECT_EQ(*flood.receive_failure, ReceiveFailure::ReactionRejected);
 }
+
+// A private chat cleared after a message's withdrawal or edit came and before the message itself did: the message is
+// not taken in with its first words, and the next one is.
+TEST(MessagingCrossCuttingTest, AMessageWithdrawnOrEditedBeforeItCameIsNotTakenAfterAClear) {
+  for (const bool edited : {false, true}) {
+    for (const bool deleted : {false, true}) {
+      SCOPED_TRACE(std::string(edited ? "edited, " : "withdrawn, ") + (deleted ? "deleted" : "cleared"));
+      PipelineHarness harness("named_then_cleared", ThreadChannel::E2e);
+      const auto take = [&](const RelayEnvelope& envelope) {
+        return harness.pipeline.ProcessEnvelope(envelope, harness.local_account_id);
+      };
+      const RelayEnvelope late = harness.MakeSignedEnvelope("peer-2", 2, "first words", ThreadChannel::E2e);
+      ASSERT_TRUE(take(harness.MakeSignedEnvelope("peer-1", 1, "one", ThreadChannel::E2e)).persisted);
+      ASSERT_TRUE(take(edited ? harness.MakeEdit("about-2", 3, "peer-2", "new words", util::NowUnixMs())
+                              : harness.MakeRetract("about-2", 3, "peer-2"))
+                      .persisted);
+      if (deleted) {
+        ASSERT_TRUE(harness.store.DeleteThread(harness.thread.id));
+        ASSERT_TRUE(harness.store.FindOrCreateDirectThread(DirectChatTargetOf(harness.thread), "contact", "Peer"));
+      } else {
+        ASSERT_TRUE(harness.store.ClearMessages(harness.thread.id, ClearMessagesOptions{}));
+      }
+      EXPECT_FALSE(take(late).persisted);
+      EXPECT_TRUE(take(harness.MakeSignedEnvelope("peer-4", 4, "next", ThreadChannel::E2e)).persisted);
+    }
+  }
+}

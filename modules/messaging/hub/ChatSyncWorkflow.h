@@ -112,6 +112,14 @@ private:
    */
   bool CloseIfNoneBetween(const Thread& thread, const ChatHistoryResponse& page, const RelayEnvelope& below,
                           const RelayEnvelope& above);
+  /**
+   * The same for the numbers before the first message held of an epoch the peer moved to: asked for from 1 on, its
+   * device gave a page that begins with that message, signed by itself. Not in a chat with a floor.
+   */
+  bool CloseIfNoneBefore(const Thread& thread, const ChatHistoryRequest& request, const ChatHistoryResponse& page,
+                         const RelayEnvelope& first);
+  /** `envelope` is of the peer's numbering and signed by the very device that gave `page`. */
+  bool FromItsOwnDevice(const Thread& thread, const ChatHistoryResponse& page, const RelayEnvelope& envelope) const;
   Roe<ChatSyncResult> RepairKnownGap(const std::string& thread_id);
   void RepairKnownGapAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void FollowNewestAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done,

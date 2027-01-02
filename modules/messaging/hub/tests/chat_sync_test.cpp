@@ -736,7 +736,7 @@ namespace {
 class AnsweringPeer : public IChatHistoryPeerClient {
 public:
   AnsweringPeer(const SyncTestHarness& harness, uint64_t sent, size_t page_bytes, uint32_t epoch = 1)
-      : harness_(harness), page_bytes_(page_bytes), sessions_(store_), resolver_(keys_) {
+      : harness_(harness), page_bytes_(page_bytes), epoch_(epoch), sessions_(store_), resolver_(keys_) {
     EXPECT_TRUE(sessions_.SetDek(TestDek()) && store_.SetDek(TestDek()));
     PeerSigningKeyRecord key;
     key.signing_public_key_b64 =
@@ -815,7 +815,7 @@ public:
     ask.requester_identity_value = harness.local_account_id;
     ask.requester_account_id = harness.local_account_id;
     ask.channel = harness.channel;
-    ask.session_epoch = 1;
+    ask.session_epoch = epoch_;
     ask.min_sender_seq = seq;
     ask.max_sender_seq = seq;
     const auto answer = FetchChatHistory(ask);
@@ -827,6 +827,7 @@ public:
 private:
   const SyncTestHarness& harness_;
   size_t page_bytes_;
+  uint32_t epoch_;
   std::string thread_id_;
   InMemoryConversationStore store_;
   InMemoryPeerSessions sessions_;
@@ -1532,6 +1533,172 @@ TEST(ChatSyncTest, ARelaysPageEndsNoGap) {
   ASSERT_TRUE(repaired) << repaired.error().message;
   EXPECT_FALSE(repaired->empty_gap_closed);
   EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Gap);
+}
+
+namespace {
+
+/** Our ask for the peer's messages `from` to `to` of `epoch`, upwards. */
+ChatHistoryRequest AskOf(const SyncTestHarness& harness, const uint32_t epoch, const uint64_t from, const uint64_t to) {
+  ChatHistoryRequest request;
+  request.requester_identity_kind = "account";
+  request.requester_identity_value = harness.local_account_id;
+  request.peer_identity_kind = "account";
+  request.peer_identity_value = "account:peer";
+  request.channel = ThreadChannel::E2e;
+  request.session_epoch = epoch;
+  request.min_sender_seq = from;
+  request.max_sender_seq = to;
+  request.limit = 10;
+  return request;
+}
+
+/** One page of `request`, taken in. */
+Roe<ChatSyncResult> Fetch(SyncTestHarness& harness, const ChatHistoryRequest& request) {
+  auto promise = std::make_shared<std::promise<Roe<ChatSyncResult>>>();
+  auto future = promise->get_future();
+  harness.sync.FetchChatTargetMessagesAsync(harness.thread.id, request, [promise](Roe<ChatSyncResult> value) {
+    try {
+      promise->set_value(std::move(value));
+    } catch (const std::future_error&) {
+    }
+  });
+  if (future.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
+    return Error("no answer");
+  }
+  return future.get();
+}
+
+/** A chat of ours that followed the peer to epoch 2 on its message 3; the first two of that epoch never went out. */
+struct StartOfAnEpoch {
+  explicit StartOfAnEpoch(const std::string& suffix) : harness(suffix) {
+    harness.sync.SetPeerHistoryClient(peer);
+    peer->Mark(1, MessageDelivery::Failed);
+    peer->Mark(2, MessageDelivery::Failed);
+    EXPECT_TRUE(peer->SendTo(harness, 3));
+    EXPECT_EQ(harness.store.GetChatTargetSessionEpoch(harness.thread.id).valueOr(0), 2u);
+    EXPECT_EQ(State().phase, PeerSyncPhase::Gap);
+    peer->asks.clear();
+  }
+  PeerSyncState State() const { return harness.store.GetPeerSyncState(harness.thread.id, 2).value(); }
+
+  SyncTestHarness harness;
+  std::shared_ptr<AnsweringPeer> peer = std::make_shared<AnsweringPeer>(harness, 4, kWholePage, 2);
+};
+
+} // namespace
+
+// The sender's device, asked from 1 to the first message held of an epoch followed, gives that one and none before it.
+TEST(ChatSyncTest, TheSendersDeviceSaysThatNothingCameBeforeTheFirstOfAnEpoch) {
+  StartOfAnEpoch chat("start_own_word");
+  const auto repaired = chat.harness.sync.RetryGapSync(chat.harness.thread.id);
+  ASSERT_TRUE(repaired) << repaired.error().message;
+  EXPECT_TRUE(repaired->empty_gap_closed);
+  EXPECT_EQ(chat.State().phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(chat.State().contiguous_peer_seq, 3u);
+  ASSERT_EQ(chat.peer->asks.size(), 1u);
+  EXPECT_EQ(chat.peer->asks[0].min_sender_seq, std::optional<uint64_t>(1));
+  EXPECT_EQ(chat.peer->asks[0].max_sender_seq, std::optional<uint64_t>(3));
+
+  chat.peer->Mark(2, MessageDelivery::Relayed); // it goes out after all
+  EXPECT_TRUE(chat.peer->SendTo(chat.harness, 2));
+  EXPECT_EQ(HeldSeqs(chat.harness), (std::vector<uint64_t>{2, 3}));
+  EXPECT_EQ(chat.State().phase, PeerSyncPhase::Ok);
+}
+
+// One of them in the answer is taken; what is before that one is asked for the next time.
+TEST(ChatSyncTest, AnAnswerWithOneOfTheFirstOfAnEpochTakesItAndLeavesTheRest) {
+  StartOfAnEpoch chat("start_one_of_them");
+  chat.peer->Mark(2, MessageDelivery::Relayed);
+  ASSERT_TRUE(chat.harness.sync.RetryGapSync(chat.harness.thread.id));
+  EXPECT_EQ(HeldSeqs(chat.harness), (std::vector<uint64_t>{2, 3}));
+  EXPECT_EQ(chat.State().phase, PeerSyncPhase::Gap);
+  ASSERT_TRUE(chat.harness.sync.RetryGapSync(chat.harness.thread.id));
+  EXPECT_EQ(chat.State().phase, PeerSyncPhase::Ok);
+
+  StartOfAnEpoch whole("start_all_of_them");
+  whole.peer->Mark(1, MessageDelivery::Relayed);
+  whole.peer->Mark(2, MessageDelivery::Relayed);
+  ASSERT_TRUE(whole.harness.sync.RetryGapSync(whole.harness.thread.id));
+  EXPECT_EQ(HeldSeqs(whole.harness), SeqsFromTo(1, 3));
+  EXPECT_EQ(whole.State().phase, PeerSyncPhase::Ok);
+}
+
+TEST(ChatSyncTest, NoOtherWordEndsTheGapAtTheStartOfAnEpoch) {
+  const struct {
+    const char* what;
+    std::function<void(StartOfAnEpoch&, ChatHistoryResponse&)> change;
+  } rows[] = {
+      {"who answered is not said", [](auto&, auto& page) { page.answered_by.clear(); }},
+      {"another device answered", [](auto&, auto& page) { page.answered_by = "12D3KooWOther"; }},
+      {"messages of it did not read", [](auto&, auto& page) { page.left_out = true; }},
+      {"nothing in it", [](auto&, auto& page) { page.messages.clear(); }},
+      {"it begins after the first held",
+       [](auto& chat, auto& page) { page.messages = {chat.harness.MakePeerEnvelope(4, "four", 2)}; }},
+      {"changed after signing", [](auto&, auto& page) { ++page.messages.front().timestamp; }},
+  };
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.what);
+    StartOfAnEpoch chat("start_no_word");
+    chat.peer->on_page = [&](ChatHistoryResponse& page) { row.change(chat, page); };
+    const auto repaired = chat.harness.sync.RetryGapSync(chat.harness.thread.id);
+    ASSERT_TRUE(repaired) << repaired.error().message;
+    EXPECT_FALSE(repaired->empty_gap_closed);
+    EXPECT_EQ(chat.State().phase, PeerSyncPhase::Gap);
+    EXPECT_EQ(chat.State().contiguous_peer_seq, 0u);
+  }
+}
+
+// An ask that does not read up from 1 says nothing of what is before its first message.
+TEST(ChatSyncTest, AnAskThatDoesNotBeginAtOneEndsNoGapAtTheStartOfAnEpoch) {
+  const struct {
+    const char* what;
+    uint64_t from;
+    const char* order;
+  } rows[] = {{"from 2", 2, "asc"}, {"newest first", 1, "desc"}};
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.what);
+    StartOfAnEpoch chat("start_other_ask");
+    ChatHistoryRequest request = AskOf(chat.harness, 2, row.from, 3);
+    request.order = row.order;
+    const auto answered = Fetch(chat.harness, request);
+    ASSERT_TRUE(answered) << answered.error().message;
+    ASSERT_EQ(chat.peer->asks.size(), 1u);
+    EXPECT_FALSE(answered->empty_gap_closed);
+    EXPECT_EQ(chat.State().phase, PeerSyncPhase::Gap);
+    EXPECT_EQ(chat.State().contiguous_peer_seq, 0u);
+  }
+}
+
+// Below a floor the numbers are the cleared ones, and what is missing above it is not at the start, also when the
+// chat's own beginning never came before it was cleared.
+TEST(ChatSyncTest, AnAskFromOneEndsNoGapAboveAFloor) {
+  for (const bool deleted : {false, true}) {
+    SCOPED_TRACE(deleted ? "deleted" : "cleared");
+    SyncTestHarness harness("start_at_floor");
+    const auto peer = std::make_shared<AnsweringPeer>(harness, 7, kWholePage);
+    harness.sync.SetPeerHistoryClient(peer);
+    for (uint64_t seq = 3; seq <= 4; ++seq) {
+      ASSERT_TRUE(peer->SendTo(harness, seq));
+    }
+    if (deleted) {
+      const DirectChatTarget target = DirectChatTargetOf(harness.thread);
+      ASSERT_TRUE(harness.store.DeleteThread(harness.thread.id));
+      harness.thread = harness.store.FindOrCreateDirectThread(target, "contact-peer", "Peer").value();
+    } else {
+      ASSERT_TRUE(harness.store.ClearMessages(harness.thread.id, ClearMessagesOptions{}));
+    }
+    ASSERT_TRUE(peer->SendTo(harness, 7));
+    const auto state = [&] { return harness.store.GetPeerSyncState(harness.thread.id, 1).value(); };
+    ASSERT_EQ(state().history_floor_seq, 4u);
+    ASSERT_EQ(state().phase, PeerSyncPhase::Gap);
+    for (uint64_t seq = 1; seq <= 6; ++seq) {
+      peer->Mark(seq, MessageDelivery::Failed);
+    }
+    const auto answered = Fetch(harness, AskOf(harness, 1, 1, 7));
+    ASSERT_TRUE(answered) << answered.error().message;
+    EXPECT_FALSE(answered->empty_gap_closed);
+    EXPECT_EQ(state().phase, PeerSyncPhase::Gap);
+  }
 }
 
 // A chat cleared here up to 4 in which 7 came first: 5 and 6 are missing. Opening it asks from the last one cleared,

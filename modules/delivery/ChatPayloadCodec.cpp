@@ -761,12 +761,25 @@ std::string ChatPayloadCodec::BuildPayloadJson(const ThreadMessage& message) {
   return PayloadJsonForMessage(message);
 }
 
-std::optional<std::string> WithdrawnBy(const ThreadMessage& row) {
+namespace {
+
+/** The message `row` is about, when it is an annotation of `type`. */
+std::optional<std::string> TargetOf(const ThreadMessage& row, const std::string_view type) {
   if (row.content_type != ChatContentType::Annotation || !row.target_message_id) {
     return std::nullopt;
   }
   const auto fields = ChatPayloadCodec::DecodeAnnotationJson(row.payload_json);
-  return fields && fields->annotation_type == kAnnotationTypeRetract ? row.target_message_id : std::nullopt;
+  return fields && fields->annotation_type == type ? row.target_message_id : std::nullopt;
+}
+
+} // namespace
+
+std::optional<std::string> WithdrawnBy(const ThreadMessage& row) {
+  return TargetOf(row, kAnnotationTypeRetract);
+}
+
+std::optional<std::string> EditedBy(const ThreadMessage& row) {
+  return TargetOf(row, kAnnotationTypeEdit);
 }
 
 } // namespace pp::delivery

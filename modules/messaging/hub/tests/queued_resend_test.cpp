@@ -32,6 +32,7 @@
 
 #include "common/Utilities.h"
 #include "delivery/types/RelayStreamKey.h"
+#include "delivery/types/ReactionTypes.h"
 #include "core/directory/DirectoryCodecs.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
@@ -910,6 +911,59 @@ TEST_F(MissingMessagesTest, AGapIsAskedForOnceAndEndsAsThePersonSays) {
   Take(7);
   EXPECT_EQ(State().contiguous_peer_seq, 7u);
   EXPECT_EQ(Asked().size(), 1u);
+}
+
+// Our chat started over, and what goes out first in the new epoch, a reaction over the cap, is not made: the other side
+// follows on our first message, with nothing missing before it.
+TEST_F(MissingMessagesTest, NothingIsMissingToTheOtherSideOfAChatStartedOver) {
+  const std::string& chat = private_chat_.id;
+  Side bob(0x40, bob_);
+  auto own_card = mesh_->OwnAccountCards().Card(util::NowUnixMs());
+  ASSERT_TRUE(own_card) << own_card.error().message;
+  const std::string me = identity_.Get()->account_id;
+  bob.cards[me] = *own_card;
+  DirectChatTarget target = DirectChatTargetOf(private_chat_);
+  target.peer_identity_value = me;
+  const std::string bobs_chat = bob.store->FindOrCreateDirectThread(target, "", "Alice").value().id;
+  PeerSessionRecord session;
+  session.key = E2eRelayPayloadCodec::ChatTargetFromThread(target);
+  session.session_epoch = 1;
+  session.master_psk_b64 = Base64Encode(master_);
+  session.psk_verified_at = 1;
+  ASSERT_TRUE(bob.psk->Save(session));
+  size_t read = 0;
+  const auto bob_reads_all = [&] {
+    Drain();
+    const std::vector<RelayEnvelope> sent = relay_->Sent();
+    for (; read < sent.size(); ++read) {
+      const RelayReceiveOutcome outcome = bob.Receive(sent[read]);
+      EXPECT_TRUE(outcome.persisted) << read;
+      EXPECT_FALSE(outcome.opened_gap) << read;
+    }
+  };
+  const auto react = [&](const std::string& target_id) {
+    SendRelayOptions options;
+    options.content_type = ChatContentType::Annotation;
+    options.payload_json = BuildReactionPayloadJson(kAnnotationTypeReaction, target_id, "👍");
+    return mesh_->SendUserMessage(chat, "👍", options);
+  };
+  const auto before = mesh_->SendUserMessage(chat, "before", {});
+  ASSERT_TRUE(before) << before.error().message;
+  for (size_t i = 0; i < kMaxAnnotationsPerTarget; ++i) {
+    ASSERT_TRUE(react(before->id));
+  }
+  bob_reads_all();
+
+  ASSERT_TRUE(mesh_->StartNewSecureChat(chat));
+  EXPECT_FALSE(react(before->id)) << "over the cap";
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, "after", {}));
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, "and on", {}));
+  bob_reads_all();
+
+  EXPECT_EQ(bob.store->GetChatTargetSessionEpoch(bobs_chat).valueOr(0), 2u);
+  const PeerSyncState state = bob.store->GetPeerSyncState(bobs_chat, 2).value();
+  EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(state.contiguous_peer_seq, 2u);
 }
 
 // The messages of one gap come in whatever order: the one that opened it asked for all of them.

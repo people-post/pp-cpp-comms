@@ -116,21 +116,40 @@ bool ChatSyncWorkflow::PassesEmptyGapGuard(const std::string& thread_id, const u
   return rows->empty();
 }
 
+bool ChatSyncWorkflow::FromItsOwnDevice(const Thread& thread, const ChatHistoryResponse& page,
+                                        const RelayEnvelope& envelope) const {
+  return OfPeersNumbering(thread, page.session_epoch, envelope) &&
+         receive_pipeline_.SignedByDevice(envelope, page.answered_by);
+}
+
+bool ChatSyncWorkflow::CloseIfNoneBefore(const Thread& thread, const ChatHistoryRequest& request,
+                                         const ChatHistoryResponse& page, const RelayEnvelope& first) {
+  if (request.min_sender_seq != uint64_t{1} || request.order != "asc" || first.sender_seq <= 1) {
+    return false;
+  }
+  const auto state = store_.GetPeerSyncState(thread.id, page.session_epoch);
+  if (!state || state->phase != PeerSyncPhase::Gap ||
+      std::max(state->contiguous_peer_seq, state->history_floor_seq) != 0 ||
+      state->loaded_min_seq != first.sender_seq || !FromItsOwnDevice(thread, page, first)) {
+    return false;
+  }
+  auto closed = receive_pipeline_.Timeline().CloseBetween(thread.id, page.session_epoch, chat_sync::SeqOwner(thread), 0,
+                                                          first.sender_seq);
+  return closed && *closed;
+}
+
 bool ChatSyncWorkflow::CloseIfNoneBetween(const Thread& thread, const ChatHistoryResponse& page,
                                           const RelayEnvelope& below, const RelayEnvelope& above) {
   if (above.sender_seq <= below.sender_seq + 1) {
     return false;
   }
-  const auto its_own = [&](const RelayEnvelope& envelope) {
-    return OfPeersNumbering(thread, page.session_epoch, envelope) &&
-           receive_pipeline_.SignedByDevice(envelope, page.answered_by);
-  };
   const auto state = store_.GetPeerSyncState(thread.id, page.session_epoch);
   if (!state || state->phase == PeerSyncPhase::Compromised) {
     return false;
   }
   const uint64_t run = std::max(state->contiguous_peer_seq, state->history_floor_seq);
-  if (run < below.sender_seq || run + 1 >= above.sender_seq || !its_own(below) || !its_own(above)) {
+  if (run < below.sender_seq || run + 1 >= above.sender_seq || !FromItsOwnDevice(thread, page, below) ||
+      !FromItsOwnDevice(thread, page, above)) {
     return false;
   }
   auto closed = receive_pipeline_.Timeline().CloseBetween(thread.id, page.session_epoch, chat_sync::SeqOwner(thread),
@@ -175,7 +194,8 @@ Roe<ChatSyncWorkflow::SyncPage> ChatSyncWorkflow::IngestHistoryResponse(const st
     if (taken++ >= cap) {
       break;
     }
-    if (says_what_is_not && before && CloseIfNoneBetween(**thread, response, *before, envelope)) {
+    if (says_what_is_not && (before ? CloseIfNoneBetween(**thread, response, *before, envelope)
+                                    : CloseIfNoneBefore(**thread, request, response, envelope))) {
       result.empty_gap_closed = true;
     }
     before = &envelope;

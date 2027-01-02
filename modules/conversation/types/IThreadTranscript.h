@@ -210,8 +210,9 @@ public:
    * here, while the relay may still hold its record (kRemovedMessageIdKeepMs): such a message has no row left for
    * HasMessageId to find, so a copy that comes again — a mailbox read from its start, a sibling's sent copy, a peer's
    * history — would be new. The same for a message a row of that chat withdrew (WithdrawnBy), whether it had come or
-   * not: it stays withdrawn. Per sender: a message id is its sender's, so one contact's ids never drop another's
-   * message, and a withdrawal is kept under who sent it; `sender` as a row holds it, an Account ID or
+   * not: it stays withdrawn; in a private chat also for one a row edited (EditedBy), which would come with the words
+   * from before the edit. Per sender: a message id is its sender's, so one contact's ids never drop another's message,
+   * and what a row names is kept under who sent that row; `sender` as a row holds it, an Account ID or
    * kLocalSelfContactId (RemovedMessageSender). A store that keeps none: never.
    */
   virtual Roe<bool> WasMessageRemoved(const std::string& sender, const std::string& message_id) const {
@@ -221,8 +222,8 @@ public:
   }
   /**
    * Clears the chat's rows. A store that answers WasMessageRemoved remembers their ids first, and the ids they withdrew
-   * (a chat with a peer or a group); it refuses to store a remembered id again. A private chat's floor rises
-   * (IThreadSync::GetPeerSyncState).
+   * or edited as said there (a chat with a peer or a group); it refuses to store a remembered id again. A private
+   * chat's floor rises, with the digests of what was removed (IThreadSync::GetPeerSyncState, GetRemovedAtSeq).
    */
   virtual Roe<void> ClearMessages(const std::string& thread_id, const ClearMessagesOptions& options) = 0;
   virtual Roe<std::vector<ThreadMessage>> ExportMessagesUpTo(
