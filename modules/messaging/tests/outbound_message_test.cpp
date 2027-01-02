@@ -24,6 +24,7 @@
 #include "delivery/types/MessageKinds.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include "messaging/types/Names.h"
 
@@ -192,6 +193,37 @@ TEST_F(OutboundMessageTest, TheRowAndTheReactionCap) {
       AppendOutboundMessage(*alice_->store, *alice_->store,
                             NewOutboundMessage(thread.id, "x", EditSendOptions("msg-1", "x", "ed", 7), "id", 1)))
       << "nor an edit";
+}
+
+/** A chat whose next number is `next`. */
+struct NumbersFrom final : IChatTargets {
+  explicit NumbersFrom(const uint64_t first) : next(first) {}
+  Roe<uint64_t> AllocateSenderSeq(const std::string&) override { return next++; }
+  Roe<uint32_t> GetChatTargetSessionEpoch(const std::string&) const override { return 1u; }
+  uint64_t next;
+};
+
+// Our numbers have the same top as a peer's: the message that would need one past it is not made.
+TEST_F(OutboundMessageTest, NoMessageOfOursIsNumberedPastTheHighest) {
+  const Thread thread = alice_->DirectThreadTo(*bob_, ThreadChannel::E2e);
+  NumbersFrom numbers(kMaxSenderSeq);
+  const auto send = [&](const std::string& id) {
+    return AppendOutboundMessage(numbers, *alice_->store, NewOutboundMessage(thread.id, "x", {}, id, 1));
+  };
+  const auto last = send("last");
+  ASSERT_TRUE(last) << last.error().message;
+  EXPECT_EQ(last->sender_seq, std::optional<uint64_t>(kMaxSenderSeq));
+  const auto over = send("over");
+  ASSERT_FALSE(over);
+  EXPECT_EQ(over.error().message, "This chat cannot number another message — start over to go on");
+  EXPECT_FALSE(alice_->store->GetMessage(thread.id, "over")->has_value());
+
+  for (const uint64_t seq : {uint64_t{1}, kMaxSenderSeq}) {
+    EXPECT_TRUE(CheckOwnNumber(seq));
+  }
+  for (const uint64_t seq : {uint64_t{0}, kMaxSenderSeq + 1, std::numeric_limits<uint64_t>::max()}) {
+    EXPECT_FALSE(CheckOwnNumber(seq));
+  }
 }
 
 // Our edit: it goes out as an `edit` annotation with the id and send time fixed at the tap, numbered and queued as any

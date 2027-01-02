@@ -249,6 +249,50 @@ TEST(ChatHistoryResponderTest, APageGoesOutInTheOrderItIsTaken) {
   }
 }
 
+// A private chat's page has what went out: not a message that failed, nor one still waiting. It is as full as there are
+// such messages for it. A public chat's has every one.
+TEST(ChatHistoryResponderTest, APrivateChatsPageHasWhatWentOut) {
+  using Seq = std::optional<uint64_t>;
+  const struct {
+    std::string asked;
+    std::string order;
+    Seq min;
+    Seq max;
+    std::vector<uint64_t> served; // ten a page at the most
+    bool has_more;
+  } rows[] = {
+      {"oldest first", "asc", 1, {}, {1, 4, 5, 6, 7, 8, 9, 10, 12, 13}, true},
+      {"on from there", "asc", 13, {}, {13, 14}, false},
+      {"a range", "asc", 1, 5, {1, 4, 5}, false},
+      {"between two", "asc", 1, 4, {1, 4}, false},
+      {"the newest", "desc", {}, {}, {4, 5, 6, 7, 8, 9, 10, 12, 13, 14}, true},
+      {"older than a number", "desc", {}, 11, {10, 9, 8, 7, 6, 5, 4, 1}, false},
+  };
+  ResponderHarness chat("went_out");
+  ResponderHarness open("went_out_public", ThreadChannel::E2ePublic);
+  for (ResponderHarness* harness : {&chat, &open}) {
+    for (uint64_t seq = 1; seq <= 15; ++seq) {
+      harness->SeedOutbound(seq, "text");
+    }
+    for (const auto& [seq, delivery] :
+         {std::pair{2, MessageDelivery::Failed}, std::pair{3, MessageDelivery::Pending},
+          std::pair{11, MessageDelivery::Failed}, std::pair{15, MessageDelivery::Pending}}) {
+      ASSERT_TRUE(harness->store.UpdateMessageDelivery(harness->thread.id, "out-" + std::to_string(seq), delivery,
+                                                       std::nullopt, false));
+    }
+  }
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.asked);
+    const ChatHistoryRequest request = chat.SignedRequest(util::NowUnixMs(), row.order, row.min, row.max);
+    const auto page = chat.Serve(request, request.requester_peer_id);
+    ASSERT_TRUE(page) << page.error().message;
+    EXPECT_EQ(SeqsOf(*page), row.served);
+    EXPECT_EQ(page->has_more, row.has_more);
+  }
+  const ChatHistoryRequest request = open.SignedRequest(util::NowUnixMs(), "asc", 1, 5);
+  EXPECT_EQ(SeqsOf(open.Serve(request, request.requester_peer_id).value()), (std::vector<uint64_t>{1, 2, 3, 4, 5}));
+}
+
 // A page ends before the message that would take it past what its channel takes, and the next one starts there: what a
 // requester asks from a page's end on brings every message, whichever way it asks.
 TEST(ChatHistoryResponderTest, APageStaysWithinItsBytesAndTheNextGoesOnFromIt) {

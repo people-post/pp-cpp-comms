@@ -56,6 +56,13 @@ struct ChatHistoryResponse {
   std::vector<RelayEnvelope> messages;
   bool has_more = false;
   ChatHistoryCursor cursor;
+  /**
+   * Said by who carried the answer here, never by the answer (not on the wire): the PeerId of the device at the other
+   * end of the link it came over. Empty: a relay's answer, or a carrier that does not say.
+   */
+  std::string answered_by;
+  /** Said by who read the answer (not on the wire): it had messages that did not read, which `messages` leaves out. */
+  bool left_out = false;
 };
 
 } // namespace pp::delivery

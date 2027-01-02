@@ -343,6 +343,11 @@ public:
   void SyncWithPeer(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
   /** Gap banner retry (async on IO thread). */
   void RetryGapSync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
+  /**
+   * The gap banner's other choice: the person goes on without the messages a private chat is missing
+   * (ThreadTimelineIngest::EndGap). Nothing for a chat in no gap.
+   */
+  Roe<void> ContinueWithoutMissing(const std::string& thread_id);
   /** Epoch-only bump to recover from compromised state. */
   Roe<uint32_t> StartNewSecureChat(const std::string& thread_id);
   /** Rotate PSK, bump epoch, return OOB bundle JSON. */
@@ -528,6 +533,8 @@ private:
   void MarkGroupMemberMissed(const std::string& group_id, const std::string& member);
   void NotifyGroupMembersMissed(const std::string& thread_id, const std::string& message_id);
   void MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope);
+  /** A row holds the number before `envelope`'s, of the same numbering. */
+  bool HeldBefore(const std::string& thread_id, const RelayEnvelope& envelope) const;
   void RunSyncOnIo(const std::string& thread_id, std::function<void(std::function<void(Roe<ChatSyncResult>)>)> task,
                    std::function<void(Roe<ChatSyncResult>)> on_complete);
   bool IsE2ePrivateThread(const std::string& thread_id) const;

@@ -233,6 +233,7 @@ TEST_F(AmpChatHistoryTransportTest, FetchHistoryRoundTrip) {
   ASSERT_EQ(response->messages.size(), 2u);
   EXPECT_EQ(response->messages[0].sender_seq, 1u);
   EXPECT_EQ(response->messages[1].sender_seq, 2u);
+  EXPECT_EQ(response->answered_by, mesh_->peer_id_b) << "the other end of the link";
 }
 
 // Long messages come page by page, each page one the channel takes.

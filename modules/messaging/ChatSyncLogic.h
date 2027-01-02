@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,7 +38,7 @@ std::optional<uint64_t> TailMinSeq(const PeerSyncState& state);
 std::optional<SeqRange> KnownGap(const PeerSyncState& state);
 
 /**
- * A gap repair's range: above the history floor and at most kMaxGapRepairSeqSpan long (the rest
+ * A public chat's gap repair's range: above the history floor and at most kMaxGapRepairSeqSpan long (the rest
  * comes on the next repair); none when nothing above the floor is missing.
  */
 std::optional<SeqRange> ClampGapRange(uint64_t gap_min, uint64_t gap_max, uint64_t history_floor_seq);
@@ -59,17 +60,46 @@ size_t HistoryResponseCap(const ChatHistoryRequest& request);
 void PutInOrder(std::vector<RelayEnvelope>& messages, bool older);
 
 /**
- * Where a sync that goes up from a number asks on after a page: past the contiguous run. None when the answer has no
- * more, the range is done, the page left one missing below the newest it brought (no upper bound: the gap is its own
- * ask), or the run did not get past the lower bound: an answerer that always has more without bringing what was asked
- * for is asked once.
+ * Where a public chat's sync that goes up from a number asks on after a page: past the contiguous run. None when the
+ * answer has no more, the range is done, the page left one missing below the newest it brought (no upper bound: the gap
+ * is its own ask), or the run did not get past the lower bound: an answerer that always has more without bringing what
+ * was asked for is asked once.
  */
 std::optional<uint64_t> NextPageMin(const ChatHistoryRequest& request, const PeerSyncState& state, bool has_more);
 
 /** The request reaches below the oldest loaded message: older rows it brings are wanted. */
 bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncState& state);
 
-/** The peer has nothing in [min, max] (it answered empty and has nothing after): close it. */
+/** What is missing of a private chat's numbers between two held: asked for with both, which the answer then has too. */
+struct Hole {
+  /** The nearest number held before it, or the floor. */
+  uint64_t below = 0;
+  /** The nearest number held after it; none: nothing after it is held yet. */
+  std::optional<uint64_t> above;
+  bool operator==(const Hole&) const = default;
+};
+
+/** The numbers held from `first` on, oldest first, at most `limit`. */
+using HeldFrom = std::function<std::vector<uint64_t>(uint64_t first, size_t limit)>;
+/** The newest number held up to `last`; none: nothing is. */
+using HeldUpTo = std::function<std::optional<uint64_t>(uint64_t last)>;
+
+/**
+ * A private chat's first hole past `from` (0: past its run), while it is in Gap. Not past the first kMaxRowsPassed rows
+ * held after that: the next sync goes on.
+ */
+std::optional<Hole> NextHole(const PeerSyncState& state, uint64_t from, const HeldFrom& held,
+                             const HeldUpTo& held_up_to);
+inline constexpr size_t kMaxRowsPassed = 1000;
+
+/**
+ * Where a private chat's sync asks on after a page that ended with `last`: from that message on, so that the next page
+ * says what follows it; past it when the page brought nothing after where it was asked from. None when there is no
+ * more.
+ */
+std::optional<uint64_t> AskOnFrom(const ChatHistoryRequest& request, uint64_t last, bool has_more);
+
+/** A public chat's peer has nothing in [min, max] (it answered empty and has nothing after): close it. */
 void CloseEmptyGap(PeerSyncState& state, uint64_t min_seq, uint64_t max_seq);
 
 } // namespace chat_sync

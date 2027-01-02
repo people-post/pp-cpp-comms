@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -34,6 +35,8 @@ struct TimelineCopy {
   std::string seq_owner;
   /** The sending device's numbering (delivery's CopyNumbering): empty for the account's. */
   std::string numbering;
+  /** Of a private chat: one run of numbers, whose rows say what is held (E2eIngestClassifier). */
+  bool private_chat = false;
 };
 
 /** Where a copy's message was filed: not at all, as the chat's newest row, or in its number's place among older rows. */
@@ -53,6 +56,14 @@ void CloseRefusedSeq(PeerSyncState& state, uint64_t seq);
  * changed.
  */
 bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>& stored);
+
+/** The numbers rows hold of one numbering, from `first` up, at most `limit`. */
+using HeldFrom = std::function<std::vector<uint64_t>(uint64_t first, size_t limit)>;
+/**
+ * A private chat's run moved on through the numbers held after it, read a page of rows at a time, and its phase set by
+ * where it ends: Gap while the newest loaded message is past it.
+ */
+void AdvanceThroughHeld(PeerSyncState& state, const HeldFrom& held);
 
 } // namespace thread_timeline
 
@@ -95,19 +106,21 @@ public:
   PeerSyncState GroupSyncState(const TimelineCopy& copy) const;
 
   /**
-   * The copy's place in its numbering (E2eIngestClassifier), checked in its sender's replay window: `strict` for a
-   * private chat, `authorized_older_backfill` for history asked for below the tail. A copy whose message is stored by
-   * now (another copy's turn came first) is a duplicate.
+   * The copy's place in its numbering (E2eIngestClassifier), checked in its sender's replay window or, in a private
+   * chat, against the rows held; `authorized_older_backfill` for history asked for below the tail. A copy whose message
+   * is stored by now (another copy's turn came first) is a duplicate.
    */
   IngestClassifierResult Classify(const TimelineCopy& copy, const PeerSyncState& sync_state, uint32_t chat_target_epoch,
-                                  bool strict, bool authorized_older_backfill);
+                                  bool authorized_older_backfill);
 
   /** A private chat's numbering latches compromised (until a rotate or the pause). */
   void LatchCompromised(const TimelineCopy& copy, const IngestClassifierResult& classified);
   /**
    * A message refused after its sender verified (a membership or control that did not apply, the annotation cap, a
    * psk_rotate refused): its seq is consumed — closed as empty in its numbering's sync state — so sync never stalls on
-   * it. Not at an epoch advance: the epoch moves with a stored message only.
+   * it. Not at an epoch advance: the epoch moves with a stored message only. In a private chat no list of closed
+   * numbers is kept: the run moves past the next number in turn; one further ahead leaves a gap, and is refused again
+   * in its turn when the gap's repair brings it; one the run is past changes nothing.
    */
   void ConsumeRefusedSeq(const TimelineCopy& copy, const IngestClassifierResult& classified);
   /**
@@ -130,9 +143,25 @@ public:
   /**
    * A newer app's copy at the epoch the pair is at: unless a row holds its seq, the seq is closed as empty (a genuine
    * message there would still be taken as a late fill) and the tail moves through it and whatever was held after it, so
-   * the thread leaves Gap and no repair asks for it again.
+   * the thread leaves Gap and no repair asks for it again. In a private chat only the next number in turn is: no
+   * signature vouches for such a copy's number, so one further ahead, or a first one, is left for its turn.
    */
   void CloseNewerSeq(const TimelineCopy& copy);
+
+  /**
+   * In a private chat, two messages that the sending device holds next to each other, as it said itself: it has none
+   * between them, so a run that stands from `below` to before `above` moves to just before `above`, and on through what
+   * is held. Whether it moved. The caller checked who signed both and who gave them. Takes the turn itself, as
+   * UpdateSyncState does.
+   */
+  Roe<bool> CloseBetween(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
+                         uint64_t below, uint64_t above);
+  /**
+   * The person goes on without what is missing: a private chat's run moves to the newest loaded message and its gap is
+   * over. A missing message that comes all the same is taken as a late one. Nothing for a chat in no gap. Takes the
+   * turn itself.
+   */
+  Roe<void> EndGap(const std::string& thread_id, uint32_t session_epoch);
 
   /**
    * A sync state changed outside a copy's ingest (history sync closing an empty gap, or moving the tail through rows
@@ -172,6 +201,9 @@ private:
                                              const IngestClassifierResult& classified) const;
   /** `persisted` may go before `next`: what it would move, `next` and every row after it, just came too. */
   bool MovesOnlyWhatJustCame(const ThreadMessage& persisted, const ThreadMessage& next) const;
+  /** The numbers held of a numbering (thread_timeline::HeldFrom). */
+  thread_timeline::HeldFrom HeldOf(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
+                                   const std::string& sender_device) const;
   ReplayWindow& ReplayWindowFor(const std::string& thread_id, uint32_t session_epoch, const std::string& sender);
   /** A copy not stored: its window goes (rebuilt from the stored tail on the next copy). */
   void ForgetWindow(const TimelineCopy& copy);

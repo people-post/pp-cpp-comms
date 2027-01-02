@@ -5,8 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
+#include <set>
 #include <vector>
 #include "messaging/types/Names.h"
 
@@ -111,6 +113,108 @@ TEST(ChatSyncLogicTest, TheNextPageStartsPastTheRunThePageMoved) {
   request.min_sender_seq = 10;
   request.max_sender_seq = 30;
   EXPECT_EQ(chat_sync::NextPageMin(request, state, true), std::nullopt) << "the page did not move the run";
+}
+
+/** The holes of a private chat holding `held`, found one after another as a sync finds them. */
+std::vector<chat_sync::Hole> HolesOf(const std::set<uint64_t>& held, const PeerSyncState& state,
+                                     size_t* asks = nullptr) {
+  const chat_sync::HeldFrom from = [&](const uint64_t first, const size_t limit) {
+    if (asks) {
+      ++*asks;
+    }
+    std::vector<uint64_t> page;
+    for (auto it = held.lower_bound(first); it != held.end() && page.size() < limit; ++it) {
+      page.push_back(*it);
+    }
+    return page;
+  };
+  const chat_sync::HeldUpTo up_to = [&](const uint64_t last) -> std::optional<uint64_t> {
+    const auto after = held.upper_bound(last);
+    return after == held.begin() ? std::nullopt : std::optional(*std::prev(after));
+  };
+  std::vector<chat_sync::Hole> holes;
+  uint64_t passed = 0;
+  while (const auto hole = chat_sync::NextHole(state, passed, from, up_to)) {
+    holes.push_back(*hole);
+    if (!hole->above) {
+      break;
+    }
+    passed = *hole->above;
+  }
+  return holes;
+}
+
+TEST(ChatSyncLogicTest, APrivateChatsHolesAreNamedByTheirNeighbours) {
+  using chat_sync::Hole;
+  using Holes = std::vector<Hole>;
+  constexpr uint64_t kMost = std::numeric_limits<uint64_t>::max();
+  const struct {
+    const char* what;
+    std::set<uint64_t> held;
+    uint64_t run;
+    uint64_t newest;
+    uint64_t floor;
+    Holes holes;
+  } rows[] = {
+      {"one missing", {1, 3}, 1, 3, 0, {{1, 3}}},
+      {"two holes", {1, 3, 4, 9}, 1, 9, 0, {{1, 3}, {4, 9}}},
+      {"a chat that began at 5", {5, 8}, 5, 8, 0, {{5, 8}}},
+      {"cleared up to 4, then 7", {7}, 4, 7, 4, {{4, 7}}},
+      {"cleared up to 4, the run not written yet", {7}, 0, 7, 4, {{4, 7}}},
+      {"a row still held below what was cleared", {2, 7}, 4, 7, 4, {{4, 7}}},
+      {"a run that went on past a number it does not hold", {1, 5}, 3, 5, 0, {{1, 5}}},
+      {"nothing held below", {7}, 3, 7, 0, {{3, 7}}},
+      {"a newest one known and not held", {1, 2}, 1, 6, 0, {{2, std::nullopt}}},
+      {"a step to the highest number", {1, kMaxSenderSeq}, 1, kMaxSenderSeq, 0, {{1, kMaxSenderSeq}}},
+      {"a step to the type's most", {1, kMost}, 1, kMost, 0, {{1, kMost}}},
+  };
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.what);
+    PeerSyncState state;
+    state.contiguous_peer_seq = row.run;
+    state.loaded_max_seq = row.newest;
+    state.history_floor_seq = row.floor;
+    state.phase = PeerSyncPhase::Gap;
+    size_t asks = 0;
+    EXPECT_EQ(HolesOf(row.held, state, &asks), row.holes);
+    EXPECT_LE(asks, row.holes.size() + 1);
+    state.phase = PeerSyncPhase::Ok;
+    EXPECT_TRUE(HolesOf(row.held, state).empty()) << "in no gap";
+  }
+}
+
+// What is read of the rows to find a hole has an end; one further on is found as the chat's holes before it go.
+TEST(ChatSyncLogicTest, AHoleIsLookedForInABoundedNumberOfRows) {
+  std::set<uint64_t> held;
+  for (uint64_t seq = 3; seq <= 3 + chat_sync::kMaxRowsPassed; ++seq) {
+    held.insert(seq);
+  }
+  held.insert({1, 2 * chat_sync::kMaxRowsPassed});
+  PeerSyncState state;
+  state.contiguous_peer_seq = 1;
+  state.loaded_max_seq = 2 * chat_sync::kMaxRowsPassed;
+  state.phase = PeerSyncPhase::Gap;
+  size_t asks = 0;
+  EXPECT_EQ(HolesOf(held, state, &asks), (std::vector<chat_sync::Hole>{{1, 3}}));
+  EXPECT_LE(asks, 1 + chat_sync::kMaxRowsPassed / 100);
+}
+
+TEST(ChatSyncLogicTest, APrivateChatIsAskedOnFromTheLastMessageOfAPage) {
+  using Seq = std::optional<uint64_t>;
+  ChatHistoryRequest request;
+  request.min_sender_seq = 5;
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 9, true), Seq(9)) << "what follows it is then next to it on one page";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 9, false), std::nullopt) << "no more";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 5, true), Seq(6)) << "a page of that one message";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 4, true), std::nullopt) << "nothing of what was asked for";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 0, true), std::nullopt) << "nothing at all";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, kMaxSenderSeq, true), std::nullopt) << "no number after it";
+  EXPECT_EQ(chat_sync::AskOnFrom(request, std::numeric_limits<uint64_t>::max(), true), std::nullopt);
+  request.max_sender_seq = 11;
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 9, true), Seq(9));
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 10, true), std::nullopt) << "the range is done";
+  request.max_sender_seq = std::numeric_limits<uint64_t>::max();
+  EXPECT_EQ(chat_sync::AskOnFrom(request, 9, true), Seq(9));
 }
 
 TEST(ChatSyncLogicTest, WatermarksMove) {

@@ -44,6 +44,7 @@
 #include "delivery/types/ReactionTypes.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/OutboundMessage.h"
+#include "messaging/ChatSyncLogic.h"
 #include "delivery/CardAhead.h"
 #include "delivery/RelayRecords.h"
 #include "delivery/types/SendRelayOptions.h"
@@ -739,6 +740,9 @@ Roe<void> MeshDeliveryOrchestrator::ResendGroupCopy(const Thread& thread, const 
   auto seq = group_roster_.AllocateMemberSeq(group_id, asker, target.session_epoch, device.peer_id);
   if (!seq) {
     return seq.error();
+  }
+  if (auto within = CheckOwnNumber(*seq); !within) {
+    return within.error();
   }
   target.sender_seq = *seq;
   std::optional<std::vector<uint8_t>> rich_plaintext;
@@ -1715,6 +1719,17 @@ void MeshDeliveryOrchestrator::RetryGapSync(const std::string& thread_id,
       std::move(on_complete));
 }
 
+Roe<void> MeshDeliveryOrchestrator::ContinueWithoutMissing(const std::string& thread_id) {
+  if (!IsE2ePrivateThread(thread_id)) {
+    return Error("Not a private E2E thread");
+  }
+  auto session_epoch = store_.GetChatTargetSessionEpoch(thread_id);
+  if (!session_epoch) {
+    return session_epoch.error();
+  }
+  return receive_pipeline_->Timeline().EndGap(thread_id, *session_epoch);
+}
+
 TrustLevel MeshDeliveryOrchestrator::ResolveThreadTrust(const Thread& thread) const {
   if (thread.participant_contact_ids.empty()) {
     return TrustLevel::Unknown;
@@ -1765,6 +1780,20 @@ void MeshDeliveryOrchestrator::MaybeTailSync(const std::string& thread_id) {
   });
 }
 
+bool MeshDeliveryOrchestrator::HeldBefore(const std::string& thread_id, const RelayEnvelope& envelope) const {
+  auto thread = store_.GetThread(thread_id);
+  if (!thread || !*thread) {
+    return false;
+  }
+  SeqRangeQuery query;
+  query.session_epoch = envelope.session_epoch;
+  query.seq_owner_contact_id = chat_sync::SeqOwner(**thread);
+  query.min_sender_seq = query.max_sender_seq = envelope.sender_seq - 1;
+  query.limit = 1;
+  const auto rows = store_.GetMessagesBySeqRange(thread_id, query);
+  return rows && !rows->empty();
+}
+
 void MeshDeliveryOrchestrator::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
   if (!chat_sync_ || !envelope.session_epoch) {
     return;
@@ -1775,6 +1804,20 @@ void MeshDeliveryOrchestrator::MaybeRepairGap(const std::string& thread_id, cons
   }
   auto sync_state = store_.GetPeerSyncState(thread_id, envelope.session_epoch);
   if (!sync_state || sync_state->phase == PeerSyncPhase::Compromised) {
+    return;
+  }
+  if (envelope.route.channel == ThreadChannel::E2e) {
+    // The whole gap is its own ask. Not for a message that follows one held: it left nothing missing, and what is
+    // missing before those was asked for when they came, and is again when the chat is opened.
+    if (envelope.sender_seq <= sync_state->contiguous_peer_seq || !HeldBefore(thread_id, envelope)) {
+      AppRuntime::PostWorkerNormal([this, thread_id]() {
+        chat_sync_->RetryGapSyncAsync(thread_id, [this](Roe<ChatSyncResult> result) {
+          if (result && on_messages_changed_) {
+            AppRuntime::PostUI([this]() { on_messages_changed_(); });
+          }
+        });
+      });
+    }
     return;
   }
   if (envelope.sender_seq <= sync_state->contiguous_peer_seq + 1) {
@@ -2309,6 +2352,9 @@ Roe<size_t> MeshDeliveryOrchestrator::SendGroupCopies(const Thread& thread, cons
           group_roster_.AllocateMemberSeq(*thread.group_id, member.member_identity, target.session_epoch, device);
       if (!seq) {
         return seq.error();
+      }
+      if (auto within = CheckOwnNumber(*seq); !within) {
+        return within.error();
       }
       target.sender_seq = *seq;
       targets.push_back(std::move(target));

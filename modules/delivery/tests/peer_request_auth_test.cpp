@@ -230,6 +230,42 @@ TEST(PeerRequestAuthTest, AnEpochOutOfRangeIsRefused) {
   EXPECT_FALSE(ChatHistoryResponseFromJson(page));
 }
 
+// Who answered, and whether the page read whole, is said on this side: nothing on the wire says it.
+TEST(PeerRequestAuthTest, APageSaysWhatItLeftOutAndNotWhoAnswered) {
+  ChatHistoryResponse response{.session_epoch = 1};
+  response.answered_by = "12D3KooWPeer";
+  response.left_out = true;
+  Object page = ChatHistoryResponseToJson(response);
+  const std::string wire = pp::common::DumpJson(page);
+  EXPECT_EQ(wire.find("12D3KooWPeer"), std::string::npos) << wire;
+  EXPECT_EQ(wire, pp::common::DumpJson(ChatHistoryResponseToJson(ChatHistoryResponse{.session_epoch = 1})));
+
+  page.set("answered_by", std::string("12D3KooWPeer"));
+  page.set("left_out", true);
+  auto whole = ChatHistoryResponseFromJson(page);
+  ASSERT_TRUE(whole);
+  EXPECT_TRUE(whole->answered_by.empty());
+  EXPECT_FALSE(whole->left_out);
+
+  Object no_envelope;
+  no_envelope.set("message_id", std::string("m"));
+  Object no_record;
+  no_record.set("blob_b64", std::string("%"));
+  Object no_envelope_in_it = no_record;
+  no_envelope_in_it.set("sender_account_id", std::string("account:peer"));
+  no_envelope_in_it.set("stream_id", std::string("s"));
+  no_envelope_in_it.setJsonUInt("index_key", 1);
+  ASSERT_TRUE(ParseRelayInboundRecord(no_envelope_in_it));
+  for (const Value& bad :
+       {Value(std::string("text")), ObjectValue(no_envelope), ObjectValue(no_record), ObjectValue(no_envelope_in_it)}) {
+    page.set("messages", ArrayValue({bad}));
+    auto read = ChatHistoryResponseFromJson(page);
+    ASSERT_TRUE(read);
+    EXPECT_TRUE(read->messages.empty());
+    EXPECT_TRUE(read->left_out);
+  }
+}
+
 TEST(PeerRequestAuthTest, TheUpdateNeededRefusalIsCoded) {
   const Object refusal = UpdateNeededRefusalToJson();
   EXPECT_EQ(pp::common::DumpJson(refusal), R"({"ok":false,"code":"update_needed"})");

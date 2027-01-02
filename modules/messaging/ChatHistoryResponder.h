@@ -31,6 +31,8 @@ public:
    * - what is older than a number (an upper bound alone, newest first) goes out newest first: it joins on to the oldest
    *   message the requester has;
    * - a range (both bounds), or a page asked oldest first, goes out as asked.
+   * A private chat's page leaves out the messages that did not go out from here (failed, or still waiting to). Two
+   * messages next to each other on it are so in the chat: its requester knows that none is between them.
    * The cursor says where the next page starts: after the newest number served when the page went up from a number,
    * before the oldest when it went down.
    *

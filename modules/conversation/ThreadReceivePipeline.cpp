@@ -516,7 +516,8 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
                           .message_id = envelope.message_id,
                           .sender = envelope.sender_contact_id,
                           .seq_owner = seq_owner,
-                          .numbering = numbering};
+                          .numbering = numbering,
+                          .private_chat = envelope.route.channel == ThreadChannel::E2e};
   if (later_epoch_key && IsE2eThreadCompromised(store_, resolved_thread_id)) {
     // Marked or paused since the key was picked: a marked chat follows nobody.
     outcome.decision = IngestDecision::HardReject;
@@ -530,8 +531,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   }
   const uint32_t chat_target_epoch = start->chat_target_epoch;
   const IngestClassifierResult classified =
-      timeline_.Classify(copy, start->sync_state, chat_target_epoch, envelope.route.channel == ThreadChannel::E2e,
-                         authorized_older_backfill);
+      timeline_.Classify(copy, start->sync_state, chat_target_epoch, authorized_older_backfill);
   outcome.decision = classified.decision;
 
   auto apply_out_of_order = [&](IngestDecision decision_label) {
@@ -864,8 +864,8 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
                           .sender = envelope.sender_contact_id,
                           .seq_owner = envelope.sender_contact_id,
                           .numbering = numbering};
-  const IngestClassifierResult classified = timeline_.Classify(
-      copy, timeline_.GroupSyncState(copy), envelope.session_epoch, /*strict=*/false, authorized_older_backfill);
+  const IngestClassifierResult classified =
+      timeline_.Classify(copy, timeline_.GroupSyncState(copy), envelope.session_epoch, authorized_older_backfill);
   outcome.decision = classified.decision;
   if (classified.decision == IngestDecision::SilentDiscard || classified.decision == IngestDecision::BenignDuplicate) {
     return;

@@ -474,6 +474,10 @@ void ConversationsFacade::RetryGapSync(const std::string& thread_id, std::functi
   hub_.MeshMessaging().RetryGapSync(thread_id, std::move(on_done));
 }
 
+Roe<void> ConversationsFacade::ContinueWithoutMissing(const std::string& thread_id) {
+  return hub_.MeshMessaging().ContinueWithoutMissing(thread_id);
+}
+
 Roe<uint32_t> ConversationsFacade::StartNewSecureChat(const std::string& thread_id) {
   return hub_.MeshMessaging().StartNewSecureChat(thread_id);
 }

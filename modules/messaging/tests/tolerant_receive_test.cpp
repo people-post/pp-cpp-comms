@@ -146,11 +146,6 @@ protected:
 
   std::vector<ThreadMessage> Rows() { return store_.GetMessages(thread_.id).value(); }
 
-  static bool Closed(const PeerSyncState& state, const uint64_t seq) {
-    return std::find(state.empty_closed_seqs.begin(), state.empty_closed_seqs.end(), seq) !=
-           state.empty_closed_seqs.end();
-  }
-
   HookedStore store_;
   InMemoryPeerSessions psk_store_{store_};
   InMemoryGroupRosterStore roster_store_{store_};
@@ -217,7 +212,7 @@ ThreadMessage UnknownKind(const std::string& fallback) {
 }
 
 // MK009: an unknown kind without a fallback is no line — nothing stored, nothing to count, preview or notify; its seq
-// is closed as empty, so the next message is contiguous and a resend in this private chat is dropped again, not a
+// is consumed, so the next message is contiguous and a resend in this private chat is dropped again, not a
 // compromise.
 TEST_F(TolerantReceiveTest, AnUnknownKindWithoutAFallbackIsDroppedUnseenAndItsSeqConsumed) {
   ASSERT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(1, "hello"), local_.account_id).decision,
@@ -230,7 +225,6 @@ TEST_F(TolerantReceiveTest, AnUnknownKindWithoutAFallbackIsDroppedUnseenAndItsSe
   EXPECT_FALSE(outcome.receive_failure) << "no failure line either";
   ASSERT_EQ(Rows().size(), 1u) << "only the text";
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u) << "consumed";
-  EXPECT_TRUE(Closed(Sync(), 2));
 
   const RelayReceiveOutcome again = pipeline_->ProcessEnvelope(hidden, local_.account_id);
   EXPECT_FALSE(again.persisted);
@@ -342,17 +336,35 @@ TEST_F(TolerantReceiveTest, AHigherSubVersionIsUpdateNeeded) {
 
 // A higher blob byte (signed, so not a forgery) is stood in for; crypto stays strict for anything else.
 TEST_F(TolerantReceiveTest, AHigherBlobByteIsStoodInForAndItsSeqConsumed) {
+  ASSERT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(1, "one"), local_.account_id).decision,
+            IngestDecision::AcceptBootstrap);
   const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(
-      Envelope(1, *ChatPayloadCodec::EncodeText("x"), [](ByteVector& blob) { blob[0] = kEncryptedPayloadVersion + 1; }),
+      Envelope(2, *ChatPayloadCodec::EncodeText("x"), [](ByteVector& blob) { blob[0] = kEncryptedPayloadVersion + 1; }),
       local_.account_id);
   EXPECT_TRUE(outcome.persisted);
   ASSERT_TRUE(outcome.receive_failure);
   EXPECT_EQ(*outcome.receive_failure, ReceiveFailure::NeedsUpdate);
   const auto rows = Rows();
-  ASSERT_EQ(rows.size(), 1u);
-  EXPECT_EQ(rows[0].content_type, ChatContentType::Unsupported);
-  EXPECT_TRUE(ChatPayloadCodec::EncodeToRow(rows[0])) << "the stand-in is storable";
-  EXPECT_EQ(Sync().contiguous_peer_seq, 1u);
+  ASSERT_EQ(rows.size(), 2u);
+  const ThreadMessage& shown = rows[0].id == "peer-msg-2" ? rows[0] : rows[1];
+  EXPECT_EQ(shown.content_type, ChatContentType::Unsupported);
+  EXPECT_TRUE(ChatPayloadCodec::EncodeToRow(shown)) << "the stand-in is storable";
+  EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
+  EXPECT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(3, "next"), local_.account_id).decision,
+            IngestDecision::AcceptContiguous);
+}
+
+// Nothing vouches for the number of a copy this app cannot read: with nothing held before it, it starts no count.
+TEST_F(TolerantReceiveTest, AFirstCopyOfANewerAppStartsNoCount) {
+  const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(
+      Envelope(1, *ChatPayloadCodec::EncodeText("x"), [](ByteVector& blob) { blob[0] = kEncryptedPayloadVersion + 1; }),
+      local_.account_id);
+  EXPECT_TRUE(outcome.persisted) << "shown all the same";
+  EXPECT_EQ(Sync().contiguous_peer_seq, 0u);
+  const RelayReceiveOutcome next = pipeline_->ProcessEnvelope(TextEnvelope(2, "two"), local_.account_id);
+  EXPECT_EQ(next.decision, IngestDecision::AcceptBootstrap);
+  EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
+  EXPECT_EQ(Sync().phase, PeerSyncPhase::Ok);
 }
 
 TEST_F(TolerantReceiveTest, ABrokenCiphertextIsStillDecryptFailedAndNotKept) {
@@ -389,7 +401,6 @@ TEST_F(TolerantReceiveTest, AReactionOverTheCapIsRefusedAndItsSeqConsumed) {
   ASSERT_TRUE(outcome.receive_failure);
   EXPECT_EQ(*outcome.receive_failure, ReceiveFailure::ReactionRejected);
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u) << "consumed";
-  EXPECT_TRUE(Closed(Sync(), 2));
 
   const RelayReceiveOutcome again = pipeline_->ProcessEnvelope(over, local_.account_id);
   EXPECT_NE(again.decision, IngestDecision::SoftCompromised);
@@ -587,7 +598,6 @@ TEST_F(NewerEnvelopeTest, ItsSeqIsClosedAndItShowsAsUpdateToView) {
   EXPECT_EQ(shown.content_type, ChatContentType::Unsupported);
   EXPECT_FALSE(shown.sender_seq) << "it holds no seq: a genuine message there would still be taken";
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
-  EXPECT_TRUE(Closed(Sync(), 2));
   EXPECT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(3, "three"), local_.account_id).decision,
             IngestDecision::AcceptContiguous)
       << "no gap behind it, so no repair";
@@ -625,7 +635,6 @@ TEST_F(NewerEnvelopeTest, TwoCopiesTakenTogetherShowOneRow) {
   EXPECT_EQ(Rows().size(), 2u) << "one update-to-view row (taken inside: " << taken_inside << ")";
   EXPECT_NE(first.persisted, other.persisted) << "one copy shows it, the other finds it shown";
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
-  EXPECT_TRUE(Closed(Sync(), 2));
 }
 
 TEST_F(NewerEnvelopeTest, ItsRowHasWhenItCame) {
@@ -694,7 +703,6 @@ TEST_F(NewerEnvelopeTest, AnUnknownAlgorithmIdReadsAsANewerAppsEnvelope) {
   ASSERT_TRUE(outcome.receive_failure);
   EXPECT_EQ(*outcome.receive_failure, ReceiveFailure::NeedsUpdate);
   EXPECT_FALSE(outcome.sender_verified);
-  EXPECT_TRUE(Closed(Sync(), 2));
   EXPECT_EQ(Sync().contiguous_peer_seq, 2u);
 
   RelayEnvelope malformed = TextEnvelope(3, "three");
@@ -712,7 +720,7 @@ TEST_F(NewerEnvelopeTest, ACriticalExtensionIsReadOnlyAfterTheSignature) {
   const RelayReceiveOutcome forged = pipeline_->ProcessEnvelope(added_after, local_.account_id);
   EXPECT_EQ(forged.decision, IngestDecision::HardReject);
   EXPECT_FALSE(forged.receive_failure);
-  EXPECT_FALSE(Closed(Sync(), 2));
+  EXPECT_EQ(Sync().contiguous_peer_seq, 1u);
 
   RelayEnvelope critical = TextEnvelope(2, "two");
   critical.ext = Area(0x8001);
@@ -720,7 +728,6 @@ TEST_F(NewerEnvelopeTest, ACriticalExtensionIsReadOnlyAfterTheSignature) {
   const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(critical, local_.account_id);
   ASSERT_TRUE(outcome.receive_failure);
   EXPECT_EQ(*outcome.receive_failure, ReceiveFailure::NeedsUpdate);
-  EXPECT_TRUE(Closed(Sync(), 2));
   const auto rows = Rows();
   ASSERT_EQ(rows.size(), 2u);
   EXPECT_TRUE(std::any_of(rows.begin(), rows.end(), [](const ThreadMessage& row) {

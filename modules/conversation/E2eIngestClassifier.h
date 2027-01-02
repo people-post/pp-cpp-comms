@@ -51,7 +51,14 @@ struct IngestClassifierResult {
   const char* reason = "";
 };
 
-/** Ingest classifier — authoritative over ReplayWindow. */
+/**
+ * Ingest classifier — authoritative over ReplayWindow.
+ *
+ * In a private chat (`strict_mode`) the rows and ids held say what came before, and no window is used. Two different
+ * messages at one number of an epoch mark the chat; nothing else does. A number past the next one leaves a gap, and so
+ * does one below everything held that was not asked for and does not join on to it: the run goes back to it. A number
+ * of the run that holds no row is a late message. After a clear the run begins at the floor.
+ */
 class E2eIngestClassifier {
 public:
   static IngestClassifierResult Classify(const IngestClassifierInput& input, ReplayWindow& replay_window);

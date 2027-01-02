@@ -35,6 +35,7 @@
 #include "core/directory/DirectoryCodecs.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
+#include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/OutboundMessage.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/CardKeys.h"
@@ -791,6 +792,84 @@ TEST_F(StoredResendTest, ADevicePairHoleIsAskedAboutOnEveryLaterMessageAndNeverC
   EXPECT_EQ(asks_after_each.back(), 5u) << "one history ask per message after the hole";
   EXPECT_EQ(pair_state->contiguous_peer_seq, 1u) << "the empty answers do not close the device pair's hole";
   EXPECT_EQ(pair_state->phase, PeerSyncPhase::Gap);
+}
+
+// A private chat with messages missing, as the hub takes them in: one that opens a gap asks for it, one that follows a
+// message held does not ask again. The person goes on without them: the gap is over, and one that comes all the same
+// is taken.
+TEST_F(StoredResendTest, APrivateChatsGapIsAskedForOnceAndEndsAsThePersonSays) {
+  const LocalIdentity me = *identity_.Get();
+  mesh_->SetProfileDataDir(dir_.string());
+  mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
+      .preferred = relay_, .history = relay_, .sender = relay_.get(), .inboxes = {RelayInbox{"https://r", relay_}}});
+  DirectChatTarget target;
+  target.peer_identity_kind = "account";
+  target.peer_identity_value = bob_.account_id;
+  target.channel = ThreadChannel::E2e;
+  const Thread chat = store_.FindOrCreateDirectThread(target, "", "Bob").value();
+  const ByteVector master(kMasterPskSize, 0x5a);
+  PeerSessionRecord session;
+  session.key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(chat));
+  session.session_epoch = 1;
+  session.master_psk_b64 = Base64Encode(master);
+  session.psk_verified_at = 1;
+  ASSERT_TRUE(psk_.Save(session));
+  const auto take = [&](const uint64_t seq) {
+    RelayEnvelope envelope;
+    envelope.envelope_version = kRelayEnvelopeVersion;
+    envelope.message_id = "bob-" + std::to_string(seq);
+    envelope.sender_contact_id = bob_.account_id;
+    envelope.route.kind = "direct";
+    envelope.route.channel = ThreadChannel::E2e;
+    envelope.timestamp = static_cast<int64_t>(seq);
+    E2eEncryptParams params;
+    params.text = "text";
+    params.channel = CryptoChannel::E2e;
+    params.peer_contact_id = me.account_id;
+    params.sender_contact_id = bob_.account_id;
+    params.message_id = envelope.message_id;
+    params.sender_seq = envelope.sender_seq = seq;
+    params.session_epoch = envelope.session_epoch = 1;
+    params.timestamp = envelope.timestamp;
+    envelope.body.e2e.payload_b64 = E2eRelayPayloadCodec::EncryptText(params, master).value();
+    envelope.stream_key = BuildCanonicalRelayStreamKey(me.account_id, bob_.account_id, ThreadChannel::E2e, 1);
+    test::SignEnvelopeAs(bob_, envelope);
+    relay_->Deliver(std::move(envelope));
+    const int acks_before = relay_->Acks();
+    mesh_->SyncInboxFromWake(true);
+    for (int i = 0; i < 10000 && relay_->Acks() == acks_before; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1)); // the poll runs where no drain waits for it
+    }
+    ASSERT_GT(relay_->Acks(), acks_before) << "the mailbox was never taken in";
+    Drain();
+    Drain(); // the repair the ingest started, on its own worker turn
+  };
+  const auto state = [&] { return store_.GetPeerSyncState(chat.id, 1).value(); };
+
+  take(1);
+  EXPECT_FALSE(mesh_->ContinueWithoutMissing(chat_.id)) << "a public chat has no such gap";
+  ASSERT_TRUE(mesh_->ContinueWithoutMissing(chat.id)) << "nothing is missing: nothing changes";
+  EXPECT_EQ(state().contiguous_peer_seq, 1u);
+  const size_t before = relay_->HistoryAsks().size();
+  take(4);
+  EXPECT_EQ(state().phase, PeerSyncPhase::Gap);
+  ASSERT_EQ(relay_->HistoryAsks().size(), before + 1);
+  EXPECT_EQ(relay_->HistoryAsks().back().min_sender_seq, std::optional<uint64_t>(1));
+  EXPECT_EQ(relay_->HistoryAsks().back().max_sender_seq, std::optional<uint64_t>(4));
+  take(5);
+  take(6);
+  EXPECT_EQ(relay_->HistoryAsks().size(), before + 1) << "each follows one held";
+  EXPECT_EQ(state().phase, PeerSyncPhase::Gap);
+
+  ASSERT_TRUE(mesh_->ContinueWithoutMissing(chat.id));
+  EXPECT_EQ(state().phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(state().contiguous_peer_seq, 6u);
+  take(3);
+  EXPECT_EQ(state().phase, PeerSyncPhase::Ok);
+  EXPECT_TRUE(store_.GetMessage(chat.id, "bob-3")->has_value()) << "late, and taken";
+  take(7);
+  EXPECT_EQ(state().contiguous_peer_seq, 7u);
+  EXPECT_EQ(relay_->HistoryAsks().size(), before + 1);
 }
 
 // --- A chat held while the recipient has not added us -----------------------------------------------------------
