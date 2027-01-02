@@ -271,6 +271,7 @@ TEST_P(DeviceProofsTest, TheCardAnAnswerNamesIsTheOneKept) {
   };
   OwnCards& own = hub_->MeshMessaging().OwnAccountCards();
   const int64_t first = own.Card(util::NowUnixMs()).value().issued_at;
+  (void)Told(); // our other devices are told of it on a worker, which sends our card: done before the next one is due
   EXPECT_EQ(network_.ports.own_card_at(), first);
   ASSERT_TRUE(profile_->identity->Modify([](LocalIdentity& identity) {
     identity.nickname = "renamed"; // the next card we send says so
