@@ -118,12 +118,6 @@ void ChatFiles::LetGoOfPeerClient(const OwnerKey&) {
   }
 }
 
-void ChatFiles::LetGoOfNodeStores(const OwnerKey&) {
-  if (downloads_) {
-    downloads_->SetNodeStores({});
-  }
-}
-
 void ChatFiles::LetGoOfSecrets(const OwnerKey&) {
   if (downloads_ && Secrets() != nullptr) {
     Secrets()->UnregisterDekConsumer(downloads_.get());

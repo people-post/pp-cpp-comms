@@ -228,7 +228,14 @@ public:
    * stores stay borrowed, but what it opened of the runtimes is closed again and the identity let go of.
    */
   Roe<void> Initialize(const HubSettings& settings, ProfileData& profile);
-  /** Lets go of the profile's stores and the runtimes' profile part (the session closes them after this). */
+  /**
+   * Stops messaging and frees it, and lets go of the profile's stores and the runtimes' profile part (the session
+   * closes them after this). Called once the runtime has quiesced (AppRuntime::QuiesceForTeardown), so no
+   * EnsureMessagingReady is under way on a worker. One that is all the same is given up and waited for before anything
+   * goes, and said in the log as an error: the workers' other steps were not waited for either. That wait is for the
+   * step it is in: reads and writes of the profile's stores (the kept cards' first read among them), and the listener's
+   * own points. None waits for the network.
+   */
   void Shutdown();
   /**
    * Quit when the runtime teardown quiesce timed out: persist stores but free nothing
@@ -238,14 +245,25 @@ public:
   bool IsInitialized() const { return initialized_; }
 
   /**
-   * Mark app shutdown so an in-flight EnsureMessagingReady / StartMesh must not finish
-   * bring-up (and must discard a partial stack). Call before AppRuntime::Shutdown joins
-   * the unlock worker — otherwise mesh comes up during join and StopMesh runs with no pool.
-   * The listener hears OnShutdownRequested (what rides the hub unblocks its waits) before the mesh is told to stop.
-   * Any thread. The app asks it of the session.
+   * Mark app shutdown: a bring-up in flight is given up at its next step. Call before the runtime's quiesce and
+   * Shutdown. The listener hears OnShutdownRequested (what rides the hub unblocks its waits) before the mesh is told to
+   * stop. Any thread. The app asks it of the session.
+   *
+   * It frees nothing, and neither does a bring-up it gives up: messaging's objects are built by Initialize and freed by
+   * Shutdown alone, once the runtime has quiesced, so a step of theirs on a worker always finds them.
+   *
+   *   asked during                                | what is left                                      | freed by
+   *   BuildLocalMessagingStack (unlock)           | Initialize's objects and the router; not ready    | Shutdown
+   *   EnsureMessagingReady, before it is ready    | the same: no timer runs, no mesh was asked for    | Shutdown
+   *   AttachToMesh (the mesh runs)                | messaging ready and attached, as when asked after | Shutdown
+   *
+   * From the moment messaging is ready the request changes nothing of it: it runs until Shutdown.
    */
   void RequestShutdown();
-  /** Undo RequestShutdown when the teardown was abandoned (profile reset quiesce timed out). */
+  /**
+   * Undo RequestShutdown when the teardown was abandoned (profile reset quiesce timed out): messaging goes on with the
+   * objects it had. One whose bring-up was given up is not ready: EnsureMessagingReady again.
+   */
   void CancelShutdownRequest();
 
   /**
@@ -279,15 +297,13 @@ public:
   MeshDeliveryOrchestrator& MeshMessaging();
   /**
    * The groups' workflow, from Initialize until Shutdown, for the hub's own bring-up and teardown. Every other caller,
-   * the UI included, uses WithGroups: a Shutdown, or a bring-up given up on the thread that runs it (a worker), may
-   * reset the workflow under it.
+   * the UI included, uses WithGroups: a Shutdown may reset the workflow under it.
    */
   GroupMembershipWorkflow& Groups();
   /**
-   * `step` with the groups' workflow, on the caller's thread (any), while the groups are open: from the messaging
-   * stack's build (Initialize's, or a bring-up's after one given up dropped it) until a Shutdown or a bring-up given up
-   * begins. Whether it ran: not when they are not open. Either teardown waits for a step under way before the workflow
-   * goes, so a step never meets it reset or half torn down.
+   * `step` with the groups' workflow, on the caller's thread (any), while the groups are open: from Initialize until a
+   * Shutdown begins. Whether it ran: not when they are not open. Shutdown waits for a step under way before the
+   * workflow goes, so a step never meets it reset or half torn down.
    */
   bool WithGroups(const std::function<void(GroupMembershipWorkflow&)>& step);
   /** Invite links (making, answering joins, joining); null until messaging is up. */
@@ -325,7 +341,7 @@ public:
   const MeshConfig& MeshSettings() const { return config_.mesh; }
   /** The settings' directory providers (Initialize's, then Apply's). */
   const DirectoryConfig& DirectorySettings() const { return config_.directory; }
-  /** Shutdown was asked (RequestShutdown, Shutdown) and not undone: no bring-up may finish. Any thread. */
+  /** Shutdown was asked (RequestShutdown, Shutdown) and not undone: no bring-up may begin. Any thread. */
   bool ShutdownRequested() const { return shutdown_requested_.load(std::memory_order_acquire); }
   /**
    * The session's mesh bring-up finished (UI): unless shutdown was asked or messaging is not ready (false, nothing
@@ -542,8 +558,6 @@ private:
   void WireRelayAuthSigner();
   /** The identity the relay signer signs with (identity_'s: set with it, cleared before it goes). Waits for a signing. */
   void SetSigningIdentity(IdentityStore* identity);
-  /** Undo BuildMessagingStack and the session's mesh start without a full hub Shutdown (shutdown race). */
-  void DiscardMessagingBringUp();
   /** WithGroups runs nothing more, and a step under way has finished (another thread's). */
   void CloseGroups();
   /** The listener now (null: none); any thread. */
@@ -561,9 +575,11 @@ private:
    */
   void BindLinkStatus();
   void UnbindLinkStatus();
-  /** The messaging objects (orchestrator, groups, actions) over the open stores; the listener told. */
+  /** The messaging objects (orchestrator, groups, actions) over the open stores (Initialize's); the listener told. */
   void BuildMessagingObjects();
-  /** Unlock: the relay-capable stack ready to use (built at Initialize; rebuilt after a discard). */
+  /** EnsureMessagingReady's work. */
+  Roe<void> BringUpMessaging();
+  /** Unlock: the relay-capable stack built at Initialize ready to use. */
   Roe<void> BuildLocalMessagingStack();
   /** Attach Amp links from the running mesh to the orchestrator. */
   Roe<void> AttachAmpMessagingStack();
@@ -776,7 +792,10 @@ private:
   pp::Lifetime kept_card_calls_;
   /** Written on the hub's thread, read by any (a worker asks before it goes on), as messaging_ready_ is. */
   std::atomic<bool> initialized_{false};
-  /** WithGroups may run: set when the messaging stack built the groups, cleared (CloseGroups) before they go. */
+  /** EnsureMessagingReady's run: Shutdown waits for one under way. */
+  pp::Lifetime bring_up_lifetime_;
+  std::atomic<int> bring_ups_under_way_{0};
+  /** WithGroups may run: set when Initialize built the groups, cleared (CloseGroups) before they go. */
   std::atomic<bool> groups_open_{false};
   /** The steps WithGroups runs: CloseGroups waits for one under way. */
   pp::Lifetime groups_lifetime_;

@@ -374,7 +374,7 @@ TEST_F(HubProfileLifetimeTest, AStepWithTheGroupsRunsOnlyWhileTheyAreOpenAndShut
   EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) { ADD_FAILURE() << "ran after Shutdown"; }));
 }
 
-/** Asks for the app's shutdown while the local stack comes up, once: the bring-up is given up (its stack dropped). */
+/** Asks for the app's shutdown while the local stack comes up, once: the bring-up is given up. */
 class ShutdownMidBringUpListener : public HubLifecycleListener {
 public:
   explicit ShutdownMidBringUpListener(ConversationsHub& hub) : hub_(hub) {}
@@ -383,14 +383,21 @@ public:
       hub_.RequestShutdown();
     }
   }
+  void OnMessagingBuilt() override { ++built; }
+  void OnMessagingDropped() override { ++dropped; }
+  void StopMesh() override { ++mesh_stops; }
   bool ask_shutdown = true;
+  int built = 0;
+  int dropped = 0;
+  int mesh_stops = 0;
 
 private:
   ConversationsHub& hub_;
 };
 
-// A teardown abandoned after it gave up a bring-up: the next bring-up builds the groups again, and they are open again.
-TEST_F(HubProfileLifetimeTest, TheGroupsOpenAgainWhenABringUpAfterAGivenUpOneBuildsThem) {
+// A bring-up given up leaves messaging as Initialize built it, and only Shutdown frees it: after a teardown that was
+// abandoned the next bring-up goes on with the same objects.
+TEST_F(HubProfileLifetimeTest, ABringUpGivenUpLeavesMessagingToShutdown) {
   std::filesystem::create_directories(data_dir_);
   ProfileSecretsEngine secrets;
   ASSERT_TRUE(secrets.Initialize(data_dir_.string()));
@@ -400,21 +407,75 @@ TEST_F(HubProfileLifetimeTest, TheGroupsOpenAgainWhenABringUpAfterAGivenUpOneBui
   ASSERT_TRUE(Open());
   ASSERT_TRUE(secrets.Unlock(SecretText("1234")));
   ASSERT_TRUE(hub_->WithGroups([](GroupMembershipWorkflow&) {})) << "open from Initialize";
+  const MeshDeliveryOrchestrator* const built = hub_->MeshMessagingOrNull();
+  ASSERT_NE(built, nullptr);
 
   EXPECT_FALSE(hub_->EnsureMessagingReady()) << "the shutdown asked mid-way gives the bring-up up";
-  EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) { ADD_FAILURE() << "ran on a dropped stack"; }));
+  EXPECT_FALSE(hub_->IsMessagingReady());
+  EXPECT_EQ(hub_->MeshMessagingOrNull(), built);
+  EXPECT_TRUE(hub_->WithGroups([](GroupMembershipWorkflow&) {})) << "the groups stay open";
+  EXPECT_EQ(session.dropped, 0);
+  EXPECT_EQ(session.mesh_stops, 0);
 
   hub_->CancelShutdownRequest(); // the teardown was abandoned
   auto ready = hub_->EnsureMessagingReady();
   ASSERT_TRUE(ready) << ready.error().message;
-  bool ran = false;
-  EXPECT_TRUE(hub_->WithGroups([&](GroupMembershipWorkflow& groups) {
-    ran = true;
-    EXPECT_FALSE(groups.IsDissolved("g1"));
-  })) << "the groups the bring-up built again are open";
-  EXPECT_TRUE(ran);
+  EXPECT_TRUE(hub_->IsMessagingReady());
+  EXPECT_EQ(hub_->MeshMessagingOrNull(), built);
+  EXPECT_EQ(session.built, 1);
 
   Close();
+  EXPECT_EQ(session.dropped, 1);
+  EXPECT_EQ(session.mesh_stops, 1);
+  hub_->SetLifecycleListener(nullptr);
+  secrets.Shutdown();
+}
+
+/** Holds the bring-up where the local stack is ready, until the hub's shutdown was asked and a while longer. */
+class HeldBringUpListener : public HubLifecycleListener {
+public:
+  explicit HeldBringUpListener(ConversationsHub& hub) : hub_(hub) {}
+  void OnLocalStackReady() override {
+    inside = true;
+    while (!hub_.ShutdownRequested()) {
+      std::this_thread::yield();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // Shutdown goes on meanwhile
+    left = true;
+  }
+  void OnMessagingDropped() override { dropped_after_it = left.load(); }
+  std::atomic<bool> inside{false};
+  std::atomic<bool> left{false};
+  std::optional<bool> dropped_after_it;
+
+private:
+  ConversationsHub& hub_;
+};
+
+// Shutdown is called once the runtime has quiesced, so no bring-up is under way. One that is all the same, on a worker,
+// ends before messaging goes, and leaves nothing built.
+TEST_F(HubProfileLifetimeTest, ABringUpStillUnderWayEndsBeforeShutdownFreesMessaging) {
+  std::filesystem::create_directories(data_dir_);
+  ProfileSecretsEngine secrets;
+  ASSERT_TRUE(secrets.Initialize(data_dir_.string()));
+  hub_->BindSecrets(secrets);
+  HeldBringUpListener session(*hub_);
+  hub_->SetLifecycleListener(&session);
+  ASSERT_TRUE(Open());
+  ASSERT_TRUE(secrets.Unlock(SecretText("1234")));
+  std::thread worker([&]() { EXPECT_FALSE(hub_->EnsureMessagingReady()); });
+  while (!session.inside) {
+    std::this_thread::yield();
+  }
+
+  hub_->Shutdown();
+
+  EXPECT_EQ(session.dropped_after_it, true);
+  EXPECT_EQ(hub_->MeshMessagingOrNull(), nullptr);
+  EXPECT_FALSE(hub_->IsMessagingReady());
+  worker.join();
+  EXPECT_FALSE(hub_->EnsureMessagingReady()) << "nothing is built after Shutdown";
+  EXPECT_EQ(hub_->MeshMessagingOrNull(), nullptr);
   hub_->SetLifecycleListener(nullptr);
   secrets.Shutdown();
 }

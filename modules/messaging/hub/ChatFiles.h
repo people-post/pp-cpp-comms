@@ -281,9 +281,8 @@ public:
   void StopTransfers(const OwnerKey&);
   /** The transfers were told to stop (Stop, StopTransfers): one under way ends at its next progress tick. Any thread. */
   bool TransfersStopping(const OwnerKey&) const { return transfer_lane_.Stopping(); }
-  /** Shutdown's, each where what it lets go of goes: the peers' transport, the node stores, the vault, the content. */
+  /** Shutdown's, each where what it lets go of goes: the peers' transport, the vault, the content. */
   void LetGoOfPeerClient(const OwnerKey&);
-  void LetGoOfNodeStores(const OwnerKey&);
   void LetGoOfSecrets(const OwnerKey&);
   void LetGoOfContent(const OwnerKey&);
   /** Our uploaded copies of an attachment message, if any (DeleteRelayFileCopy, our node holds); a failure is logged. */
