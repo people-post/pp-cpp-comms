@@ -35,4 +35,11 @@ public:
   static std::string BuildPayloadJson(const ThreadMessage& message);
 };
 
+/**
+ * The message `row` withdraws: a "delete for everyone" of its sender's own message. None for every other row. It reads
+ * the row's payload only where the row is an annotation with a target_message_id, so a store that reads rows from disk
+ * asks it of those alone.
+ */
+std::optional<std::string> WithdrawnBy(const ThreadMessage& row);
+
 } // namespace pp::delivery

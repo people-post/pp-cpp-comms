@@ -219,23 +219,34 @@ protected:
     return *thread;
   }
 
-  /** Carol's message in group `group_id`, her copy for this account (as SendGroupMessage seals it). */
+  /**
+   * Carol's message in group `group_id`, her copy for this account (as SendGroupMessage seals it); `withdraws`: her
+   * message it deletes for everyone.
+   */
   RelayEnvelope CarolInGroup(const std::string& group_id, const std::string& text,
-                             const std::vector<TextSpan>& spans = {}) {
+                             const std::vector<TextSpan>& spans = {}, const std::string& withdraws = {}) {
     ThreadMessage message;
     message.id = util::GenerateUuid();
     message.content_type = ChatContentType::Text;
     message.text = text;
     message.payload_json = text_spans::ToPayloadJson(text, spans);
     message.timestamp = util::NowUnixMs();
+    std::optional<std::vector<uint8_t>> payload;
+    if (!spans.empty()) {
+      payload = ChatPayloadCodec::EncodeText(text, spans).value();
+    } else if (!withdraws.empty()) {
+      message.content_type = ChatContentType::Annotation;
+      message.target_message_id = withdraws;
+      message.payload_json = BuildReactionPayloadJson(kAnnotationTypeRetract, withdraws, "");
+      payload = ChatPayloadCodec::EncodeToRow(message).value();
+    }
     GroupMemberTarget target{me_.account_id, GroupE2ePayloadCodec::PairTargetKey(me_.account_id)};
     target.session_epoch = 1;
     target.sender_seq = ++group_seq_;
     const ByteVector my_kem = Base64Decode(me_.kem_public_key_b64).value();
     auto encrypted = GroupE2ePayloadCodec::EncryptForMembers(
         message.text, group_id, carol_.account_id, message.id, message.timestamp, {target}, carol_psk_,
-        [my_kem](const PeerSessionKey&) -> Roe<ByteVector> { return my_kem; },
-        spans.empty() ? std::nullopt : std::optional(ChatPayloadCodec::EncodeText(text, spans).value()));
+        [my_kem](const PeerSessionKey&) -> Roe<ByteVector> { return my_kem; }, payload);
     EXPECT_TRUE(encrypted) << encrypted.error().message;
     const RelayCopy copy{.session_epoch = target.session_epoch,
                          .sender_seq = target.sender_seq,
@@ -558,6 +569,36 @@ TEST_F(RemovedChatRereadTest, AClearedGroupChatGetsNothingBackAndANewMessageStil
   const std::vector<ThreadMessage> rows = Rows(group.id);
   ASSERT_EQ(rows.size(), 1u);
   EXPECT_EQ(rows.front().id, g3.message_id);
+}
+
+// A message its sender deleted for everyone before it came: it is not taken in after the chat was cleared, and the next
+// one is.
+TEST_F(RemovedChatRereadTest, AMessageWithdrawnBeforeItCameStaysWithdrawnAfterAClear) {
+  const RelayEnvelope d1 = FromCarol("one");
+  Poll({CarolRetracts(d1.message_id)});
+  const auto direct = ChatWithCarol();
+  ASSERT_TRUE(direct);
+  const Thread group = JoinGroupWithCarol("g3");
+  const RelayEnvelope g1 = CarolInGroup("g3", "one");
+  Poll({CarolInGroup("g3", "", {}, g1.message_id)});
+  for (const auto& [chat, withdrawn] : {std::pair{direct->id, d1}, std::pair{group.id, g1}}) {
+    const bool in_group = chat == group.id;
+    SCOPED_TRACE(in_group ? "a group" : "a direct chat");
+    ASSERT_EQ(Rows(chat).size(), 1u) << "the withdrawal";
+    ASSERT_TRUE(inbox_.ClearThreadHistory(chat, false));
+    const size_t inbound_before = inbound_.size();
+
+    Poll({withdrawn});
+
+    EXPECT_TRUE(Rows(chat).empty());
+    EXPECT_EQ(inbound_.size(), inbound_before);
+    Poll({in_group ? CarolInGroup("g3", "next") : FromCarol("next")});
+    std::vector<std::string> texts;
+    for (const ThreadMessage& row : Rows(chat)) {
+      texts.push_back(row.text);
+    }
+    EXPECT_EQ(texts, std::vector<std::string>{"next"});
+  }
 }
 
 TEST_F(RemovedChatRereadTest, ADeletedGroupChatIsNotMadeAgain) {

@@ -761,4 +761,12 @@ std::string ChatPayloadCodec::BuildPayloadJson(const ThreadMessage& message) {
   return PayloadJsonForMessage(message);
 }
 
+std::optional<std::string> WithdrawnBy(const ThreadMessage& row) {
+  if (row.content_type != ChatContentType::Annotation || !row.target_message_id) {
+    return std::nullopt;
+  }
+  const auto fields = ChatPayloadCodec::DecodeAnnotationJson(row.payload_json);
+  return fields && fields->annotation_type == kAnnotationTypeRetract ? row.target_message_id : std::nullopt;
+}
+
 } // namespace pp::delivery

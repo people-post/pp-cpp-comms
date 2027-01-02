@@ -37,12 +37,7 @@ Roe<void> RejectIfAnnotationCapExceeded(IThreadStore& store, const ThreadMessage
 
 /** `annotation` withdraws `target`: a retract, aimed at it, from the target's own sender. */
 bool IsRetractOf(const ThreadMessage& annotation, const ThreadMessage& target) {
-  if (annotation.content_type != ChatContentType::Annotation || annotation.target_message_id != target.id ||
-      annotation.sender_contact_id != target.sender_contact_id) {
-    return false;
-  }
-  auto fields = ChatPayloadCodec::DecodeAnnotationJson(annotation.payload_json);
-  return fields && fields->annotation_type == kAnnotationTypeRetract;
+  return annotation.sender_contact_id == target.sender_contact_id && WithdrawnBy(annotation) == target.id;
 }
 
 } // namespace
@@ -64,11 +59,7 @@ void MessageRowSteps::AfterAppend(const ThreadMessage& stored, Pass& pass) {
 }
 
 void MessageRowSteps::ApplyInboundRetract(const ThreadMessage& persisted, Pass& pass) {
-  if (persisted.content_type != ChatContentType::Annotation || !persisted.target_message_id) {
-    return;
-  }
-  auto fields = ChatPayloadCodec::DecodeAnnotationJson(persisted.payload_json);
-  if (!fields || fields->annotation_type != kAnnotationTypeRetract) {
+  if (!WithdrawnBy(persisted)) {
     return;
   }
   pass.deleted_by_sender = true;

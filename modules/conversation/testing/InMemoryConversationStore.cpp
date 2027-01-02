@@ -477,7 +477,11 @@ void InMemoryConversationStore::RememberRemovedLocked(const std::string& thread_
   }
   if (auto rows = messages_.find(thread_id); rows != messages_.end()) {
     for (const ThreadMessage& row : rows->second) {
-      removed_.insert({RemovedMessageSenderOfRow(thread->second, row.sender_contact_id), row.id});
+      const std::string sender = RemovedMessageSenderOfRow(thread->second, row.sender_contact_id);
+      removed_.insert({sender, row.id});
+      if (const auto withdrawn = WithdrawnBy(row)) {
+        removed_.insert({sender, *withdrawn});
+      }
     }
   }
 }
