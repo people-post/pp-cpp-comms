@@ -32,9 +32,9 @@ public:
    * never lowered, and it is answered also in a chat opened again after a delete, before anything is read there. What
    * is numbered at or below it is not taken again. Any other chat has the floor its state was given.
    *
-   * It begins at 0 when the target's epoch or its key changes (IPeerSessionStore::Save with another master key, at the
-   * same epoch too): what was seen before is refused by its epoch, or cannot be read. The same key does not go back to
-   * an earlier epoch (PskSessionCoordinator). testing/ClearedFloorConformance.h has the cases.
+   * A new epoch of the target begins at 0: a message of the epoch left is refused by its epoch. Another key at the same
+   * epoch (IPeerSessionStore::Save) leaves it as it is: the peer's numbers go on, and what it still holds of before it
+   * may send again under that key. testing/ClearedFloorConformance.h has the cases.
    */
   virtual Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                               const std::string& sender_device = {}) const = 0;

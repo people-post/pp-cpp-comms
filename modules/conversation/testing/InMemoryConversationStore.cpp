@@ -779,10 +779,6 @@ Roe<void> InMemoryConversationStore::Save(const PeerSessionRecord& record) {
     row = &targets_.back();
     row->target = target;
   }
-  const std::optional<std::string> key_before = row->session ? row->session->master_psk_b64 : std::nullopt;
-  if (key_before != record.master_psk_b64) {
-    row->numbering.history_floor_seq = 0; // what was seen was under another key
-  }
   row->session = record;
   MoveToEpoch(row->numbering, record.session_epoch);
   return {};

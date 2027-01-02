@@ -10,6 +10,16 @@
 #include <limits>
 
 namespace pp::conversation {
+namespace {
+
+/** One key, however each side spells its base64. */
+bool SameKey(const std::string& a_b64, const std::string& b_b64) {
+  const auto a = Base64Decode(a_b64);
+  const auto b = Base64Decode(b_b64);
+  return a && b && *a == *b;
+}
+
+} // namespace
 
 PskSessionCoordinator::PskSessionCoordinator(IThreadKeyState& targets, IPeerSessionStore& psk_store)
     : targets_(targets), psk_store_(psk_store) {}
@@ -125,7 +135,7 @@ Roe<void> PskSessionCoordinator::ApplyBundleToThread(const std::string& thread_i
     if (!held) {
       return held.error();
     }
-    if (held->has_value() && (*held)->master_psk_b64 == bundle.master_psk_b64) {
+    if (held->has_value() && (*held)->master_psk_b64 && SameKey(*(*held)->master_psk_b64, bundle.master_psk_b64)) {
       bundle.active_epoch = *current_epoch; // the chat's own key, as it was given at an earlier epoch
     }
   }
