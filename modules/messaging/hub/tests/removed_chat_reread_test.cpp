@@ -593,8 +593,11 @@ TEST_F(RemovedChatRereadTest, AMessageWithdrawnBeforeItCameStaysWithdrawnAfterAC
     EXPECT_TRUE(Rows(chat).empty());
     EXPECT_EQ(inbound_.size(), inbound_before);
     Poll({in_group ? CarolInGroup("g3", "next") : FromCarol("next")});
-    ASSERT_EQ(Rows(chat).size(), 1u);
-    EXPECT_EQ(Rows(chat).front().text, "next");
+    std::vector<std::string> texts;
+    for (const ThreadMessage& row : Rows(chat)) {
+      texts.push_back(row.text);
+    }
+    EXPECT_EQ(texts, std::vector<std::string>{"next"});
   }
 }
 

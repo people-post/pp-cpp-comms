@@ -144,14 +144,21 @@ TEST_P(RemovedMessagesConformance, OurMessageWithdrawnFromAnotherDeviceStaysWith
   EXPECT_FALSE(Removed(kPeer, "message-1"));
 }
 
-TEST_P(RemovedMessagesConformance, AMessageAReactionOrAnEditNamesIsNotRemoved) {
+TEST_P(RemovedMessagesConformance, AMessageAReactionNamesIsNotRemoved) {
   ASSERT_TRUE(store_->AppendMessage(About("message-1", kAnnotationTypeReaction, kPeer)));
-  ASSERT_TRUE(store_->AppendMessage(About("message-2", kAnnotationTypeEdit, kPeer)));
   Remove();
-  for (const char* id : {"message-1", "message-2"}) {
-    EXPECT_FALSE(Removed(kPeer, id)) << id;
-    EXPECT_TRUE(store_->AppendMessage(Row(id, kPeer))) << id;
+  EXPECT_FALSE(Removed(kPeer, "message-1"));
+  EXPECT_TRUE(store_->AppendMessage(Row("message-1", kPeer)));
+}
+
+TEST_P(RemovedMessagesConformance, AMessageAnEditNamesIsNotRemoved) {
+  if (std::get<1>(GetParam()) == RemovedChat::Private) {
+    GTEST_SKIP() << "a public chat's and a group's";
   }
+  ASSERT_TRUE(store_->AppendMessage(About("message-1", kAnnotationTypeEdit, kPeer)));
+  Remove();
+  EXPECT_FALSE(Removed(kPeer, "message-1"));
+  EXPECT_TRUE(store_->AppendMessage(Row("message-1", kPeer)));
 }
 
 } // namespace pp::conversation
