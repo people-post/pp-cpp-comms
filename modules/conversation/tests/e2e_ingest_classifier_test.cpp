@@ -339,3 +339,27 @@ TEST(E2eIngestClassifierTest, AnEpochAdvanceIsAcceptedForAPassiveAdopt) {
   EXPECT_TRUE(result.persist_message);
   EXPECT_EQ(result.sync_state.contiguous_peer_seq, 1u);
 }
+
+// A private chat counts from 1, so the ones before are missing; any other chat begins where it begins.
+TEST(E2eIngestClassifierTest, TheFirstOfAnEpochPastNumberOneIsAGapInAPrivateChatOnly) {
+  using namespace pp::conversation;
+
+  for (const bool private_chat : {true, false}) {
+    SCOPED_TRACE(private_chat ? "a private chat" : "another chat");
+    ReplayWindow replay_window(kReplayWindowSize);
+    IngestClassifierInput input;
+    input.sender_seq = 3;
+    input.session_epoch = 2;
+    input.message_id = "peer-msg";
+    input.sync_state = DefaultPeerSyncState();
+    input.chat_target_epoch = 1;
+    input.strict_mode = private_chat;
+
+    const IngestClassifierResult result = E2eIngestClassifier::Classify(input, replay_window);
+    EXPECT_EQ(result.decision, IngestDecision::AcceptEpochAdvance);
+    EXPECT_EQ(result.opens_gap, private_chat);
+    EXPECT_EQ(result.sync_state.phase, private_chat ? PeerSyncPhase::Gap : PeerSyncPhase::Ok);
+    EXPECT_EQ(result.sync_state.contiguous_peer_seq, private_chat ? 0u : 3u);
+    EXPECT_EQ(result.sync_state.loaded_max_seq, 3u);
+  }
+}

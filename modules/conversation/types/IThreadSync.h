@@ -6,12 +6,25 @@
 #include "conversation/types/ThreadRecordTypes.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
+
+/** What a store kept of one number at or below a private chat's floor (IThreadSync::GetRemovedAtSeq). */
+struct RemovedAtSeq {
+  /** Nothing is known of what was held there: no message is taken at it. */
+  bool closed = true;
+  /** RemovedMessageDigest of the message removed there; none: no message of the peer was removed at that number. */
+  std::optional<uint64_t> digest;
+};
+
+/** The digest a store keeps of a removed message's id: the first eight bytes of its SHA-256, the first the highest. */
+uint64_t RemovedMessageDigest(std::string_view message_id);
 
 class IThreadSync : public IThreadKeyState {
 public:
@@ -40,7 +53,7 @@ public:
    * device wrote. ClearMessages and DeleteThread raise it to the highest number seen of the peer (the floor there was,
    * the state's, and every row's) and leave the rest of the state as a chat's with nothing read. Within an epoch it is
    * never lowered, and it is answered also in a chat opened again after a delete, before anything is read there. What
-   * is numbered at or below it is not taken again. Any other chat has the floor its state was given.
+   * was removed at or below it is not taken again (GetRemovedAtSeq). Any other chat has the floor its state was given.
    *
    * A new epoch of the target begins at 0: a message of the epoch left is refused by its epoch. Another key at the same
    * epoch (IPeerSessionStore::Save) leaves it as it is: the peer's numbers go on, and what it still holds of before it
@@ -48,7 +61,29 @@ public:
    */
   virtual Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                               const std::string& sender_device = {}) const = 0;
-  /** Stores `state`. In a private chat a floor above the target's raises that, and one below it is passed over. */
+  /**
+   * What is kept of the peer's number `sender_seq`, at or below a private chat's floor at `session_epoch`. With the
+   * floor, ClearMessages and DeleteThread keep the digest of each message of the peer they remove that is of the chat
+   * target's epoch and has a number: the number and RemovedMessageDigest of its id, nothing of its text. One already
+   * kept at a number stays. They stay as long as the floor does, also in a chat opened again after a delete, and go
+   * with it when the target's epoch moves.
+   *
+   * Closed, with no digest: a number above the floor, another epoch than the target's, a chat that is not private, and
+   * every number up to a floor that did not come from a clear or a delete which kept digests (SetPeerSyncState raised
+   * it, or it is from before the store kept any). A store that keeps none: always.
+   * testing/ClearedFloorConformance.h has the cases.
+   */
+  virtual Roe<RemovedAtSeq> GetRemovedAtSeq(const std::string& thread_id, uint32_t session_epoch,
+                                            uint64_t sender_seq) const {
+    (void)thread_id;
+    (void)session_epoch;
+    (void)sender_seq;
+    return RemovedAtSeq{};
+  }
+  /**
+   * Stores `state`. In a private chat a floor above the target's raises that and closes the numbers up to it
+   * (GetRemovedAtSeq), and one below it is passed over.
+   */
   virtual Roe<void> SetPeerSyncState(const std::string& thread_id, uint32_t session_epoch, const PeerSyncState& state,
                                      const std::string& sender_device = {}) = 0;
   virtual Roe<ThreadMessage> AppendMessageWithPassiveEpochAdopt(const ThreadMessage& message,

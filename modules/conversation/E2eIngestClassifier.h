@@ -37,6 +37,10 @@ struct IngestClassifierInput {
   bool strict_mode = true;
   std::optional<std::string> existing_message_id_at_seq;
   bool has_message_id = false;
+  /** A private chat's number at or below the floor that may still be judged: what was removed there is known. */
+  bool below_floor_open = false;
+  /** With it: another message than this one was removed at this number. */
+  bool another_removed_at_seq = false;
   /** Authorized older-history fetch below contiguous tail. */
   bool authorized_older_backfill = false;
 };
@@ -63,7 +67,9 @@ struct IngestClassifierResult {
  * In a private chat (`strict_mode`) the rows and ids held say what came before, and no window is used. Two different
  * messages at one number of an epoch mark the chat; nothing else does. A number past the next one leaves a gap, and so
  * does one below everything held that was not asked for and does not join on to it: the run goes back to it. A number
- * of the run that holds no row is a late message. After a clear the run begins at the floor.
+ * of the run that holds no row is a late message. After a clear the run begins at the floor, and below it the same
+ * holds: what was removed there counts as held. The first message of an epoch the peer moved to leaves a gap before it
+ * when it is not number 1.
  */
 class E2eIngestClassifier {
 public:

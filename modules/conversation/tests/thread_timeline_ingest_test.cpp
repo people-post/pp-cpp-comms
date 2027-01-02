@@ -563,6 +563,21 @@ TEST_F(PrivateNumbersTest, ANewerAppsNumberIsPassedInItsTurnOnly) {
   EXPECT_EQ(Now(), (At{4, 1, 4, kOk})) << "and on through what is held";
 }
 
+// The chat followed the peer to an epoch on its number 3: the first two are missing, and either may be a newer app's.
+TEST_F(PrivateNumbersTest, ANewerAppsNumberAtTheStartOfAnEpochThatBeganPastOne) {
+  Take({3});
+  PeerSyncState state = State();
+  state.contiguous_peer_seq = 0;
+  state.phase = kGap;
+  ASSERT_TRUE(store_.SetPeerSyncState(thread_id_, 1, state));
+  timeline_.CloseNewerSeq(Private(2));
+  EXPECT_EQ(Now(), (At{0, 3, 3, kGap})) << "not its turn";
+  timeline_.CloseNewerSeq(Private(1));
+  EXPECT_EQ(Now(), (At{1, 3, 3, kGap}));
+  timeline_.CloseNewerSeq(Private(2));
+  EXPECT_EQ(Now(), (At{3, 3, 3, kOk}));
+}
+
 TEST_F(PrivateNumbersTest, ANewerAppsNumberAfterAClear) {
   Clear(4);
   for (const uint64_t seq : {uint64_t{4}, uint64_t{6}, kMaxSenderSeq}) {

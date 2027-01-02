@@ -576,7 +576,7 @@ protected:
   void ExpectNothingSeenComesBack() {
     bob_.store.ForgetRemovedIds();
     for (const RelayEnvelope& envelope : seen_) {
-      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::SilentDiscard);
+      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::BenignDuplicate);
     }
     EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
     EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
@@ -608,6 +608,50 @@ TEST_F(ClearedPrivateChatTest, WhatWasSeenDoesNotComeBackInAChatOpenedAgain) {
   DeleteBobsAndOpenItAgain(); // with nothing new in it
   ExpectNothingSeenComesBack();
   ExpectBobReads("new");
+}
+
+// A message missing when the chat was cleared comes late, as in a chat that was not: once, and not after a later clear.
+TEST_F(ClearedPrivateChatTest, AMessageMissingAtTheClearIsTakenLate) {
+  const RelayEnvelope missing = alice_.Send(alices_chat_, bob_, "missing");
+  ExpectBobReads("after it");
+  ClearBobs();
+  ExpectBobReads("new");
+
+  EXPECT_EQ(bob_.ReceiveDirect(missing).decision, IngestDecision::AcceptLateFill);
+  EXPECT_TRUE(Holds(bob_, bobs_chat_, "missing"));
+  EXPECT_FALSE(bob_.ReceiveDirect(missing).persisted);
+  ExpectBobReads("and on");
+  EXPECT_EQ(TextsOf(bob_, bobs_chat_).size(), 3u);
+  EXPECT_EQ(bob_.store.GetPeerSyncState(bobs_chat_.id, EpochOf(bob_, bobs_chat_)).value().phase, PeerSyncPhase::Ok);
+
+  seen_.push_back(missing);
+  ClearBobs();
+  ExpectNothingSeenComesBack();
+  DeleteBobsAndOpenItAgain();
+  ExpectNothingSeenComesBack();
+}
+
+TEST_F(ClearedPrivateChatTest, AMessageDeletedAloneBeforeTheClearDoesNotComeBack) {
+  ASSERT_TRUE(bob_.store.DeleteMessageContent(bobs_chat_.id, seen_.front().message_id));
+  ClearBobs();
+  ExpectNothingSeenComesBack();
+}
+
+// Nothing is known of what was below a floor the store had before it kept digests: no message is taken there.
+TEST_F(ClearedPrivateChatTest, NothingIsTakenBelowAFloorWithoutDigests) {
+  const RelayEnvelope missing = alice_.Send(alices_chat_, bob_, "missing");
+  const RelayEnvelope next = alice_.Send(alices_chat_, bob_, "next");
+  const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+  PeerSyncState state = bob_.store.GetPeerSyncState(bobs_chat_.id, epoch).value();
+  state.history_floor_seq = missing.sender_seq;
+  ASSERT_TRUE(bob_.store.SetPeerSyncState(bobs_chat_.id, epoch, state));
+  ClearBobs();
+  bob_.store.ForgetRemovedIds();
+  for (const RelayEnvelope& envelope : {seen_.front(), missing}) {
+    EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::SilentDiscard);
+  }
+  EXPECT_TRUE(bob_.ReceiveDirect(next).persisted);
+  EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
 }
 
 TEST_F(ClearedPrivateChatTest, AnEpochStartedOverBeginsWithoutAFloor) {
@@ -692,22 +736,16 @@ protected:
     }
     ASSERT_TRUE(alice_.store.AdoptChatTargetEpoch(alices_chat_.id, EpochOf(alice_, alices_chat_)));
   }
-  uint64_t BobsFloor() {
-    return bob_.store.GetPeerSyncState(bobs_chat_.id, EpochOf(bob_, bobs_chat_)).value().history_floor_seq;
-  }
-  /** Numbered at or below the floor: not taken. Above it: taken. None marks the chat. */
-  void ExpectWhatIsAboveTheFloorAlone() {
-    const uint64_t floor = BobsFloor();
-    ASSERT_GT(floor, 0u);
-    for (uint64_t seq = 1; seq <= floor; ++seq) {
-      const ThreadReceiveOutcome below = bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, "below"));
-      EXPECT_EQ(below.decision, IngestDecision::SilentDiscard) << seq;
+  /** Its first message has the number of another one, removed here: the chat is marked, as one that was not cleared. */
+  void ExpectTheChatIsMarked() {
+    bob_.store.ForgetRemovedIds();
+    EXPECT_EQ(bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, "from 1 again")).decision,
+              IngestDecision::SoftCompromised);
+    EXPECT_TRUE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+    for (int n = 0; n < 6; ++n) { // past the floor too
+      EXPECT_FALSE(bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, "and on")).persisted) << n;
     }
     EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
-    ExpectBobReads("above");
-    ExpectBobReads("and on");
-    EXPECT_EQ(BobsFloor(), floor);
-    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
   }
 };
 
@@ -716,13 +754,13 @@ TEST_F(PeerWithNothingHeldTest, AfterAClearWithTheSameCode) {
   ASSERT_TRUE(code);
   ClearBobs();
   BeginAgain(code->master_psk_b64);
-  ExpectWhatIsAboveTheFloorAlone();
+  ExpectTheChatIsMarked();
 }
 
 TEST_F(PeerWithNothingHeldTest, AfterAClearWithANewCode) {
   ClearBobs();
   BeginAgain(Base64Encode(GenerateMasterPsk().value()));
-  ExpectWhatIsAboveTheFloorAlone();
+  ExpectTheChatIsMarked();
 }
 
 TEST_F(PeerWithNothingHeldTest, AfterADeleteWithTheSameCode) {
@@ -730,13 +768,96 @@ TEST_F(PeerWithNothingHeldTest, AfterADeleteWithTheSameCode) {
   ASSERT_TRUE(code);
   DeleteBobsAndOpenItAgain();
   BeginAgain(code->master_psk_b64);
-  ExpectWhatIsAboveTheFloorAlone();
+  ExpectTheChatIsMarked();
 }
 
 TEST_F(PeerWithNothingHeldTest, AfterADeleteWithANewCode) {
   DeleteBobsAndOpenItAgain();
   BeginAgain(Base64Encode(GenerateMasterPsk().value()));
-  ExpectWhatIsAboveTheFloorAlone();
+  ExpectTheChatIsMarked();
+}
+
+TEST_F(PeerWithNothingHeldTest, AfterASecondClear) {
+  const auto code = PskSessionCoordinator(bob_.store, *bob_.psk).GetExportView(bobs_chat_.id);
+  ASSERT_TRUE(code);
+  ClearBobs();
+  BeginAgain(code->master_psk_b64);
+  ExpectTheChatIsMarked();
+  ClearBobs();
+  BeginAgain(code->master_psk_b64);
+  ExpectTheChatIsMarked();
+}
+
+/** The first messages of an epoch the peer moved to, when number 1 is not the first that comes. */
+class FirstOfAnEpochTest : public StartedOverChatTest {
+protected:
+  RelayEnvelope Next(const std::string& text) { return alice_.Send(alices_chat_, bob_, text); }
+  bool Missing() const {
+    return bob_.store.GetPeerSyncState(bobs_chat_.id, EpochOf(bob_, bobs_chat_)).value().phase == PeerSyncPhase::Gap;
+  }
+};
+
+TEST_F(FirstOfAnEpochTest, TheOnesBeforeTheFirstThatCameAreMissingUntilTheyCome) {
+  StartOver(alice_, alices_chat_);
+  const RelayEnvelope one = Next("one");
+  const RelayEnvelope two = Next("two");
+  const ThreadReceiveOutcome first = bob_.ReceiveDirect(Next("three"));
+  EXPECT_EQ(first.decision, IngestDecision::AcceptEpochAdvance);
+  EXPECT_TRUE(first.opened_gap);
+  EXPECT_TRUE(Missing());
+  const ThreadReceiveOutcome next = bob_.ReceiveDirect(Next("four"));
+  EXPECT_TRUE(next.persisted);
+  EXPECT_FALSE(next.opened_gap) << "said once";
+  EXPECT_TRUE(bob_.ReceiveDirect(two).persisted);
+  EXPECT_TRUE(Missing());
+  EXPECT_TRUE(bob_.ReceiveDirect(one).persisted);
+  EXPECT_FALSE(Missing());
+  for (const char* text : {"one", "two", "three", "four"}) {
+    EXPECT_TRUE(Holds(bob_, bobs_chat_, text)) << text;
+  }
+}
+
+TEST_F(FirstOfAnEpochTest, NothingIsMissingBeforeNumberOne) {
+  StartOver(alice_, alices_chat_);
+  const ThreadReceiveOutcome first = bob_.ReceiveDirect(Next("one"));
+  EXPECT_EQ(first.decision, IngestDecision::AcceptEpochAdvance);
+  EXPECT_FALSE(first.opened_gap);
+  EXPECT_FALSE(Missing());
+}
+
+TEST_F(FirstOfAnEpochTest, ThePersonEndsIt) {
+  StartOver(alice_, alices_chat_);
+  const RelayEnvelope one = Next("one");
+  ASSERT_TRUE(bob_.ReceiveDirect(Next("two")).persisted);
+  const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+  ASSERT_TRUE(bob_.threads->Timeline().EndGap(bobs_chat_.id, epoch));
+  EXPECT_FALSE(Missing());
+  ExpectBobReads("three");
+  EXPECT_FALSE(Missing());
+  EXPECT_TRUE(bob_.ReceiveDirect(one).persisted) << "late, and taken";
+  EXPECT_FALSE(Missing());
+}
+
+TEST_F(FirstOfAnEpochTest, NothingIsSaidOnTheSideThatStartedOver) {
+  StartOver(bob_, bobs_chat_);
+  ExpectAliceReads("over");
+  (void)Next("one");
+  const ThreadReceiveOutcome first = bob_.ReceiveDirect(Next("two"));
+  EXPECT_TRUE(first.persisted);
+  EXPECT_FALSE(first.opened_gap);
+  EXPECT_FALSE(Missing());
+}
+
+TEST_F(FirstOfAnEpochTest, AClearEndsItAndTheFirstIsStillTakenLate) {
+  StartOver(alice_, alices_chat_);
+  const RelayEnvelope one = Next("one");
+  ASSERT_TRUE(bob_.ReceiveDirect(Next("two")).persisted);
+  ASSERT_TRUE(bob_.store.ClearMessages(bobs_chat_.id, ClearMessagesOptions{}));
+  EXPECT_FALSE(Missing());
+  ExpectBobReads("three");
+  EXPECT_FALSE(Missing());
+  EXPECT_TRUE(bob_.ReceiveDirect(one).persisted);
+  EXPECT_FALSE(Missing());
 }
 
 } // namespace

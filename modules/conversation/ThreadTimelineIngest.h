@@ -151,8 +151,8 @@ public:
   /**
    * In a private chat, two messages that the sending device holds next to each other, as it said itself: it has none
    * between them to give, so a run that stands from `below` to before `above` moves to just before `above`, and on
-   * through what is held. Whether it moved. The caller checked who signed both and who gave them. Takes the turn
-   * itself, as UpdateSyncState does.
+   * through what is held. `below` 0: it holds none before `above`, the first of an epoch the peer moved to. Whether it
+   * moved. The caller checked who signed both and who gave them. Takes the turn itself, as UpdateSyncState does.
    */
   Roe<bool> CloseBetween(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
                          uint64_t below, uint64_t above);

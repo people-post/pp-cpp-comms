@@ -136,7 +136,8 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
     return result;
   }
 
-  if (input.sender_seq <= input.sync_state.history_floor_seq) {
+  const bool below_floor = input.sender_seq <= input.sync_state.history_floor_seq;
+  if (below_floor && !(input.strict_mode && input.below_floor_open)) {
     result.decision = IngestDecision::SilentDiscard;
     result.reason = "below the cleared-history floor";
     return result;
@@ -159,11 +160,12 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
     result.sync_state.phase = PeerSyncPhase::Ok;
   }
 
-  if (input.existing_message_id_at_seq && *input.existing_message_id_at_seq != input.message_id) {
+  const bool another_removed = below_floor && input.another_removed_at_seq;
+  if (another_removed || (input.existing_message_id_at_seq && *input.existing_message_id_at_seq != input.message_id)) {
     if (input.strict_mode) {
       result.decision = IngestDecision::SoftCompromised;
       result.sync_state.phase = PeerSyncPhase::Compromised;
-      result.reason = "another message holds this seq";
+      result.reason = another_removed ? "another message was removed at this seq" : "another message holds this seq";
       return result;
     }
     // LWW: keep first-seen (peer, epoch, sender_seq); discard conflicting inbound. A sender that lost its numbering
@@ -180,8 +182,19 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
     result.sync_state.contiguous_peer_seq = input.sender_seq;
     result.sync_state.loaded_min_seq = input.sender_seq;
     result.sync_state.loaded_max_seq = input.sender_seq;
+    if (input.strict_mode && input.sender_seq > 1) {
+      result.sync_state.contiguous_peer_seq = 0; // the epoch's first ones are missing
+      result.sync_state.phase = PeerSyncPhase::Gap;
+      result.opens_gap = true;
+    }
     replay_window = ReplayWindow(kReplayWindowSize);
     replay_window.Accept(input.sender_seq);
+    return result;
+  }
+
+  if (below_floor) {
+    result.decision = IngestDecision::AcceptLateFill; // the run begins at the floor: it is past this number
+    result.persist_message = true;
     return result;
   }
 

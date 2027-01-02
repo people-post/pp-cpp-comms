@@ -207,15 +207,22 @@ A private chat (`e2e`) has one run of numbers per side and epoch, from 1 to `kMa
 | further ahead, however far | taken; the chat is in `Gap` until nothing before its newest message is missing |
 | at or below the run, where no message is held | taken, as a late one |
 | held, by the same message | dropped: a duplicate |
-| held, by a different message | the chat is marked compromised: this alone marks one |
-| at or below the floor of a cleared chat | dropped |
+| held, by a different message | the chat is marked compromised: two messages at one number alone mark one |
+| at or below the floor of a cleared chat, the same message removed there | dropped: a duplicate |
+| at or below the floor, another message removed there | the chat is marked compromised |
+| at or below the floor, none removed there | taken, as a late one |
+| at or below a floor whose removed messages were not kept | dropped |
+| the first of an epoch the peer moved to, not number 1 | taken; the chat is in `Gap`: those before it are missing |
+
+The floor is the highest number seen of the peer before the chat was cleared or deleted. Beside it a store keeps, of each of the peer's messages it removed, the number and a digest of the message's id, nothing of its text, for as long as the floor stands: until the chat starts over, moves to another epoch, or the chats are reset (`IThreadSync::GetRemovedAtSeq`).
 
 A gap ends by the missing messages, or:
 
 - **By the sender's own device.** A page of history that came over our own link to a device, with two messages next to each other on it that this device signed itself and that its account's kept card lists: the device has none between them to give, and the run goes past their numbers. It may have had some: a responder leaves out of a private chat's page its messages that failed or still wait, those cleared there, and an annotation it cannot serve. A page of anyone else, one with messages that did not read, and an empty one end nothing.
+- **By the sender's own device, at the start of an epoch.** The same device, asked for the numbers from 1, gave a page that begins with the first message held here, signed by itself: it holds none before it, and the run begins there. Not in a chat with a floor.
 - **By the person.** `ConversationsFacade::ContinueWithoutMissing`: the run goes to the newest message.
 
-A message that comes after either is taken as a late one. A gap is asked for as a whole, from the nearest message held before it (or the floor) to the nearest after it, both in the ask, a page after another: when a message opens it, and each time the chat is opened. A message whose number is among those missing, or the next after the newest, opens none and asks for nothing, in whatever order they come. One ask of a chat runs at a time; gaps that open meanwhile are asked for together after it. It holds up nothing that comes after it.
+A message that comes after any of these is taken as a late one. A gap is asked for as a whole, from the nearest message held before it (or the floor) to the nearest after it, both in the ask, a page after another: when a message opens it, and each time the chat is opened. A message whose number is among those missing, or the next after the newest, opens none and asks for nothing, in whatever order they come. One ask of a chat runs at a time; gaps that open meanwhile are asked for together after it. It holds up nothing that comes after it.
 
 A copy of a newer app, whose signature this build cannot check, is passed only as the very next number of the run: its number is nobody's word.
 

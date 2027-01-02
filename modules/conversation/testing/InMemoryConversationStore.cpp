@@ -89,6 +89,8 @@ InMemoryConversationStore::Numbering* InMemoryConversationStore::PrivateNumberin
 void InMemoryConversationStore::MoveToEpoch(Numbering& numbering, const uint32_t session_epoch) {
   if (numbering.session_epoch != session_epoch) {
     numbering.history_floor_seq = 0;
+    numbering.closed_seq = 0;
+    numbering.removed_digests.clear();
   }
   numbering.session_epoch = session_epoch;
 }
@@ -109,6 +111,9 @@ void InMemoryConversationStore::RaiseFloorLocked(const std::string& thread_id) {
     for (const ThreadMessage& row : rows->second) {
       if (row.sender_contact_id != kLocalSelfContactId && row.session_epoch == numbering->session_epoch) {
         floor = std::max(floor, row.sender_seq.value_or(0));
+        if (row.sender_seq.value_or(0) > 0) {
+          numbering->removed_digests.try_emplace(*row.sender_seq, RemovedMessageDigest(row.id));
+        }
       }
     }
   }
@@ -482,6 +487,9 @@ void InMemoryConversationStore::RememberRemovedLocked(const std::string& thread_
       if (const auto withdrawn = WithdrawnBy(row)) {
         removed_.insert({sender, *withdrawn});
       }
+      if (const auto edited = EditedBy(row); edited && PrivateNumberingLocked(thread_id)) {
+        removed_.insert({sender, *edited});
+      }
     }
   }
 }
@@ -608,9 +616,25 @@ Roe<void> InMemoryConversationStore::SetPeerSyncState(const std::string& thread_
   sync_[{thread_id, session_epoch, sender_device}] = state;
   if (Numbering* numbering = PrivateNumberingLocked(thread_id);
       numbering && numbering->session_epoch == session_epoch) {
-    numbering->history_floor_seq = std::max(numbering->history_floor_seq, state.history_floor_seq);
+    if (state.history_floor_seq > numbering->history_floor_seq) {
+      numbering->history_floor_seq = numbering->closed_seq = state.history_floor_seq;
+    }
   }
   return {};
+}
+
+Roe<RemovedAtSeq> InMemoryConversationStore::GetRemovedAtSeq(const std::string& thread_id, const uint32_t session_epoch,
+                                                             const uint64_t sender_seq) const {
+  std::lock_guard lock(mutex_);
+  const Numbering* numbering = const_cast<InMemoryConversationStore*>(this)->PrivateNumberingLocked(thread_id);
+  if (!numbering || numbering->session_epoch != session_epoch || sender_seq > numbering->history_floor_seq ||
+      sender_seq <= numbering->closed_seq) {
+    return RemovedAtSeq{};
+  }
+  const auto digest = numbering->removed_digests.find(sender_seq);
+  return RemovedAtSeq{
+      .closed = false,
+      .digest = digest == numbering->removed_digests.end() ? std::nullopt : std::optional<uint64_t>(digest->second)};
 }
 
 Roe<void> InMemoryConversationStore::CancelOldEpochPending(const std::string& thread_id, uint32_t old_session_epoch) {

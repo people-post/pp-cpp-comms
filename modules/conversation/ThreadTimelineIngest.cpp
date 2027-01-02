@@ -108,6 +108,15 @@ IngestClassifierResult ThreadTimelineIngest::Classify(const TimelineCopy& copy, 
   classifier_input.has_message_id = stored && *stored;
   classifier_input.existing_message_id_at_seq =
       FindMessageIdAtSeq(copy.thread_id, copy.session_epoch, copy.seq_owner, copy.sender_seq, copy.numbering);
+  if (copy.private_chat && copy.sender_seq <= sync_state.history_floor_seq) {
+    const auto removed = store_.GetRemovedAtSeq(copy.thread_id, copy.session_epoch, copy.sender_seq);
+    classifier_input.below_floor_open = removed && !removed->closed;
+    if (classifier_input.below_floor_open && removed->digest) {
+      const bool this_one = *removed->digest == RemovedMessageDigest(copy.message_id);
+      classifier_input.has_message_id = classifier_input.has_message_id || this_one;
+      classifier_input.another_removed_at_seq = !this_one;
+    }
+  }
 
   auto& replay_window = ReplayWindowFor(copy.thread_id, copy.session_epoch, ReplayOwner(copy));
   return E2eIngestClassifier::Classify(classifier_input, replay_window);
@@ -235,7 +244,8 @@ void ThreadTimelineIngest::CloseNewerSeq(const TimelineCopy& copy) {
   }
   if (copy.private_chat) {
     const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
-    if (run == 0 || copy.sender_seq != run + 1 || state.phase == PeerSyncPhase::Compromised) {
+    const bool nothing_seen = run == 0 && state.loaded_max_seq == 0;
+    if (nothing_seen || copy.sender_seq != run + 1 || state.phase == PeerSyncPhase::Compromised) {
       return;
     }
     state.contiguous_peer_seq = copy.sender_seq;
@@ -288,7 +298,8 @@ Roe<bool> ThreadTimelineIngest::CloseBetween(const std::string& thread_id, const
   bool moved = false;
   auto kept = UpdateSyncState(thread_id, session_epoch, [&](PeerSyncState& state) {
     const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
-    if (state.phase == PeerSyncPhase::Compromised || run == 0 || run < below || run + 1 >= above) {
+    if (state.phase == PeerSyncPhase::Compromised || (run == 0 && state.loaded_max_seq == 0) || run < below ||
+        run + 1 >= above) {
       return false;
     }
     state.contiguous_peer_seq = above - 1;

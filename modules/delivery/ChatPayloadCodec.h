@@ -41,5 +41,7 @@ public:
  * asks it of those alone.
  */
 std::optional<std::string> WithdrawnBy(const ThreadMessage& row);
+/** The message `row` edits: its sender's own. None for every other row. */
+std::optional<std::string> EditedBy(const ThreadMessage& row);
 
 } // namespace pp::delivery

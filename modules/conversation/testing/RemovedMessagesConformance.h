@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -37,10 +38,19 @@ using RemovedMessagesCase = std::tuple<RemovedMessagesKind, RemovedChat, Removed
 inline void PrintTo(const RemovedMessagesKind& kind, std::ostream* os) {
   *os << kind.name;
 }
-inline std::string RemovedMessagesCaseName(const ::testing::TestParamInfo<RemovedMessagesCase>& info) {
+inline void PrintTo(const RemovedChat& chat, std::ostream* os) {
   static constexpr const char* kChats[] = {"Public", "Private", "Group"};
-  return std::get<0>(info.param).name + kChats[static_cast<int>(std::get<1>(info.param))] +
-         (std::get<2>(info.param) == RemovedBy::Clear ? "Cleared" : "Deleted");
+  *os << kChats[static_cast<int>(chat)];
+}
+inline void PrintTo(const RemovedBy& by, std::ostream* os) {
+  *os << (by == RemovedBy::Clear ? "Cleared" : "Deleted");
+}
+inline std::string RemovedMessagesCaseName(const ::testing::TestParamInfo<RemovedMessagesCase>& info) {
+  std::ostringstream name;
+  PrintTo(std::get<0>(info.param), &name);
+  PrintTo(std::get<1>(info.param), &name);
+  PrintTo(std::get<2>(info.param), &name);
+  return name.str();
 }
 /** Every chat, cleared and deleted, on `kind`. */
 inline auto RemovedMessagesCases(RemovedMessagesKind kind) {
@@ -151,14 +161,13 @@ TEST_P(RemovedMessagesConformance, AMessageAReactionNamesIsNotRemoved) {
   EXPECT_TRUE(store_->AppendMessage(Row("message-1", kPeer)));
 }
 
-TEST_P(RemovedMessagesConformance, AMessageAnEditNamesIsNotRemoved) {
-  if (std::get<1>(GetParam()) == RemovedChat::Private) {
-    GTEST_SKIP() << "a public chat's and a group's";
-  }
+TEST_P(RemovedMessagesConformance, AMessageEditedBeforeItCameIsRemovedInAPrivateChatOnly) {
   ASSERT_TRUE(store_->AppendMessage(About("message-1", kAnnotationTypeEdit, kPeer)));
   Remove();
-  EXPECT_FALSE(Removed(kPeer, "message-1"));
-  EXPECT_TRUE(store_->AppendMessage(Row("message-1", kPeer)));
+  const bool removed = std::get<1>(GetParam()) == RemovedChat::Private;
+  EXPECT_EQ(Removed(kPeer, "message-1"), removed);
+  EXPECT_EQ(static_cast<bool>(store_->AppendMessage(Row("message-1", kPeer))), !removed);
+  EXPECT_FALSE(Removed(kOther, "message-1")) << "an edit is of its sender's own message";
 }
 
 } // namespace pp::conversation
