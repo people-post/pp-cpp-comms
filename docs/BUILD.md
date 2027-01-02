@@ -35,7 +35,7 @@ set(PP_CAPABILITIES conversation)   # the modules it needs, each with what is be
 include(FetchContent)
 FetchContent_Declare(pp_cpp_comms
   GIT_REPOSITORY https://github.com/people-post/pp-cpp-comms.git
-  GIT_TAG v0.120.0)
+  GIT_TAG v0.119.1)
 FetchContent_MakeAvailable(pp_cpp_comms)   # or add_subdirectory(<checkout>), or pp_pin + pp_pin_make_available
 target_link_libraries(your_target PRIVATE pp_conversation)
 ```

@@ -124,7 +124,17 @@ class DeliveryOutbox : public Module {
 public:
   /** `direct_chat`: the attached direct-chat transport now (null: none — relay only). */
   explicit DeliveryOutbox(std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat);
-  /** Cancels the control lane's pending retries and waits out one that is running. */
+  /**
+   * Cancels the control lane's pending retries and waits out what runs bound to the outbox. Nothing else reaches it
+   * once it is gone, for two reasons:
+   * - a worker step is the runtime's to drop: the owner frees the outbox only after the teardown quiesce
+   *   (AppRuntime::QuiesceForTeardown);
+   * - an answer of a link or a node relay is not the runtime's (the transport may outlive the outbox): what it runs
+   *   here, and the worker step it posts, are bound to the outbox as the send is made (StepOnAnswer, SendPair).
+   * What is bound never waits for the thread that frees the outbox and takes no lock that thread holds then, so the
+   * wait ends with the step under way (at the longest, a relay send). A send whose answer is still to come ends with no
+   * outcome: who reads the outcomes goes with the outbox.
+   */
   ~DeliveryOutbox();
 
   /** Any thread: the sends on workers read it (the relay set's sender, stable once given). */
@@ -359,6 +369,20 @@ private:
                       std::function<void(const std::vector<std::string>& took)> on_done);
   /** Its end, final: delivered over a link when a device `took` it, else the relay's failure; and who was not reached. */
   void FinishFallback(const UnknownRecipient& send, const std::vector<std::string>& took);
+  /**
+   * Over a link: the notice ahead of `envelope`, when it has one, and `envelope` once that is answered (nothing more
+   * once the outbox is gone). `on_done` runs on the transport's thread, maybe after the outbox is gone: a StepOnAnswer,
+   * or bound to `lifetime_` and no more than a log line there.
+   */
+  void SendPair(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
+                const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) const;
+  /**
+   * What an answer runs, on whichever thread it comes: `step` on a worker, and nothing once the outbox is gone. `step`
+   * is bound here, before the send is handed on, and not as the answer comes: the destructor's wait covers what was
+   * bound before it began, and nothing bound while it is under way.
+   */
+  template <typename Answer>
+  std::function<void(Answer)> StepOnAnswer(std::function<void(Answer)> step, bool critical = false) const;
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done);
@@ -408,7 +432,7 @@ private:
   /** By a sequence number of ours: the timer's id is not known until it is scheduled. */
   std::unordered_map<uint64_t, ControlRetry> control_retries_;
   uint64_t next_control_retry_ = 0;
-  /** What the retry timers run binds to it: nothing reaches a destroyed outbox. */
+  /** What the retry timers run, and what an answer does, binds to it: nothing of theirs reaches a destroyed outbox. */
   pp::Lifetime lifetime_;
 };
 
