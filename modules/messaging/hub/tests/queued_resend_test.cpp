@@ -966,6 +966,26 @@ TEST_F(MissingMessagesTest, GapsThatOpenDuringAnAskAreAskedForTogetherAfterIt) {
   }
 }
 
+// An ask nobody answers holds back no gap that opens once its time is over, and its late end stops no later ask.
+TEST_F(MissingMessagesTest, AnAskThatIsNeverAnsweredHoldsALaterGapBackForItsTimeOnly) {
+  relay_->HoldHistory(true);
+  Arrive(1);
+  Arrive(3);
+  ASSERT_TRUE(relay_->WaitForHistoryAsks(1));
+  Arrive(5);
+  mesh_->SetMissingAskWithinForTest(0);
+  Arrive(7);
+  ASSERT_TRUE(relay_->WaitForHistoryAsks(2)) << "the first is still out";
+  mesh_->SetMissingAskWithinForTest(int64_t{3'600'000});
+  EXPECT_EQ(Asked(), (Asks{{1, 3}, {1, 3}})) << "what opened within its time waited";
+  relay_->HoldHistory(false);
+  Settle();
+  EXPECT_EQ(Asked().size(), 6u) << "each went on through the three gaps";
+  Take(9);
+  const Asks all = Asked();
+  EXPECT_EQ(Asks(all.begin() + 6, all.end()), (Asks{{1, 3}, {3, 5}, {5, 7}, {7, 9}}));
+}
+
 // --- A chat held while the recipient has not added us -----------------------------------------------------------
 
 const Error kStrangerQuota = AppError::Auth(Err::Auth::StrangerQuota, "stranger_quota_exceeded");

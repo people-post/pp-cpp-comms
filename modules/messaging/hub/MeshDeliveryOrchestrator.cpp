@@ -1786,10 +1786,18 @@ void MeshDeliveryOrchestrator::MaybeTailSync(const std::string& thread_id) {
 void MeshDeliveryOrchestrator::AskForMissing(const std::string& thread_id) {
   {
     std::lock_guard lock(missing_asks_mu_);
-    if (const auto [ask, first] = missing_asks_.try_emplace(thread_id, false); !first) {
-      ask->second = true;
-      return;
+    const int64_t now_ms = util::MonotonicNowMs();
+    const auto [ask, first] = missing_asks_.try_emplace(thread_id);
+    if (!first) {
+      const int64_t out_ms = now_ms - ask->second.began_ms;
+      if (out_ms < missing_ask_within_ms_) {
+        ask->second.again = true;
+        return;
+      }
+      log().warning << "the ask for missing messages has not ended in " << out_ms
+                    << " ms, asking anew thread=" << thread_id;
     }
+    ask->second = {.began_ms = now_ms, .again = false};
   }
   RunMissingAsk(thread_id);
 }
@@ -1804,8 +1812,10 @@ void MeshDeliveryOrchestrator::RunMissingAsk(const std::string& thread_id) {
       {
         std::lock_guard lock(missing_asks_mu_);
         if (const auto ask = missing_asks_.find(thread_id); ask != missing_asks_.end()) {
-          again = std::exchange(ask->second, false);
-          if (!again) {
+          again = ask->second.again;
+          if (again) {
+            ask->second = {.began_ms = util::MonotonicNowMs(), .again = false};
+          } else {
             missing_asks_.erase(ask);
           }
         }

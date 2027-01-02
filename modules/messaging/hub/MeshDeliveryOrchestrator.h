@@ -166,6 +166,11 @@ public:
   void SetOnMirrorForTest(std::function<void(const ThreadMessage& sent, const SentCopyTarget& target)> seen) {
     on_mirror_for_test_ = std::move(seen);
   }
+  /** Tests: how long an ask for a private chat's missing messages holds the next one back. */
+  void SetMissingAskWithinForTest(const int64_t within_ms) {
+    std::lock_guard lock(missing_asks_mu_);
+    missing_ask_within_ms_ = within_ms;
+  }
   /** The relay clients. */
   struct RelayClients {
     /** The preferred relay's: clearing the inbox. */
@@ -535,7 +540,8 @@ private:
   void MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope);
   /**
    * Asks for all that a private chat misses, one ask of it at a time: a gap opened meanwhile is asked for once more
-   * when that ask has ended, however many opened.
+   * when that ask has ended, however many opened. An ask that has not ended in `missing_ask_within_ms_` holds none
+   * back: the next gap to open is asked for beside it.
    */
   void AskForMissing(const std::string& thread_id);
   void RunMissingAsk(const std::string& thread_id);
@@ -764,8 +770,14 @@ private:
   /** One "held" line per chat (NoteStrangerHeld): outcomes on several workers never both add one. */
   std::mutex stranger_hold_mu_;
   std::mutex missing_asks_mu_;
-  /** The private chats whose missing messages are being asked for; true: another gap opened since. */
-  std::map<std::string, bool> missing_asks_;
+  /** An ask for a private chat's missing messages: when it began, and whether another gap opened since. */
+  struct MissingAsk {
+    int64_t began_ms = 0; // util::MonotonicNowMs
+    bool again = false;
+  };
+  std::map<std::string, MissingAsk> missing_asks_; // by thread
+  /** Longer than one page may take of the peer and then of the relay. */
+  int64_t missing_ask_within_ms_ = 2 * 60 * 1000;
   /** One row mark at a time (MarkRow): a message's copies that end together never both find it not yet failed. */
   std::mutex row_mark_mu_;
   /** One ResendStoredMessage at a time: a tap and the start's resume never both send a message. */

@@ -60,8 +60,8 @@ ProfileStorage InMemoryStorage() {
  */
 class LoopbackMeshOwner : public HubMeshOwner {
 public:
-  Roe<void> Start() {
-    auto keys = MlDsa::GenerateKeyPair();
+  /** `keys`: the device's own; none: new ones. */
+  Roe<void> Start(Roe<MlDsaKeyPair> keys = MlDsa::GenerateKeyPair()) {
     if (!keys) {
       return keys.error();
     }
@@ -139,11 +139,9 @@ private:
  * A hub on an in-memory profile with its secrets unlocked, its local stack up and a running mesh to attach to, as the
  * app's profile session has them. Run under the sanitizers, a holder still reaching a transport that went is reported.
  */
-class HubMeshReattachTest : public ::testing::Test {
-protected:
-  HubMeshReattachTest()
-      : data_dir_(std::filesystem::temp_directory_path() / ("pp_hub_mesh_reattach_" + util::GenerateUuid())) {}
-  ~HubMeshReattachTest() override {
+struct HubOnAMesh {
+  HubOnAMesh() : data_dir_(std::filesystem::temp_directory_path() / ("pp_hub_mesh_reattach_" + util::GenerateUuid())) {}
+  ~HubOnAMesh() {
     hub_.Free();
     runtimes_.CloseProfile();
     profile_.reset();
@@ -153,7 +151,7 @@ protected:
     std::filesystem::remove_all(data_dir_, ec);
   }
 
-  void SetUp() override {
+  void Open() {
     std::filesystem::create_directories(data_dir_);
     auto started = mesh_.Start();
     ASSERT_TRUE(started) << started.error().message;
@@ -177,12 +175,53 @@ protected:
     hub_->Shutdown();
   }
 
+  std::string Account() const { return profile_->identity->Get()->account_id; }
+  /** A private chat with `account`, its shared secret agreed. */
+  Roe<Thread> ChatWith(const std::string& account) {
+    DirectChatTarget target;
+    target.peer_identity_kind = "account";
+    target.peer_identity_value = account;
+    target.channel = ThreadChannel::E2e;
+    auto thread = profile_->threads->FindOrCreateDirectThread(target, "contact:" + account, "A contact");
+    if (!thread) {
+      return thread;
+    }
+    PeerSessionRecord session;
+    session.key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(*thread));
+    session.session_epoch = 1;
+    session.master_psk_b64 = Base64Encode(ByteVector(32, 7));
+    session.psk_verified_at = 1;
+    if (auto saved = profile_->peer_sessions->Save(session); !saved) {
+      return saved.error();
+    }
+    return thread;
+  }
+  /** The chat's message `seq`, as its sender (kLocalSelfContactId: us) and the one it came to keep it. */
+  bool Keep(const Thread& thread, const uint64_t seq, const std::string& sender, const MessageDelivery delivery) {
+    ThreadMessage message;
+    message.id = "message-" + std::to_string(seq);
+    message.thread_id = thread.id;
+    message.sender_contact_id = sender;
+    message.text = "hello";
+    message.timestamp = static_cast<int64_t>(seq);
+    message.delivery = delivery;
+    message.relay_visible = true;
+    message.sender_seq = seq;
+    message.session_epoch = 1;
+    return static_cast<bool>(profile_->threads->AppendMessage(message));
+  }
+
   std::filesystem::path data_dir_;
   LoopbackMeshOwner mesh_;
   ProfileSecretsEngine secrets_;
   std::unique_ptr<ProfileData> profile_;
   SessionRuntimes runtimes_;
   test::TestOwner<ConversationsHub> hub_{runtimes_};
+};
+
+class HubMeshReattachTest : public ::testing::Test, protected HubOnAMesh {
+protected:
+  void SetUp() override { Open(); }
 };
 
 // A re-attach (the session's RefreshMeshCapabilities, a mesh restart) replaces the transports while the profile is
@@ -358,30 +397,9 @@ TEST_F(HubMeshReachTest, AHistoryAnswerNamesOurNewestCard) {
   const test::TestAccount bo = test::TestAccount::Make();
   ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bo.DeviceCard(1'000), util::NowUnixMs(), "directory"));
 
-  // A chat with a shared secret, and a message of ours in it.
-  DirectChatTarget target;
-  target.peer_identity_kind = "account";
-  target.peer_identity_value = bo.account_id;
-  target.channel = ThreadChannel::E2e;
-  const auto thread = profile_->threads->FindOrCreateDirectThread(target, "contact-bo", "Bo");
+  const auto thread = ChatWith(bo.account_id);
   ASSERT_TRUE(thread);
-  PeerSessionRecord session;
-  session.key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(*thread));
-  session.session_epoch = 1;
-  session.master_psk_b64 = Base64Encode(ByteVector(32, 7));
-  session.psk_verified_at = 1;
-  ASSERT_TRUE(profile_->peer_sessions->Save(session));
-  ThreadMessage message;
-  message.id = "out-1";
-  message.thread_id = thread->id;
-  message.sender_contact_id = kLocalSelfContactId;
-  message.text = "hello";
-  message.timestamp = 1;
-  message.delivery = MessageDelivery::Relayed;
-  message.relay_visible = true;
-  message.sender_seq = 1;
-  message.session_epoch = 1;
-  ASSERT_TRUE(profile_->threads->AppendMessage(message));
+  ASSERT_TRUE(Keep(*thread, 1, kLocalSelfContactId, MessageDelivery::Relayed));
 
   const std::string our_address = mesh_.Host()->AmpListenMultiaddr();
   const std::string our_device = mesh::PeerIdFromAdpMultiaddr(our_address).value_or("");
@@ -437,6 +455,73 @@ TEST_F(HubMeshReachTest, AHistoryAnswerNamesOurNewestCard) {
 
   Close();
   theirs.Stop();
+}
+
+// Through two whole hubs, each on its device's own node: the gap a message of theirs that failed leaves with us ends by
+// the word of their device, which the kept card of their account names.
+TEST_F(HubMeshReachTest, AGapEndsByTheWordOfTheDeviceItsSendersCardNames) {
+  HubOnAMesh them;
+  ASSERT_NO_FATAL_FAILURE(them.Open());
+  for (HubOnAMesh* side : {static_cast<HubOnAMesh*>(this), &them}) { // the device's keys are there once it is unlocked
+    side->mesh_.Stop();
+    const auto secret = side->profile_->identity->GetDeviceMlDsaPrivateKey();
+    const auto open = side->profile_->identity->GetDeviceMlDsaPublicKey();
+    ASSERT_TRUE(secret && open);
+    MlDsaKeyPair keys;
+    keys.secret_key = *secret;
+    keys.public_key = *open;
+    const auto started = side->mesh_.Start(std::move(keys));
+    ASSERT_TRUE(started) << started.error().message;
+    side->mesh_.Host()->SetAddressDisclosure(&side->mesh_.AddressDisclosure());
+    side->mesh_.PublishAudience(mesh::DirectAudience::Everyone);
+    ASSERT_TRUE(side->hub_->AttachToMesh());
+  }
+  const auto keep_card = [](HubOnAMesh& of, HubOnAMesh& with) {
+    const auto card = of.hub_->MeshMessaging().OwnAccountCards().Card(util::NowUnixMs());
+    return card && with.profile_->peer_cards->AddAccountCard(*card, util::NowUnixMs(), "directory");
+  };
+  ASSERT_TRUE(keep_card(them, *this) && keep_card(*this, them));
+
+  const auto theirs = them.ChatWith(Account());
+  const auto ours = ChatWith(them.Account());
+  ASSERT_TRUE(theirs && ours);
+  ASSERT_TRUE(them.Keep(*theirs, 1, kLocalSelfContactId, MessageDelivery::Relayed));
+  ASSERT_TRUE(them.Keep(*theirs, 2, kLocalSelfContactId, MessageDelivery::Failed));
+  ASSERT_TRUE(them.Keep(*theirs, 3, kLocalSelfContactId, MessageDelivery::Relayed));
+  for (const uint64_t seq : {1u, 3u}) {
+    ASSERT_TRUE(Keep(*ours, seq, ours->participant_contact_ids.front(), MessageDelivery::Local));
+  }
+  PeerSyncState gap = DefaultPeerSyncState();
+  gap.contiguous_peer_seq = 1;
+  gap.loaded_min_seq = 1;
+  gap.loaded_max_seq = 3;
+  gap.phase = PeerSyncPhase::Gap;
+  ASSERT_TRUE(profile_->threads->SetPeerSyncState(ours->id, 1, gap));
+
+  const std::string address = them.mesh_.Host()->AmpListenMultiaddr();
+  const std::string device = mesh::PeerIdFromAdpMultiaddr(address).value_or("");
+  ASSERT_TRUE(mesh_.Connectivity().Dial()->RegisterEndpoint(device, address));
+  const std::unique_ptr<PeerPorts> ports = MeshPeerPorts(mesh_.Connectivity());
+  for (int i = 0; i < 1000 && !ports->Guest()->GetLinkSnapshot(device).has_endpoint; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  auto answer = std::make_shared<std::optional<Roe<ChatSyncResult>>>(); // told on the UI's turn, ours here
+  hub_->MeshMessaging().RetryGapSync(ours->id, [answer](Roe<ChatSyncResult> result) { *answer = std::move(result); });
+  for (int i = 0; i < 3000 && !answer->has_value(); ++i) {
+    AppRuntime::RunUIAndOwnerTasks();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_TRUE(answer->has_value());
+  ASSERT_TRUE(**answer) << (*answer)->error().message;
+  EXPECT_TRUE((**answer)->empty_gap_closed);
+  const PeerSyncState state = profile_->threads->GetPeerSyncState(ours->id, 1).value();
+  EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+  EXPECT_EQ(state.contiguous_peer_seq, 3u);
+
+  ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(10)));
+  them.Close();
+  HubMeshReattachTest::Close();
+  AppRuntime::ReopenAfterTeardown();
 }
 
 // A relay of ours is called at its address while the audience is our contacts (PeerReach::Service).

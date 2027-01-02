@@ -113,6 +113,8 @@ TEST_P(HeldInTurnConformance, NoFurtherThanItIsAsked) {
   EXPECT_EQ(Last(1, 3), 3u);
   EXPECT_EQ(Last(2, 2), 2u);
   EXPECT_EQ(Last(1, 9), 5u);
+  EXPECT_EQ(Last(3, 2), 2u) << "no number is asked about: the one before the first";
+  EXPECT_EQ(Last(4, 1), 3u);
 }
 
 TEST_P(HeldInTurnConformance, OverManyMessages) {
