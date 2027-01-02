@@ -212,10 +212,10 @@ A private chat (`e2e`) has one run of numbers per side and epoch, from 1 to `kMa
 
 A gap ends by the missing messages, or:
 
-- **By the sender's own device.** A page of history that came over our own link to a device, with two messages next to each other on it that this device signed itself and that its account's kept card lists: it has sent none between them, and the run goes past their numbers. A responder leaves its messages that failed or still wait out of a private chat's page. A page of anyone else, one with messages that did not read, and an empty one end nothing.
+- **By the sender's own device.** A page of history that came over our own link to a device, with two messages next to each other on it that this device signed itself and that its account's kept card lists: the device has none between them to give, and the run goes past their numbers. It may have had some: a responder leaves out of a private chat's page its messages that failed or still wait, those cleared there, and an annotation it cannot serve. A page of anyone else, one with messages that did not read, and an empty one end nothing.
 - **By the person.** `ConversationsFacade::ContinueWithoutMissing`: the run goes to the newest message.
 
-A message that comes after either is taken as a late one. A gap is asked for as a whole, from the nearest message held before it (or the floor) to the nearest after it, both in the ask, a page after another: once when a message opens it (not again for the messages that follow one held) and once each time the chat is opened. It holds up nothing that comes after it.
+A message that comes after either is taken as a late one. A gap is asked for as a whole, from the nearest message held before it (or the floor) to the nearest after it, both in the ask, a page after another: when a message opens it, and each time the chat is opened. A message whose number is among those missing, or the next after the newest, opens none and asks for nothing, in whatever order they come. One ask of a chat runs at a time; gaps that open meanwhile are asked for together after it. It holds up nothing that comes after it.
 
 A copy of a newer app, whose signature this build cannot check, is passed only as the very next number of the run: its number is nobody's word.
 

@@ -56,6 +56,7 @@ IngestClassifierResult PlaceInPrivateChat(const IngestClassifierInput& input) {
   state.contiguous_peer_seq = std::max(state.contiguous_peer_seq, state.history_floor_seq);
   const uint64_t run = state.contiguous_peer_seq;
   const uint64_t oldest = state.loaded_min_seq;
+  result.opens_gap = seq > run && seq - 1 > std::max(run, state.loaded_max_seq);
   if (seq > run) {
     const bool next = seq == run + 1;
     result.decision = next ? IngestDecision::AcceptContiguous : IngestDecision::AcceptGap;
@@ -69,6 +70,7 @@ IngestClassifierResult PlaceInPrivateChat(const IngestClassifierInput& input) {
     result.decision = IngestDecision::AcceptBackfill; // joined on to the oldest held: nothing between them is missing
   } else {
     result.decision = IngestDecision::AcceptGap;
+    result.opens_gap = true;
     state.contiguous_peer_seq = seq;
   }
   state.loaded_min_seq = oldest == 0 ? seq : std::min(oldest, seq);

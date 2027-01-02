@@ -118,23 +118,29 @@ TEST(ChatSyncLogicTest, TheNextPageStartsPastTheRunThePageMoved) {
 /** The holes of a private chat holding `held`, found one after another as a sync finds them. */
 std::vector<chat_sync::Hole> HolesOf(const std::set<uint64_t>& held, const PeerSyncState& state,
                                      size_t* asks = nullptr) {
-  const chat_sync::HeldFrom from = [&](const uint64_t first, const size_t limit) {
-    if (asks) {
-      ++*asks;
-    }
-    std::vector<uint64_t> page;
-    for (auto it = held.lower_bound(first); it != held.end() && page.size() < limit; ++it) {
-      page.push_back(*it);
-    }
-    return page;
-  };
-  const chat_sync::HeldUpTo up_to = [&](const uint64_t last) -> std::optional<uint64_t> {
-    const auto after = held.upper_bound(last);
-    return after == held.begin() ? std::nullopt : std::optional(*std::prev(after));
-  };
+  const chat_sync::HeldNumbers numbers{.in_turn =
+                                           [&](const uint64_t first, const uint64_t last) {
+                                             if (asks) {
+                                               ++*asks;
+                                             }
+                                             uint64_t through = first - 1;
+                                             for (auto it = held.lower_bound(first);
+                                                  it != held.end() && *it <= last && *it == through + 1; ++it) {
+                                               through = *it;
+                                             }
+                                             return through;
+                                           },
+                                       .from = [&](const uint64_t first) -> std::optional<uint64_t> {
+                                         const auto at = held.lower_bound(first);
+                                         return at == held.end() ? std::nullopt : std::optional(*at);
+                                       },
+                                       .up_to = [&](const uint64_t last) -> std::optional<uint64_t> {
+                                         const auto after = held.upper_bound(last);
+                                         return after == held.begin() ? std::nullopt : std::optional(*std::prev(after));
+                                       }};
   std::vector<chat_sync::Hole> holes;
   uint64_t passed = 0;
-  while (const auto hole = chat_sync::NextHole(state, passed, from, up_to)) {
+  while (const auto hole = chat_sync::NextHole(state, passed, numbers)) {
     holes.push_back(*hole);
     if (!hole->above) {
       break;
@@ -181,22 +187,6 @@ TEST(ChatSyncLogicTest, APrivateChatsHolesAreNamedByTheirNeighbours) {
     state.phase = PeerSyncPhase::Ok;
     EXPECT_TRUE(HolesOf(row.held, state).empty()) << "in no gap";
   }
-}
-
-// What is read of the rows to find a hole has an end; one further on is found as the chat's holes before it go.
-TEST(ChatSyncLogicTest, AHoleIsLookedForInABoundedNumberOfRows) {
-  std::set<uint64_t> held;
-  for (uint64_t seq = 3; seq <= 3 + chat_sync::kMaxRowsPassed; ++seq) {
-    held.insert(seq);
-  }
-  held.insert({1, 2 * chat_sync::kMaxRowsPassed});
-  PeerSyncState state;
-  state.contiguous_peer_seq = 1;
-  state.loaded_max_seq = 2 * chat_sync::kMaxRowsPassed;
-  state.phase = PeerSyncPhase::Gap;
-  size_t asks = 0;
-  EXPECT_EQ(HolesOf(held, state, &asks), (std::vector<chat_sync::Hole>{{1, 3}}));
-  EXPECT_LE(asks, 1 + chat_sync::kMaxRowsPassed / 100);
 }
 
 TEST(ChatSyncLogicTest, APrivateChatIsAskedOnFromTheLastMessageOfAPage) {

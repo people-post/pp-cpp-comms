@@ -40,10 +40,10 @@ struct PumpedHost {
 
 /**
  * Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (a call probe's threading), its connectivity wired as the
- * app's: the transports open on the mesh's ports (MeshPort), reaching the peer first.
+ * app's: the transports open on the mesh's ports (MeshPort), reaching the peer first. `keys`: its node's, which its
+ * PeerId is of (a product gives its device's).
  */
-inline Roe<PumpedHost> MakePumpedHost() {
-  auto keys = MlDsa::GenerateKeyPair();
+inline Roe<PumpedHost> MakePumpedHost(Roe<MlDsaKeyPair> keys = MlDsa::GenerateKeyPair()) {
   if (!keys) {
     return keys.error();
   }

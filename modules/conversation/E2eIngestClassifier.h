@@ -47,6 +47,12 @@ struct IngestClassifierResult {
   bool persist_message = false;
   /** Older history this device asked for: below everything it held of the numbering. */
   bool asked_for = false;
+  /**
+   * In a private chat, numbers are missing now that nothing said were before this message: between it and the newest
+   * seen, or between it and the oldest held. False for one among messages already missing, and for the next after the
+   * newest.
+   */
+  bool opens_gap = false;
   /** Why, when the message is not kept (for the receive log): a fixed string, never empty then. */
   const char* reason = "";
 };

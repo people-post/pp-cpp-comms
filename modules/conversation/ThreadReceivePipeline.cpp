@@ -533,6 +533,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   const IngestClassifierResult classified =
       timeline_.Classify(copy, start->sync_state, chat_target_epoch, authorized_older_backfill);
   outcome.decision = classified.decision;
+  outcome.opened_gap = classified.opens_gap;
 
   auto apply_out_of_order = [&](IngestDecision decision_label) {
     if (!AppliesOutOfOrder(message)) {

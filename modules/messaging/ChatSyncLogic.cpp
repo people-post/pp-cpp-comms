@@ -82,32 +82,21 @@ bool AuthorizedOlderBackfill(const ChatHistoryRequest& request, const PeerSyncSt
   return request.max_sender_seq && state.loaded_min_seq > 0 && *request.max_sender_seq < state.loaded_min_seq;
 }
 
-std::optional<Hole> NextHole(const PeerSyncState& state, const uint64_t from, const HeldFrom& held,
-                             const HeldUpTo& held_up_to) {
+std::optional<Hole> NextHole(const PeerSyncState& state, const uint64_t from, const HeldNumbers& held) {
   if (state.phase != PeerSyncPhase::Gap) {
     return std::nullopt;
   }
   const uint64_t run = std::max(state.contiguous_peer_seq, state.history_floor_seq);
   uint64_t passed = std::max(from, run);
-  const auto below = [&]() {
-    // Nothing held yet (the run began with a message refused): the floor, or the run itself.
-    const uint64_t start = state.history_floor_seq > 0 ? state.history_floor_seq : std::max<uint64_t>(run, 1);
-    return std::max(held_up_to(passed).value_or(start), state.history_floor_seq);
-  };
-  constexpr size_t kPage = 100;
-  for (size_t rows = 0; rows < kMaxRowsPassed && passed < state.loaded_max_seq; rows += kPage) {
-    const std::vector<uint64_t> page = held(passed + 1, kPage);
-    for (const uint64_t seq : page) {
-      if (seq > passed + 1) {
-        return Hole{below(), seq};
-      }
-      passed = seq;
-    }
-    if (page.size() < kPage) {
-      return passed < state.loaded_max_seq ? std::optional(Hole{below(), std::nullopt}) : std::nullopt;
-    }
+  if (passed < state.loaded_max_seq) {
+    passed = held.in_turn(passed + 1, state.loaded_max_seq);
   }
-  return std::nullopt;
+  if (passed >= state.loaded_max_seq) {
+    return std::nullopt;
+  }
+  // Nothing held yet (the run began with a message refused): the floor, or the run itself.
+  const uint64_t start = state.history_floor_seq > 0 ? state.history_floor_seq : std::max<uint64_t>(run, 1);
+  return Hole{std::max(held.up_to(passed).value_or(start), state.history_floor_seq), held.from(passed + 1)};
 }
 
 std::optional<uint64_t> AskOnFrom(const ChatHistoryRequest& request, const uint64_t last, const bool has_more) {

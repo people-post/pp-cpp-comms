@@ -27,6 +27,12 @@ namespace {
 /** The most pages one sync asks for going up: the rest comes with the next sync. */
 constexpr size_t kMaxSyncPages = 10;
 
+/** It says that it is the chat's peer's, in the chat's own numbering at `session_epoch`. Nothing is verified here. */
+bool OfPeersNumbering(const Thread& thread, const uint32_t session_epoch, const RelayEnvelope& envelope) {
+  return envelope.sender_contact_id == thread.peer_identity_value && envelope.session_epoch == session_epoch &&
+         envelope.route.channel == thread.channel && envelope.recipient_device.empty();
+}
+
 } // namespace
 
 ChatSyncWorkflow::ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
@@ -116,8 +122,7 @@ bool ChatSyncWorkflow::CloseIfNoneBetween(const Thread& thread, const ChatHistor
     return false;
   }
   const auto its_own = [&](const RelayEnvelope& envelope) {
-    return envelope.sender_contact_id == thread.peer_identity_value && envelope.session_epoch == page.session_epoch &&
-           envelope.route.channel == ThreadChannel::E2e && envelope.recipient_device.empty() &&
+    return OfPeersNumbering(thread, page.session_epoch, envelope) &&
            receive_pipeline_.SignedByDevice(envelope, page.answered_by);
   };
   const auto state = store_.GetPeerSyncState(thread.id, page.session_epoch);
@@ -174,14 +179,21 @@ Roe<ChatSyncWorkflow::SyncPage> ChatSyncWorkflow::IngestHistoryResponse(const st
       result.empty_gap_closed = true;
     }
     before = &envelope;
-    page.last = std::max(page.last, envelope.sender_seq);
+    const bool of_this_numbering = OfPeersNumbering(**thread, request.session_epoch, envelope);
     if (auto removed = store_.WasMessageRemoved(RemovedMessageSender(envelope.sender_contact_id, local_account_id),
                                                 envelope.message_id);
         removed && *removed) {
-      continue; // its chat was cleared or deleted here: history brings none of it back
+      // Its chat was cleared or deleted here: history brings none of it back. What follows it is still asked for.
+      if (of_this_numbering && receive_pipeline_.SignedByDevice(envelope, envelope.sender_device)) {
+        page.last = std::max(page.last, envelope.sender_seq);
+      }
+      continue;
     }
     const RelayReceiveOutcome outcome =
         receive_pipeline_.ProcessEnvelope(envelope, local_account_id, authorized_older_backfill, transport);
+    if (of_this_numbering && outcome.sender_verified) {
+      page.last = std::max(page.last, envelope.sender_seq); // the number its sender gave it, not one the page names
+    }
     if (outcome.in_place) {
       inbox_.NotifyChatOrderMoved(outcome.thread_id);
     }
@@ -516,28 +528,32 @@ std::optional<chat_sync::Hole> ChatSyncWorkflow::NextHole(const Thread& thread, 
   SeqRangeQuery query;
   query.session_epoch = session_epoch;
   query.seq_owner_contact_id = chat_sync::SeqOwner(thread);
-  return chat_sync::NextHole(
-      state, from,
-      [&](const uint64_t first, const size_t limit) {
-        SeqRangeQuery up = query;
-        up.min_sender_seq = first;
-        up.limit = limit;
-        std::vector<uint64_t> held;
-        if (const auto rows = store_.GetMessagesBySeqRange(thread.id, up)) {
-          for (const ThreadMessage& row : *rows) {
-            held.push_back(row.sender_seq.value_or(0));
-          }
-        }
-        return held;
-      },
-      [&](const uint64_t last) -> std::optional<uint64_t> {
-        SeqRangeQuery down = query;
-        down.max_sender_seq = last;
-        down.limit = 1;
-        down.ascending = false;
-        const auto rows = store_.GetMessagesBySeqRange(thread.id, down);
-        return rows && !rows->empty() ? rows->front().sender_seq : std::nullopt;
-      });
+  const auto nearest = [&](SeqRangeQuery one) -> std::optional<uint64_t> {
+    one.limit = 1;
+    const auto rows = store_.GetMessagesBySeqRange(thread.id, one);
+    return rows && !rows->empty() ? rows->front().sender_seq : std::nullopt;
+  };
+  return chat_sync::NextHole(state, from,
+                             {.in_turn =
+                                  [&](const uint64_t first, const uint64_t last) {
+                                    SeqRangeQuery up = query;
+                                    up.min_sender_seq = first;
+                                    up.max_sender_seq = last;
+                                    return store_.LastHeldInTurn(thread.id, up).valueOr(first - 1);
+                                  },
+                              .from =
+                                  [&](const uint64_t first) {
+                                    SeqRangeQuery up = query;
+                                    up.min_sender_seq = first;
+                                    return nearest(up);
+                                  },
+                              .up_to =
+                                  [&](const uint64_t last) {
+                                    SeqRangeQuery down = query;
+                                    down.max_sender_seq = last;
+                                    down.ascending = false;
+                                    return nearest(down);
+                                  }});
 }
 
 void ChatSyncWorkflow::RepairHolesAsync(const std::shared_ptr<PrivateSync>& sync, const uint64_t from) {

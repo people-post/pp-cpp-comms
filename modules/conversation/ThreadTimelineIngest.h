@@ -57,13 +57,13 @@ void CloseRefusedSeq(PeerSyncState& state, uint64_t seq);
  */
 bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>& stored);
 
-/** The numbers rows hold of one numbering, from `first` up, at most `limit`. */
-using HeldFrom = std::function<std::vector<uint64_t>(uint64_t first, size_t limit)>;
+/** The last number held one after another from `first` on, `last` at most; the one before `first`: it is not held. */
+using HeldInTurn = std::function<uint64_t(uint64_t first, uint64_t last)>;
 /**
- * A private chat's run moved on through the numbers held after it, read a page of rows at a time, and its phase set by
- * where it ends: Gap while the newest loaded message is past it.
+ * A private chat's run moved on through the numbers held after it, and its phase set by where it ends: Gap while the
+ * newest loaded message is past it. One question to the store, and none when the run is at the newest already.
  */
-void AdvanceThroughHeld(PeerSyncState& state, const HeldFrom& held);
+void AdvanceThroughHeld(PeerSyncState& state, const HeldInTurn& held);
 
 } // namespace thread_timeline
 
@@ -150,9 +150,9 @@ public:
 
   /**
    * In a private chat, two messages that the sending device holds next to each other, as it said itself: it has none
-   * between them, so a run that stands from `below` to before `above` moves to just before `above`, and on through what
-   * is held. Whether it moved. The caller checked who signed both and who gave them. Takes the turn itself, as
-   * UpdateSyncState does.
+   * between them to give, so a run that stands from `below` to before `above` moves to just before `above`, and on
+   * through what is held. Whether it moved. The caller checked who signed both and who gave them. Takes the turn
+   * itself, as UpdateSyncState does.
    */
   Roe<bool> CloseBetween(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
                          uint64_t below, uint64_t above);
@@ -201,9 +201,9 @@ private:
                                              const IngestClassifierResult& classified) const;
   /** `persisted` may go before `next`: what it would move, `next` and every row after it, just came too. */
   bool MovesOnlyWhatJustCame(const ThreadMessage& persisted, const ThreadMessage& next) const;
-  /** The numbers held of a numbering (thread_timeline::HeldFrom). */
-  thread_timeline::HeldFrom HeldOf(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
-                                   const std::string& sender_device) const;
+  /** What is held of a numbering (thread_timeline::HeldInTurn), as the store says. */
+  thread_timeline::HeldInTurn HeldOf(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
+                                     const std::string& sender_device) const;
   ReplayWindow& ReplayWindowFor(const std::string& thread_id, uint32_t session_epoch, const std::string& sender);
   /** A copy not stored: its window goes (rebuilt from the stored tail on the next copy). */
   void ForgetWindow(const TimelineCopy& copy);

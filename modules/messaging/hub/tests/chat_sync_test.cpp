@@ -37,6 +37,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include "messaging/types/Names.h"
@@ -82,6 +83,13 @@ public:
     return InMemoryConversationStore::GetPeerSyncState(thread_id, session_epoch, sender_device);
   }
 
+  Roe<bool> WasMessageRemoved(const std::string& sender, const std::string& message_id) const override {
+    return removed.contains(message_id) ? Roe<bool>(true)
+                                        : InMemoryConversationStore::WasMessageRemoved(sender, message_id);
+  }
+
+  /** Messages removed here before a floor was kept: their ids alone say so. */
+  std::set<std::string> removed;
   mutable std::function<bool(const SeqRangeQuery&)> arm;
   mutable std::function<void()> hook;
   mutable std::function<void()> sync_state_hook;
@@ -1014,6 +1022,7 @@ public:
 
   Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) override {
     ++asks;
+    asked.push_back(request);
     ChatHistoryResponse response;
     response.channel = request.channel;
     response.session_epoch = request.session_epoch;
@@ -1023,6 +1032,7 @@ public:
   }
 
   size_t asks = 0;
+  std::vector<ChatHistoryRequest> asked;
 
 private:
   std::vector<RelayEnvelope> page_;
@@ -1165,6 +1175,77 @@ TEST(ChatSyncTest, AnAnswererThatAlwaysHasMoreIsNotAskedOnWithoutProgress) {
     EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 4));
     EXPECT_EQ(harness.store.GetPeerSyncState(harness.thread.id, 1)->phase, PeerSyncPhase::Ok);
   }
+}
+
+// Where the next page is asked from is a number that its sender gave. One that only the page names moves nothing, in the
+// asks as in what is kept, and the next sync takes what there is.
+TEST(ChatSyncTest, ANumberOnlyAPageNamesIsNotAskedOnFrom) {
+  constexpr uint64_t kFar = 5000;
+  const struct {
+    const char* what;
+    std::function<void(SyncTestHarness&, RelayEnvelope&)> change;
+  } rows[] = {
+      {"changed after signing", [](SyncTestHarness&, RelayEnvelope& far) { ++far.timestamp; }},
+      {"of another device than its card lists",
+       [](SyncTestHarness&, RelayEnvelope& far) { test::SignEnvelopeAs(test::TestAccount::Make(), far); }},
+      {"its sender's own, of the public chat",
+       [](SyncTestHarness& harness, RelayEnvelope& far) {
+         harness.channel = ThreadChannel::E2ePublic;
+         far = harness.MakePeerEnvelope(kFar, "x", 1, "far");
+         harness.channel = ThreadChannel::E2e;
+       }},
+      {"named as one removed",
+       [](SyncTestHarness& harness, RelayEnvelope& far) {
+         harness.store.removed.insert(far.message_id);
+         ++far.timestamp;
+       }},
+      {"named as one held",
+       [](SyncTestHarness&, RelayEnvelope& far) {
+         far.message_id = "peer-msg-1";
+         ++far.timestamp;
+       }},
+  };
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.what);
+    SyncTestHarness harness("far_page");
+    harness.SeedPeerSeq(1, "one");
+    RelayEnvelope far = harness.MakePeerEnvelope(kFar, "x", 1, "far");
+    row.change(harness, far);
+    const auto peer =
+        std::make_shared<AlwaysHasMore>(std::vector<RelayEnvelope>{harness.MakePeerEnvelope(2, "2"), far});
+    harness.sync.SetPeerHistoryClient(peer);
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 2));
+    const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
+    EXPECT_EQ(state.contiguous_peer_seq, 2u);
+    EXPECT_EQ(state.loaded_max_seq, 2u);
+    for (const ChatHistoryRequest& ask : peer->asked) {
+      EXPECT_LE(ask.min_sender_seq.value_or(0), 3u);
+    }
+    EXPECT_LE(peer->asks, 3u);
+
+    const auto honest = std::make_shared<AnswersInItsOrder>(harness, 9, AnswersInItsOrder::Order::AsAsked);
+    harness.sync.SetPeerHistoryClient(honest);
+    ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+    EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(1, 9)) << "nothing was passed over";
+  }
+}
+
+// A page of messages that were removed here brings none of them back, and what follows them is still asked for.
+TEST(ChatSyncTest, APageOfRemovedMessagesIsPassed) {
+  SyncTestHarness harness("removed_page");
+  harness.SeedPeerSeq(1, "one");
+  const auto pages = std::make_shared<ShortPages>(3);
+  pages->SetPeerReachable("account:peer");
+  for (uint64_t seq = 2; seq <= 10; ++seq) {
+    pages->AddDeliveredEnvelope(harness.MakePeerEnvelope(seq, "text"));
+  }
+  harness.sync.SetPeerHistoryClient(pages);
+  for (uint64_t seq = 2; seq <= 8; ++seq) {
+    harness.store.removed.insert("peer-msg-" + std::to_string(seq));
+  }
+  ASSERT_TRUE(harness.sync.TailSync(harness.thread.id));
+  EXPECT_EQ(HeldSeqs(harness), (std::vector<uint64_t>{1, 9, 10}));
 }
 
 // A gap is repaired to its end by one ask of the person's, page after page, and lasts until nothing is missing.
@@ -1551,7 +1632,7 @@ TEST(ChatSyncTest, ACopyTakenWhileAGapEndsIsKept) {
   SyncTestHarness& harness = chat.harness;
   bool taken_inside = false;
   harness.store.arm = [](const SeqRangeQuery& query) {
-    return query.min_sender_seq == std::optional<uint64_t>(3) && !query.max_sender_seq; // what is held after the gap
+    return query.min_sender_seq == std::optional<uint64_t>(3); // what is held after the gap
   };
   harness.store.hook = [&, turn = TurnOf(harness)]() { taken_inside = TakeElsewhereIfTurnFree(harness, turn, 4); };
   ASSERT_TRUE(harness.sync.RetryGapSync(harness.thread.id));

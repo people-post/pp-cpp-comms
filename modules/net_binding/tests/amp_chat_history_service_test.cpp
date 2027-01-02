@@ -16,6 +16,7 @@
 #include "messaging/hub/ChatSyncWorkflow.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/PeerDisplaySources.h"
+#include "messaging/testing/TestAccount.h"
 #include "peer_rpc/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
@@ -80,9 +81,14 @@ public:
       }
     }
 
+    ChatWith(identity->Get()->account_id); // the requester signs as this account
+  }
+
+  /** The private chat with `account`, its code set: the harness's chat from now on. */
+  void ChatWith(const std::string& account) {
     DirectChatTarget target;
     target.peer_identity_kind = "account";
-    target.peer_identity_value = identity->Get()->account_id; // the requester signs as this account
+    target.peer_identity_value = account;
     target.channel = ThreadChannel::E2e;
     auto created = store->FindOrCreateDirectThread(target, "contact-requester", "Requester");
     if (!created) {
@@ -111,14 +117,43 @@ public:
     std::filesystem::remove_all(data_dir);
   }
 
-  void SeedOutbound(uint64_t seq, const std::string& text) {
+  /** Its device's keys, as a product gives them to its node. */
+  Roe<MlDsaKeyPair> DeviceKeys() const {
+    auto secret = identity->GetDeviceMlDsaPrivateKey();
+    if (!secret) {
+      return secret.error();
+    }
+    auto pub = identity->GetDeviceMlDsaPublicKey();
+    if (!pub) {
+      return pub.error();
+    }
+    MlDsaKeyPair keys;
+    keys.secret_key = *secret;
+    keys.public_key = *pub;
+    return keys;
+  }
+  /** Its account's card, as a peer keeps it. */
+  AccountCard Card() const {
+    const LocalIdentity own = *identity->Get();
+    test::TestAccount account;
+    account.account_id = own.account_id;
+    account.signing_public = Base64Decode(own.account_signing_public_key_b64).value();
+    account.signing_secret = Base64Decode(own.account_signing_private_key_b64.Reveal()).value();
+    account.kem_public = Base64Decode(own.kem_public_key_b64).value();
+    account.device.signing_public = Base64Decode(own.public_key_b64).value();
+    account.device.kem_public = Base64Decode(own.device_kem_public_key_b64).value();
+    account.device.peer_id = pp::crypto::PeerIdFromMlDsaPublicKey(account.device.signing_public).value();
+    return account.DeviceCard();
+  }
+
+  void SeedOutbound(uint64_t seq, const std::string& text, MessageDelivery delivery = MessageDelivery::Relayed) {
     ThreadMessage message;
     message.id = "out-" + std::to_string(seq);
     message.thread_id = thread.id;
     message.sender_contact_id = kLocalSelfContactId;
     message.text = text;
     message.timestamp = static_cast<int64_t>(seq);
-    message.delivery = MessageDelivery::Relayed;
+    message.delivery = delivery;
     message.relay_visible = true;
     message.transport = MessageTransport::Local;
     message.sender_seq = seq;
@@ -363,15 +398,15 @@ public:
 
 /** What a profile holds that a page is taken into; it goes as the profile closes. */
 struct OpenProfile {
-  OpenProfile(HistoryHarness& data, std::shared_ptr<IRelayClient> relay, std::shared_ptr<IChatHistoryPeerClient> pages)
+  OpenProfile(
+      HistoryHarness& data, std::shared_ptr<IRelayClient> relay, std::shared_ptr<IChatHistoryPeerClient> pages,
+      AccountCardLookup cards = [](const std::string&) { return std::optional<AccountCard>(); })
       : contacts(data.data_dir.string()),
         shadows(directory),
         rosters(*data.store),
         labels(contacts, messaging::PeerDisplaySourcesFrom(shadows)),
         inbox(*data.store, contacts, labels, &shadows),
-        receive(
-            *data.store, [](const std::string&) { return std::optional<AccountCard>(); }, *data.psk_store,
-            LocalKeysFromIdentity(*data.identity), rosters),
+        receive(*data.store, std::move(cards), *data.psk_store, LocalKeysFromIdentity(*data.identity), rosters),
         sync(*data.store, *data.identity, std::move(relay), receive, inbox, std::move(pages)) {}
 
   ContactsStore contacts;
@@ -490,6 +525,96 @@ TEST_F(PageUnderAStopTest, ReachesNothingOfAProfileThatClosed) {
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::seconds(30)));
   EXPECT_EQ(relay_->asked.load(), 0);
   EXPECT_EQ(told_.load(), 0);
+}
+
+/** Two people's devices, each its node and its profile's own keys as a product has them, on the mesh's ports. */
+class HistoryBetweenTwoTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    AppRuntime::Initialize(AppRuntimeConfig{});
+    for (Side* side : {&us_, &them_}) {
+      side->data = std::make_unique<HistoryHarness>(side == &us_ ? "us" : "them");
+      auto node = MakePumpedHost(side->data->DeviceKeys());
+      ASSERT_TRUE(static_cast<bool>(node)) << node.error().message;
+      side->node = std::make_unique<PumpedHost>(std::move(*node));
+    }
+    us_.data->ChatWith(them_.Account());
+    them_.data->ChatWith(us_.Account());
+    ASSERT_TRUE(static_cast<bool>(us_.node->host->RegisterEndpoint(them_.node->peer_id, them_.node->listen_ma)));
+    for (Side* side : {&us_, &them_}) {
+      const Side& other = side == &us_ ? them_ : us_;
+      PeerSigningKeyRecord key;
+      key.signing_public_key_b64 =
+          test::TypedSigningB64(Base64Decode(other.data->identity->Get()->account_signing_public_key_b64).value());
+      key.source = "test";
+      side->keys.Put("account", other.Account(), key);
+      side->history = std::make_shared<AmpChatHistoryTransport>(
+          side->node->ports->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *side->data->store,
+          *side->data->identity, *side->data->psk_store, side->resolver,
+          [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); });
+      peer_rpc::PeerTargets targets = peer_rpc::PeerTargets::Itself(peer_rpc::PeerReach::Full);
+      targets.peer_ids_of = [card = other.data->Card()](const std::string&) { // the devices of the kept card
+        std::vector<std::string> peer_ids;
+        for (const AccountCardDevice& device : card.devices) {
+          peer_ids.push_back(device.peer_id);
+        }
+        return peer_ids;
+      };
+      side->history->SetTargets(std::move(targets));
+      side->history->Start();
+    }
+    profile_ =
+        std::make_unique<OpenProfile>(*us_.data, std::make_shared<MockRelayClient>(), us_.history,
+                                      [account = them_.Account(), card = them_.data->Card()](const std::string& asked) {
+                                        return asked == account ? std::optional<AccountCard>(card) : std::nullopt;
+                                      });
+  }
+
+  void TearDown() override {
+    profile_.reset();
+    for (Side* side : {&us_, &them_}) {
+      if (side->history) {
+        side->history->Stop();
+        side->history.reset();
+      }
+    }
+    for (Side* side : {&us_, &them_}) {
+      if (side->node) {
+        side->node->Stop();
+        side->node.reset();
+      }
+      side->data.reset();
+    }
+    AppRuntime::Shutdown();
+  }
+
+  struct Side {
+    std::string Account() const { return data->identity->Get()->account_id; }
+    std::unique_ptr<HistoryHarness> data;
+    std::unique_ptr<PumpedHost> node;
+    PeerSigningKeyStore keys;
+    PeerSigningKeyResolver resolver{keys};
+    std::shared_ptr<AmpChatHistoryTransport> history;
+  };
+  Side us_;
+  Side them_;
+  std::unique_ptr<OpenProfile> profile_;
+};
+
+// The device that signed a page's messages is the one at the other end of the link, by the PeerId of its own key on
+// both: its word ends the gap that a message of its that failed leaves.
+TEST_F(HistoryBetweenTwoTest, TheDeviceAtTheOtherEndOfTheLinkIsTheOneThatSigned) {
+  them_.data->SeedOutbound(1, "one");
+  them_.data->SeedOutbound(2, "two", MessageDelivery::Failed);
+  them_.data->SeedOutbound(3, "three");
+  const auto synced = profile_->sync.TailSync(us_.data->thread.id);
+  ASSERT_TRUE(synced) << synced.error().message;
+  EXPECT_EQ(synced->ingested, 2u);
+  EXPECT_TRUE(synced->empty_gap_closed);
+  const PeerSyncState state = us_.data->store->GetPeerSyncState(us_.data->thread.id, 1).value();
+  EXPECT_EQ(state.contiguous_peer_seq, 3u);
+  EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
 }
 
 // The wire as released peers see it: chat history and chat blobs, each its protocol id and the policy its port opens

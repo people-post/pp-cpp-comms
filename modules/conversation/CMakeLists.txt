@@ -9,6 +9,7 @@ pp_comms_module(conversation)
 add_library(pp_conversation_types STATIC
   types/GroupTypes.cpp
   types/IGroupRosterStore.cpp
+  types/IThreadSync.cpp
   types/LiveInvitePolicy.cpp
   types/ThreadJson.cpp)
 target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})

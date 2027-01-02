@@ -63,6 +63,7 @@
 #include <chrono>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 #include "common/ValueJson.h"
 #include "common/LogText.h"
@@ -1310,7 +1311,9 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
   if (outcome.replay_held_from) {
     ReplayHeldControl(*outcome.replay_held_from);
   }
-  if (outcome.decision == IngestDecision::AcceptGap) {
+  // In a private chat only a message that opens a gap asks: the others find it asked for.
+  if (envelope.route.channel == ThreadChannel::E2e ? outcome.opened_gap
+                                                   : outcome.decision == IngestDecision::AcceptGap) {
     auto thread = store_.FindDirectThread(InboundTargetFromEnvelope(envelope));
     if (thread && *thread) {
       MaybeRepairGap((*thread)->id, envelope);
@@ -1780,18 +1783,38 @@ void MeshDeliveryOrchestrator::MaybeTailSync(const std::string& thread_id) {
   });
 }
 
-bool MeshDeliveryOrchestrator::HeldBefore(const std::string& thread_id, const RelayEnvelope& envelope) const {
-  auto thread = store_.GetThread(thread_id);
-  if (!thread || !*thread) {
-    return false;
+void MeshDeliveryOrchestrator::AskForMissing(const std::string& thread_id) {
+  {
+    std::lock_guard lock(missing_asks_mu_);
+    if (const auto [ask, first] = missing_asks_.try_emplace(thread_id, false); !first) {
+      ask->second = true;
+      return;
+    }
   }
-  SeqRangeQuery query;
-  query.session_epoch = envelope.session_epoch;
-  query.seq_owner_contact_id = chat_sync::SeqOwner(**thread);
-  query.min_sender_seq = query.max_sender_seq = envelope.sender_seq - 1;
-  query.limit = 1;
-  const auto rows = store_.GetMessagesBySeqRange(thread_id, query);
-  return rows && !rows->empty();
+  RunMissingAsk(thread_id);
+}
+
+void MeshDeliveryOrchestrator::RunMissingAsk(const std::string& thread_id) {
+  AppRuntime::PostWorkerNormal([this, thread_id]() {
+    chat_sync_->RetryGapSyncAsync(thread_id, [this, thread_id](Roe<ChatSyncResult> result) {
+      if (result && on_messages_changed_) {
+        AppRuntime::PostUI([this]() { on_messages_changed_(); });
+      }
+      bool again = false;
+      {
+        std::lock_guard lock(missing_asks_mu_);
+        if (const auto ask = missing_asks_.find(thread_id); ask != missing_asks_.end()) {
+          again = std::exchange(ask->second, false);
+          if (!again) {
+            missing_asks_.erase(ask);
+          }
+        }
+      }
+      if (again) {
+        RunMissingAsk(thread_id);
+      }
+    });
+  });
 }
 
 void MeshDeliveryOrchestrator::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
@@ -1807,17 +1830,7 @@ void MeshDeliveryOrchestrator::MaybeRepairGap(const std::string& thread_id, cons
     return;
   }
   if (envelope.route.channel == ThreadChannel::E2e) {
-    // The whole gap is its own ask. Not for a message that follows one held: it left nothing missing, and what is
-    // missing before those was asked for when they came, and is again when the chat is opened.
-    if (envelope.sender_seq <= sync_state->contiguous_peer_seq || !HeldBefore(thread_id, envelope)) {
-      AppRuntime::PostWorkerNormal([this, thread_id]() {
-        chat_sync_->RetryGapSyncAsync(thread_id, [this](Roe<ChatSyncResult> result) {
-          if (result && on_messages_changed_) {
-            AppRuntime::PostUI([this]() { on_messages_changed_(); });
-          }
-        });
-      });
-    }
+    AskForMissing(thread_id);
     return;
   }
   if (envelope.sender_seq <= sync_state->contiguous_peer_seq + 1) {
@@ -2901,7 +2914,9 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
   if (outcome.replay_held_from) {
     ReplayHeldControl(*outcome.replay_held_from);
   }
-  if (outcome.decision == IngestDecision::AcceptGap) {
+  // In a private chat only a message that opens a gap asks: the others find it asked for.
+  if (envelope.route.channel == ThreadChannel::E2e ? outcome.opened_gap
+                                                   : outcome.decision == IngestDecision::AcceptGap) {
     auto thread = store_.FindDirectThread(InboundTargetFromEnvelope(envelope));
     if (thread && *thread) {
       MaybeRepairGap((*thread)->id, envelope);

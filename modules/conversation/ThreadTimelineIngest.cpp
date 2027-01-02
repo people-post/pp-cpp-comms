@@ -35,19 +35,10 @@ bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>
   return changed;
 }
 
-void AdvanceThroughHeld(PeerSyncState& state, const HeldFrom& held) {
-  constexpr size_t kPage = 100;
-  bool more = true;
-  while (more && state.contiguous_peer_seq < state.loaded_max_seq) {
-    const std::vector<uint64_t> page = held(state.contiguous_peer_seq + 1, kPage);
-    more = page.size() == kPage;
-    for (const uint64_t seq : page) {
-      if (seq > state.contiguous_peer_seq + 1) {
-        more = false; // the first missing
-        break;
-      }
-      state.contiguous_peer_seq = seq;
-    }
+void AdvanceThroughHeld(PeerSyncState& state, const HeldInTurn& held) {
+  if (state.contiguous_peer_seq < state.loaded_max_seq) {
+    state.contiguous_peer_seq =
+        std::max(state.contiguous_peer_seq, held(state.contiguous_peer_seq + 1, state.loaded_max_seq));
   }
   state.phase = state.contiguous_peer_seq < state.loaded_max_seq ? PeerSyncPhase::Gap : PeerSyncPhase::Ok;
 }
@@ -323,23 +314,17 @@ Roe<void> ThreadTimelineIngest::EndGap(const std::string& thread_id, const uint3
   });
 }
 
-thread_timeline::HeldFrom ThreadTimelineIngest::HeldOf(const std::string& thread_id, const uint32_t session_epoch,
-                                                       const std::string& seq_owner,
-                                                       const std::string& sender_device) const {
-  return [this, thread_id, session_epoch, seq_owner, sender_device](const uint64_t first, const size_t limit) {
+thread_timeline::HeldInTurn ThreadTimelineIngest::HeldOf(const std::string& thread_id, const uint32_t session_epoch,
+                                                         const std::string& seq_owner,
+                                                         const std::string& sender_device) const {
+  return [this, thread_id, session_epoch, seq_owner, sender_device](const uint64_t first, const uint64_t last) {
     SeqRangeQuery query;
     query.session_epoch = session_epoch;
     query.seq_owner_contact_id = seq_owner;
     query.sender_device = sender_device;
     query.min_sender_seq = first;
-    query.limit = limit;
-    std::vector<uint64_t> held;
-    if (const auto rows = store_.GetMessagesBySeqRange(thread_id, query)) {
-      for (const ThreadMessage& row : *rows) {
-        held.push_back(row.sender_seq.value_or(0));
-      }
-    }
-    return held;
+    query.max_sender_seq = last;
+    return store_.LastHeldInTurn(thread_id, query).valueOr(first - 1);
   };
 }
 

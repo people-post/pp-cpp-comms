@@ -385,6 +385,51 @@ TEST_F(PrivateNumbersTest, AGapEndsWithItsLastMissingMessageInAnyOrder) {
   EXPECT_EQ(Now(), (At{5, 1, 5, kOk}));
 }
 
+// Which messages say for the first time that others are missing.
+TEST_F(PrivateNumbersTest, OnlyWhatWasNotKnownToBeMissingOpensAGap) {
+  const struct {
+    const char* what;
+    std::vector<uint64_t> held;
+    uint64_t floor;
+    uint64_t seq;
+    bool opens;
+  } rows[] = {
+      {"the first of a chat", {}, 0, 9, false},
+      {"the next", {1, 2}, 0, 3, false},
+      {"one further ahead", {1, 2}, 0, 4, true},
+      {"the next after the newest, with others missing", {1, 4}, 0, 5, false},
+      {"further ahead again", {1, 4}, 0, 6, true},
+      {"one of those missing", {1, 9}, 0, 5, false},
+      {"the last one missing", {1, 3}, 0, 2, false},
+      {"before the oldest, next to it", {5}, 0, 4, false},
+      {"before the oldest, with one between", {5}, 0, 3, true},
+      {"the next after what was cleared", {}, 4, 5, false},
+      {"one further after what was cleared", {}, 4, 6, true},
+      {"at what was cleared", {}, 4, 4, false},
+      {"one held already", {1, 4}, 0, 4, false},
+      {"the highest number there is", {1}, 0, kMaxSenderSeq, true},
+      {"one above it", {1}, 0, kMaxSenderSeq + 1, false},
+      {"no number", {1}, 0, 0, false},
+  };
+  ReplayWindow window;
+  for (const auto& row : rows) {
+    SCOPED_TRACE(row.what);
+    PeerSyncState state;
+    state.history_floor_seq = row.floor;
+    for (const uint64_t seq : row.held) {
+      IngestClassifierInput input;
+      input.sender_seq = seq;
+      input.sync_state = state;
+      state = E2eIngestClassifier::Classify(input, window).sync_state;
+    }
+    IngestClassifierInput input;
+    input.sender_seq = row.seq;
+    input.sync_state = state;
+    input.has_message_id = std::find(row.held.begin(), row.held.end(), row.seq) != row.held.end();
+    EXPECT_EQ(E2eIngestClassifier::Classify(input, window).opens_gap, row.opens);
+  }
+}
+
 TEST_F(PrivateNumbersTest, TheRunMovesThroughMoreRowsThanAPage) {
   Take({1});
   for (uint64_t seq = 3; seq <= 253; ++seq) {

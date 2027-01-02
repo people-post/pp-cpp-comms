@@ -533,8 +533,12 @@ private:
   void MarkGroupMemberMissed(const std::string& group_id, const std::string& member);
   void NotifyGroupMembersMissed(const std::string& thread_id, const std::string& message_id);
   void MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope);
-  /** A row holds the number before `envelope`'s, of the same numbering. */
-  bool HeldBefore(const std::string& thread_id, const RelayEnvelope& envelope) const;
+  /**
+   * Asks for all that a private chat misses, one ask of it at a time: a gap opened meanwhile is asked for once more
+   * when that ask has ended, however many opened.
+   */
+  void AskForMissing(const std::string& thread_id);
+  void RunMissingAsk(const std::string& thread_id);
   void RunSyncOnIo(const std::string& thread_id, std::function<void(std::function<void(Roe<ChatSyncResult>)>)> task,
                    std::function<void(Roe<ChatSyncResult>)> on_complete);
   bool IsE2ePrivateThread(const std::string& thread_id) const;
@@ -759,6 +763,9 @@ private:
   std::vector<QueuedRow> awaiting_resume_;
   /** One "held" line per chat (NoteStrangerHeld): outcomes on several workers never both add one. */
   std::mutex stranger_hold_mu_;
+  std::mutex missing_asks_mu_;
+  /** The private chats whose missing messages are being asked for; true: another gap opened since. */
+  std::map<std::string, bool> missing_asks_;
   /** One row mark at a time (MarkRow): a message's copies that end together never both find it not yet failed. */
   std::mutex row_mark_mu_;
   /** One ResendStoredMessage at a time: a tap and the start's resume never both send a message. */

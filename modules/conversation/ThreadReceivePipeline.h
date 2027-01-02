@@ -46,6 +46,8 @@ struct ThreadReceiveOutcome : public MembershipOutcome {
   /** The sender's signature verified (only then may its signed claims be acted on: its card, its grants). */
   bool sender_verified = false;
   IngestDecision decision = IngestDecision::HardReject;
+  /** In a private chat: messages before or after this one are missing that were not before it, taken or refused. */
+  bool opened_gap = false;
   /** Set when `persisted` is true. */
   std::string thread_id;
   /** The stored (decrypted) message when `persisted` — previews and attachment downloads read this. */

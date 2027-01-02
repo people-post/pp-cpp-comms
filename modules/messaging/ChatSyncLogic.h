@@ -79,18 +79,18 @@ struct Hole {
   bool operator==(const Hole&) const = default;
 };
 
-/** The numbers held from `first` on, oldest first, at most `limit`. */
-using HeldFrom = std::function<std::vector<uint64_t>(uint64_t first, size_t limit)>;
-/** The newest number held up to `last`; none: nothing is. */
-using HeldUpTo = std::function<std::optional<uint64_t>(uint64_t last)>;
+/** What a chat holds of the peer's numbers. */
+struct HeldNumbers {
+  /** The last one held one after another from `first` on, `last` at most; the one before `first`: it is not held. */
+  std::function<uint64_t(uint64_t first, uint64_t last)> in_turn;
+  /** The nearest one held from `first` on; none: nothing is. */
+  std::function<std::optional<uint64_t>(uint64_t first)> from;
+  /** The nearest one held up to `last`; none: nothing is. */
+  std::function<std::optional<uint64_t>(uint64_t last)> up_to;
+};
 
-/**
- * A private chat's first hole past `from` (0: past its run), while it is in Gap. Not past the first kMaxRowsPassed rows
- * held after that: the next sync goes on.
- */
-std::optional<Hole> NextHole(const PeerSyncState& state, uint64_t from, const HeldFrom& held,
-                             const HeldUpTo& held_up_to);
-inline constexpr size_t kMaxRowsPassed = 1000;
+/** A private chat's first hole past `from` (0: past its run), while it is in Gap. */
+std::optional<Hole> NextHole(const PeerSyncState& state, uint64_t from, const HeldNumbers& held);
 
 /**
  * Where a private chat's sync asks on after a page that ended with `last`: from that message on, so that the next page
