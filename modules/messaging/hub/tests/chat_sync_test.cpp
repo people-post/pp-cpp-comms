@@ -8,6 +8,8 @@
 #include "delivery/types/RelayStreamKey.h"
 #include "delivery/RelayWirePayload.h"
 #include "conversation/EpochBumpCoordinator.h"
+#include "conversation/PskSessionCoordinator.h"
+#include "conversation/types/E2eIntegrityUtil.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
@@ -817,6 +819,23 @@ public:
         resolver_, util::NowUnixMs(), page_bytes_);
   }
 
+  /** The peer's message `seq` reaches the chat of `harness` by itself. */
+  bool SendTo(SyncTestHarness& harness, const uint64_t seq) {
+    ChatHistoryRequest ask;
+    ask.peer_identity_kind = "account";
+    ask.peer_identity_value = "account:peer";
+    ask.requester_identity_value = harness.local_account_id;
+    ask.requester_account_id = harness.local_account_id;
+    ask.channel = harness.channel;
+    ask.session_epoch = 1;
+    ask.min_sender_seq = seq;
+    ask.max_sender_seq = seq;
+    const auto answer = FetchChatHistory(ask);
+    EXPECT_TRUE(answer) << (answer ? "" : answer.error().message);
+    return answer && answer->messages.size() == 1 &&
+           harness.receive_pipeline.ProcessEnvelope(answer->messages.front(), harness.local_account_id).persisted;
+  }
+
 private:
   const SyncTestHarness& harness_;
   size_t page_bytes_;
@@ -865,6 +884,44 @@ TEST(ChatSyncTest, OpeningTheChatTakesWhatFollowsInOrder) {
       const PeerSyncState state = harness.store.GetPeerSyncState(harness.thread.id, 1).value();
       EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
       EXPECT_EQ(state.contiguous_peer_seq, 1 + missed);
+    }
+  }
+}
+
+// A private chat cleared here, and then both sides take a new code at the epoch they are in. The peer still holds what
+// it sent before: a sync that asks it for what follows, or for a gap, brings nothing of what was cleared.
+TEST(ChatSyncTest, WhatWasClearedStaysAwayUnderANewCodeAtTheSameEpoch) {
+  for (const bool deleted : {false, true}) {
+    for (const bool gap : {false, true}) {
+      SCOPED_TRACE(std::string(deleted ? "deleted" : "cleared") + (gap ? ", over a gap" : ""));
+      SyncTestHarness harness("new_code_same_epoch");
+      for (uint64_t seq = 1; seq <= 4; ++seq) {
+        harness.SeedPeerSeq(seq, "text " + std::to_string(seq));
+      }
+      if (deleted) {
+        const DirectChatTarget target = DirectChatTargetOf(harness.thread);
+        ASSERT_TRUE(harness.store.DeleteThread(harness.thread.id));
+        harness.thread = harness.store.FindOrCreateDirectThread(target, "contact-peer", "Peer").value();
+      } else {
+        ASSERT_TRUE(harness.store.ClearMessages(harness.thread.id, ClearMessagesOptions{}));
+      }
+      harness.store.ForgetRemovedIds();
+      const std::string code = Base64Encode(ByteVector(kMasterPskSize, 0x5a));
+      ASSERT_TRUE(PskSessionCoordinator(harness.store, harness.psk_store).ImportRawBase64(harness.thread.id, code));
+      const auto peer = std::make_shared<AnsweringPeer>(harness, 7, kWholePage); // 1..4 of before, 5..7 since
+      harness.sync.SetPeerHistoryClient(peer);
+      if (gap) { // it has sent 5, and then 7
+        ASSERT_TRUE(peer->SendTo(harness, 5));
+        ASSERT_TRUE(peer->SendTo(harness, 7));
+        ASSERT_EQ(HeldSeqs(harness), (std::vector<uint64_t>{5, 7}));
+      }
+
+      (void)(gap ? harness.sync.RetryGapSync(harness.thread.id) : harness.sync.TailSync(harness.thread.id));
+      EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(5, 7));
+      (void)harness.sync.ScrollBackfill(harness.thread.id);
+      (void)harness.sync.TailSync(harness.thread.id);
+      EXPECT_EQ(HeldSeqs(harness), SeqsFromTo(5, 7)) << "also scrolled back";
+      EXPECT_FALSE(IsE2eThreadCompromised(harness.store, harness.thread.id));
     }
   }
 }

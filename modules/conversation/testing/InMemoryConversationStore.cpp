@@ -79,6 +79,41 @@ const InMemoryConversationStore::Numbering* InMemoryConversationStore::Numbering
   return const_cast<InMemoryConversationStore*>(this)->NumberingLocked(thread_id);
 }
 
+InMemoryConversationStore::Numbering* InMemoryConversationStore::PrivateNumberingLocked(const std::string& thread_id) {
+  const auto thread = threads_.find(thread_id);
+  const bool is_private = thread != threads_.end() && thread->second.kind == ThreadKind::Direct &&
+                          thread->second.channel == ThreadChannel::E2e;
+  return is_private ? NumberingLocked(thread_id) : nullptr;
+}
+
+void InMemoryConversationStore::MoveToEpoch(Numbering& numbering, const uint32_t session_epoch) {
+  if (numbering.session_epoch != session_epoch) {
+    numbering.history_floor_seq = 0;
+  }
+  numbering.session_epoch = session_epoch;
+}
+
+void InMemoryConversationStore::RaiseFloorLocked(const std::string& thread_id) {
+  Numbering* numbering = PrivateNumberingLocked(thread_id);
+  if (!numbering) {
+    return;
+  }
+  uint64_t& floor = numbering->history_floor_seq;
+  for (auto& [key, state] : sync_) {
+    if (std::get<0>(key) == thread_id && std::get<1>(key) == numbering->session_epoch) {
+      floor = std::max({floor, state.history_floor_seq, state.contiguous_peer_seq, state.loaded_max_seq});
+      state = PeerSyncState{};
+    }
+  }
+  if (const auto rows = messages_.find(thread_id); rows != messages_.end()) {
+    for (const ThreadMessage& row : rows->second) {
+      if (row.sender_contact_id != kLocalSelfContactId && row.session_epoch == numbering->session_epoch) {
+        floor = std::max(floor, row.sender_seq.value_or(0));
+      }
+    }
+  }
+}
+
 std::optional<Thread> InMemoryConversationStore::FindDirectThreadLocked(const DirectChatTarget& target) const {
   for (const ChatTargetRow& row : targets_) {
     if (row.target == target && !row.thread_id.empty()) {
@@ -200,6 +235,7 @@ Roe<Thread> InMemoryConversationStore::UpsertThread(const Thread& thread) {
 Roe<bool> InMemoryConversationStore::DeleteThread(const std::string& thread_id) {
   std::lock_guard lock(mutex_);
   RememberRemovedLocked(thread_id);
+  RaiseFloorLocked(thread_id);
   const bool existed = threads_.erase(thread_id) > 0;
   messages_.erase(thread_id);
   std::erase_if(outbox_, [&](const auto& entry) { return entry.second == thread_id; });
@@ -449,6 +485,7 @@ void InMemoryConversationStore::RememberRemovedLocked(const std::string& thread_
 Roe<void> InMemoryConversationStore::ClearMessages(const std::string& thread_id, const ClearMessagesOptions& options) {
   std::lock_guard lock(mutex_);
   RememberRemovedLocked(thread_id);
+  RaiseFloorLocked(thread_id);
   messages_.erase(thread_id);
   std::erase_if(outbox_, [&](const auto& entry) { return entry.second == thread_id; });
   if (options.forget_memory) {
@@ -553,13 +590,22 @@ Roe<PeerSyncState> InMemoryConversationStore::GetPeerSyncState(const std::string
                                                                const std::string& sender_device) const {
   std::lock_guard lock(mutex_);
   auto state = sync_.find({thread_id, session_epoch, sender_device});
-  return state == sync_.end() ? PeerSyncState{} : state->second;
+  PeerSyncState out = state == sync_.end() ? PeerSyncState{} : state->second;
+  const Numbering* numbering = const_cast<InMemoryConversationStore*>(this)->PrivateNumberingLocked(thread_id);
+  if (numbering && numbering->session_epoch == session_epoch) {
+    out.history_floor_seq = numbering->history_floor_seq;
+  }
+  return out;
 }
 
 Roe<void> InMemoryConversationStore::SetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
                                                       const PeerSyncState& state, const std::string& sender_device) {
   std::lock_guard lock(mutex_);
   sync_[{thread_id, session_epoch, sender_device}] = state;
+  if (Numbering* numbering = PrivateNumberingLocked(thread_id);
+      numbering && numbering->session_epoch == session_epoch) {
+    numbering->history_floor_seq = std::max(numbering->history_floor_seq, state.history_floor_seq);
+  }
   return {};
 }
 
@@ -612,7 +658,7 @@ Roe<void> InMemoryConversationStore::AdoptChatTargetEpoch(const std::string& thr
   if (!numbering) {
     return Error("No chat target for thread");
   }
-  numbering->session_epoch = new_session_epoch;
+  MoveToEpoch(*numbering, new_session_epoch);
   numbering->next_outgoing_seq = 1;
   return {};
 }
@@ -623,7 +669,7 @@ Roe<ThreadMessage> InMemoryConversationStore::AppendMessageWithPassiveEpochAdopt
                                                                                  const PeerSyncState& new_sync_state) {
   std::lock_guard lock(mutex_);
   if (Numbering* numbering = NumberingLocked(message.thread_id)) {
-    numbering->session_epoch = new_session_epoch;
+    MoveToEpoch(*numbering, new_session_epoch);
     numbering->next_outgoing_seq = 1;
   }
   CancelOldEpochPendingLocked(message.thread_id, old_session_epoch);
@@ -639,7 +685,8 @@ Roe<uint32_t> InMemoryConversationStore::BumpLocalChatTargetEpoch(const std::str
   }
   CancelOldEpochPendingLocked(thread_id, numbering->session_epoch);
   numbering->next_outgoing_seq = 1;
-  return ++numbering->session_epoch;
+  MoveToEpoch(*numbering, numbering->session_epoch + 1);
+  return numbering->session_epoch;
 }
 
 Roe<void> InMemoryConversationStore::ReconcileOutbox() {
@@ -733,7 +780,7 @@ Roe<void> InMemoryConversationStore::Save(const PeerSessionRecord& record) {
     row->target = target;
   }
   row->session = record;
-  row->numbering.session_epoch = record.session_epoch;
+  MoveToEpoch(row->numbering, record.session_epoch);
   return {};
 }
 

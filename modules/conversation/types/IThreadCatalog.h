@@ -22,6 +22,7 @@ public:
    * `listed` stays once set.
    */
   virtual Roe<Thread> UpsertThread(const Thread& thread) = 0;
+  /** Deletes the chat with its rows. A private chat's floor rises first and stays (IThreadSync::GetPeerSyncState). */
   virtual Roe<bool> DeleteThread(const std::string& thread_id) = 0;
 
   virtual Roe<std::optional<Thread>> FindDirectThread(const DirectChatTarget& target) const = 0;

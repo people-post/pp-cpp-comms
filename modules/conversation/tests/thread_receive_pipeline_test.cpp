@@ -11,7 +11,10 @@
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/OutboundMessage.h"
+#include "delivery/PskBundleCodec.h"
+#include "core/crypto/CryptoUtil.h"
 #include "core/people/tests/TestAccount.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/types/RelayStreamKey.h"
 #include "core/directory/DirectoryCodecs.h"
@@ -553,6 +556,187 @@ TEST_F(StartedOverChatTest, APublicChatTriesNoKeyOfAnEarlierEpoch) {
 
   EXPECT_EQ(outcome.receive_failure, ReceiveFailure::DecryptFailed);
   EXPECT_EQ(EpochOf(bob_, bobs), 1u);
+}
+
+/** A private chat cleared or deleted here, once its removed ids are no longer remembered. */
+class ClearedPrivateChatTest : public StartedOverChatTest {
+protected:
+  void SetUp() override {
+    StartedOverChatTest::SetUp();
+    for (const char* text : {"two", "three"}) {
+      seen_.push_back(alice_.Send(alices_chat_, bob_, text));
+      ASSERT_TRUE(bob_.ReceiveDirect(seen_.back()).persisted);
+    }
+  }
+  void ClearBobs() { ASSERT_TRUE(bob_.store.ClearMessages(bobs_chat_.id, ClearMessagesOptions{})); }
+  void DeleteBobsAndOpenItAgain() {
+    ASSERT_TRUE(bob_.store.DeleteThread(bobs_chat_.id));
+    bobs_chat_ = bob_.DirectThreadTo(alice_, ThreadChannel::E2e);
+  }
+  void ExpectNothingSeenComesBack() {
+    bob_.store.ForgetRemovedIds();
+    for (const RelayEnvelope& envelope : seen_) {
+      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::SilentDiscard);
+    }
+    EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
+    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  }
+  void ExpectNothingOfTheEpochLeftComesBack() {
+    bob_.store.ForgetRemovedIds();
+    const std::vector<std::string> texts = TextsOf(bob_, bobs_chat_);
+    for (const RelayEnvelope& envelope : seen_) {
+      EXPECT_EQ(bob_.ReceiveDirect(envelope).decision, IngestDecision::HardReject);
+    }
+    EXPECT_EQ(TextsOf(bob_, bobs_chat_), texts);
+    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  }
+
+  std::vector<RelayEnvelope> seen_;
+};
+
+TEST_F(ClearedPrivateChatTest, WhatWasSeenDoesNotComeBackHoweverOftenItIsCleared) {
+  for (int n = 0; n < 3; ++n) {
+    ClearBobs();
+    ExpectNothingSeenComesBack();
+  }
+  ExpectBobReads("new");
+}
+
+TEST_F(ClearedPrivateChatTest, WhatWasSeenDoesNotComeBackInAChatOpenedAgain) {
+  DeleteBobsAndOpenItAgain();
+  ExpectNothingSeenComesBack();
+  DeleteBobsAndOpenItAgain(); // with nothing new in it
+  ExpectNothingSeenComesBack();
+  ExpectBobReads("new");
+}
+
+TEST_F(ClearedPrivateChatTest, AnEpochStartedOverBeginsWithoutAFloor) {
+  ClearBobs();
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch"); // numbered 1, below the floor of the epoch left
+  ExpectBobReads("and on");
+}
+
+// The floor of an epoch the chat left is let go: what was seen there is refused by its epoch.
+TEST_F(ClearedPrivateChatTest, WhatWasSeenInAnEpochLeftDoesNotComeBack) {
+  ClearBobs();
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  ExpectNothingOfTheEpochLeftComesBack();
+}
+
+// The code as it was first given, pasted again into the chat deleted at a later epoch: the chat stays there.
+TEST_F(ClearedPrivateChatTest, TheSameCodeFromAnEarlierEpochLeavesTheChatWhereItIs) {
+  const auto first_code = PskSessionCoordinator(alice_.store, *alice_.psk).ExportBundleJson(alices_chat_.id);
+  ASSERT_TRUE(first_code);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+  DeleteBobsAndOpenItAgain();
+  ASSERT_TRUE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportBundleJson(bobs_chat_.id, *first_code));
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+  ExpectNothingOfTheEpochLeftComesBack();
+  ExpectBobReads("new");
+}
+
+// A new code made at an earlier epoch than the chat's takes it there, as on the side that made it.
+TEST_F(ClearedPrivateChatTest, ANewCodeFromAnEarlierEpochIsFollowed) {
+  const auto master = GenerateMasterPsk();
+  ASSERT_TRUE(master);
+  const auto code = PskBundleCodec::SerializeBundle(PskBundleV1{
+      .active_epoch = EpochOf(alice_, alices_chat_), .master_psk_b64 = Base64Encode(*master), .retired_epochs = {}});
+  ASSERT_TRUE(code);
+  const uint32_t epoch = EpochOf(alice_, alices_chat_);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  ASSERT_GT(EpochOf(bob_, bobs_chat_), epoch);
+  DeleteBobsAndOpenItAgain();
+  ASSERT_TRUE(PskSessionCoordinator(alice_.store, *alice_.psk).ImportBundleJson(alices_chat_.id, *code));
+  ASSERT_TRUE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportBundleJson(bobs_chat_.id, *code));
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+  ExpectBobReads("under the new code");
+  ExpectBobReads("and on");
+}
+
+// A code spelled another way than the codec writes it is no code: the chat stays at the key and the epoch it has.
+TEST_F(ClearedPrivateChatTest, TheSameKeySpelledAnotherWayIsRefused) {
+  const auto exported = PskSessionCoordinator(alice_.store, *alice_.psk).ExportBundleJson(alices_chat_.id);
+  ASSERT_TRUE(exported);
+  PskBundleV1 bundle = PskBundleCodec::ParseBundleJson(*exported).value();
+  // 32 bytes leave two bits of the last character unused: each other value of them says the same key.
+  char& last = bundle.master_psk_b64.at(bundle.master_psk_b64.size() - 2);
+  static const std::string kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const size_t digit = kDigits.find(last);
+  ASSERT_EQ(digit % 4, 0u);
+  StartOver(alice_, alices_chat_);
+  ExpectBobReads("first of the new epoch");
+  const uint32_t epoch = EpochOf(bob_, bobs_chat_);
+  DeleteBobsAndOpenItAgain();
+  for (size_t spare = 1; spare < 4; ++spare) {
+    last = kDigits[digit + spare];
+    EXPECT_FALSE(PskSessionCoordinator(bob_.store, *bob_.psk).ImportRawBase64(bobs_chat_.id, bundle.master_psk_b64));
+    const auto spelled = PskBundleCodec::SerializeBundle(bundle);
+    EXPECT_FALSE(spelled && PskSessionCoordinator(bob_.store, *bob_.psk).ImportBundleJson(bobs_chat_.id, *spelled));
+  }
+  EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch);
+  ExpectBobReads("new");
+}
+
+/** The peer pastes a code at the epoch it is in and numbers from 1 again, as one that holds nothing of the chat. */
+class PeerWithNothingHeldTest : public ClearedPrivateChatTest {
+protected:
+  void BeginAgain(const std::string& code) {
+    for (auto* side : {&alice_, &bob_}) {
+      const Thread& chat = side == &alice_ ? alices_chat_ : bobs_chat_;
+      ASSERT_TRUE(PskSessionCoordinator(side->store, *side->psk).ImportRawBase64(chat.id, code));
+    }
+    ASSERT_TRUE(alice_.store.AdoptChatTargetEpoch(alices_chat_.id, EpochOf(alice_, alices_chat_)));
+  }
+  uint64_t BobsFloor() {
+    return bob_.store.GetPeerSyncState(bobs_chat_.id, EpochOf(bob_, bobs_chat_)).value().history_floor_seq;
+  }
+  /** Numbered at or below the floor: not taken. Above it: taken. None marks the chat. */
+  void ExpectWhatIsAboveTheFloorAlone() {
+    const uint64_t floor = BobsFloor();
+    ASSERT_GT(floor, 0u);
+    for (uint64_t seq = 1; seq <= floor; ++seq) {
+      const ThreadReceiveOutcome below = bob_.ReceiveDirect(alice_.Send(alices_chat_, bob_, "below"));
+      EXPECT_EQ(below.decision, IngestDecision::SilentDiscard) << seq;
+    }
+    EXPECT_TRUE(TextsOf(bob_, bobs_chat_).empty());
+    ExpectBobReads("above");
+    ExpectBobReads("and on");
+    EXPECT_EQ(BobsFloor(), floor);
+    EXPECT_FALSE(IsE2eThreadCompromised(bob_.store, bobs_chat_.id));
+  }
+};
+
+TEST_F(PeerWithNothingHeldTest, AfterAClearWithTheSameCode) {
+  const auto code = PskSessionCoordinator(bob_.store, *bob_.psk).GetExportView(bobs_chat_.id);
+  ASSERT_TRUE(code);
+  ClearBobs();
+  BeginAgain(code->master_psk_b64);
+  ExpectWhatIsAboveTheFloorAlone();
+}
+
+TEST_F(PeerWithNothingHeldTest, AfterAClearWithANewCode) {
+  ClearBobs();
+  BeginAgain(Base64Encode(GenerateMasterPsk().value()));
+  ExpectWhatIsAboveTheFloorAlone();
+}
+
+TEST_F(PeerWithNothingHeldTest, AfterADeleteWithTheSameCode) {
+  const auto code = PskSessionCoordinator(bob_.store, *bob_.psk).GetExportView(bobs_chat_.id);
+  ASSERT_TRUE(code);
+  DeleteBobsAndOpenItAgain();
+  BeginAgain(code->master_psk_b64);
+  ExpectWhatIsAboveTheFloorAlone();
+}
+
+TEST_F(PeerWithNothingHeldTest, AfterADeleteWithANewCode) {
+  DeleteBobsAndOpenItAgain();
+  BeginAgain(Base64Encode(GenerateMasterPsk().value()));
+  ExpectWhatIsAboveTheFloorAlone();
 }
 
 } // namespace

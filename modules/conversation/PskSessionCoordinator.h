@@ -38,7 +38,8 @@ public:
 
 private:
   Roe<PeerSessionKey> TargetKeyForThread(const std::string& thread_id) const;
-  Roe<void> ApplyBundleToThread(const std::string& thread_id, const PeerSessionKey& key, const PskBundleV1& bundle);
+  /** The chat takes the bundle's key and epoch; its own key from an earlier epoch leaves it at the epoch it has. */
+  Roe<void> ApplyBundleToThread(const std::string& thread_id, const PeerSessionKey& key, PskBundleV1 bundle);
 
   IThreadKeyState& targets_;
   IPeerSessionStore& psk_store_;
