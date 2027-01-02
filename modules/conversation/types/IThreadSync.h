@@ -23,7 +23,10 @@ struct RemovedAtSeq {
   std::optional<uint64_t> digest;
 };
 
-/** The digest a store keeps of a removed message's id: the first eight bytes of its SHA-256, the first the highest. */
+/**
+ * The digest a store keeps of a removed message's id: the first eight bytes of its SHA-256, the first the highest. A
+ * store keeps all 64 bits: half of them have the highest one set.
+ */
 uint64_t RemovedMessageDigest(std::string_view message_id);
 
 class IThreadSync : public IThreadKeyState {
@@ -66,7 +69,8 @@ public:
    * floor, ClearMessages and DeleteThread keep the digest of each message of the peer they remove that is of the chat
    * target's epoch and has a number: the number and RemovedMessageDigest of its id, nothing of its text. One already
    * kept at a number stays. They stay as long as the floor does, also in a chat opened again after a delete, and go
-   * with it when the target's epoch moves.
+   * with it when the target's epoch moves. A private chat has one run of the peer's numbers in an epoch, whichever of
+   * its devices wrote (its rows name no device): the target, the epoch and the number name what is kept.
    *
    * Closed, with no digest: a number above the floor, another epoch than the target's, a chat that is not private, and
    * every number up to a floor that did not come from a clear or a delete which kept digests (SetPeerSyncState raised

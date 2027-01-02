@@ -289,6 +289,31 @@ TEST_P(ClearedFloorConformance, ItKeepsADigestForEachOfThePeersMessagesRemoved) 
   }
 }
 
+// All 64 bits are kept: the highest is set in one of these digests and clear in the other.
+TEST_P(ClearedFloorConformance, ADigestWithTheHighestBitSetIsKeptWhole) {
+  constexpr uint64_t kDigest = 0xce637cf20bcfcb0fULL;
+  ThreadMessage row = Row(Chat(With("bob")), 1, 1);
+  row.id = "message-high";
+  ASSERT_TRUE(store_->AppendMessage(row));
+  Clear(row.thread_id);
+  Reopen();
+  EXPECT_EQ(RemovedMessageDigest(row.id), kDigest);
+  EXPECT_EQ(store_->GetRemovedAtSeq(row.thread_id, 1, 1)->digest, std::optional<uint64_t>(kDigest));
+  EXPECT_EQ(Kept(row.thread_id, 1, 1, row.id), "this");
+}
+
+TEST_P(ClearedFloorConformance, ADigestWithTheHighestBitClearIsKeptWhole) {
+  constexpr uint64_t kDigest = 0x4e6ae68ceba8b77bULL;
+  ThreadMessage row = Row(Chat(With("bob")), 1, 1);
+  row.id = "message-low";
+  ASSERT_TRUE(store_->AppendMessage(row));
+  Clear(row.thread_id);
+  Reopen();
+  EXPECT_EQ(RemovedMessageDigest(row.id), kDigest);
+  EXPECT_EQ(store_->GetRemovedAtSeq(row.thread_id, 1, 1)->digest, std::optional<uint64_t>(kDigest));
+  EXPECT_EQ(Kept(row.thread_id, 1, 1, row.id), "this");
+}
+
 TEST_P(ClearedFloorConformance, TheDigestsOfEarlierClearsStay) {
   const std::string chat = Chat(With("bob"));
   const ThreadMessage first = Row(chat, 1, 1);

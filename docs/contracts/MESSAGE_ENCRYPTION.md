@@ -212,9 +212,9 @@ A private chat (`e2e`) has one run of numbers per side and epoch, from 1 to `kMa
 | at or below the floor, another message removed there | the chat is marked compromised |
 | at or below the floor, none removed there | taken, as a late one |
 | at or below a floor whose removed messages were not kept | dropped |
-| the first of an epoch the peer moved to, not number 1 | taken; the chat is in `Gap`: those before it are missing |
+| the first of an epoch the peer moved to, not number 1 | taken; the chat is in `Gap`: those before it are missing, unless they came in their turn and were refused |
 
-The floor is the highest number seen of the peer before the chat was cleared or deleted. Beside it a store keeps, of each of the peer's messages it removed, the number and a digest of the message's id, nothing of its text, for as long as the floor stands: until the chat starts over, moves to another epoch, or the chats are reset (`IThreadSync::GetRemovedAtSeq`).
+The floor is the highest number seen of the peer before the chat was cleared or deleted. Beside it a store keeps, of each of the peer's messages it removed, the number and a digest of the message's id, nothing of its text, for as long as the floor stands: until the chat moves to another epoch, or the chats are reset (`IThreadSync::GetRemovedAtSeq`).
 
 A gap ends by the missing messages, or:
 

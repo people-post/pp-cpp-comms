@@ -129,7 +129,7 @@ void ThreadTimelineIngest::LatchCompromised(const TimelineCopy& copy, const Inge
 }
 
 void ThreadTimelineIngest::ConsumeRefusedSeq(const TimelineCopy& copy, const IngestClassifierResult& classified) {
-  if (copy.thread_id.empty() || classified.decision == IngestDecision::AcceptEpochAdvance) {
+  if (copy.thread_id.empty() || (classified.decision == IngestDecision::AcceptEpochAdvance && !copy.private_chat)) {
     return; // the next message at the new epoch advances it; nothing waits on this seq
   }
   PeerSyncState state = classified.sync_state;

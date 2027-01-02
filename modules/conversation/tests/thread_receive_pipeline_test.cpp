@@ -825,6 +825,40 @@ TEST_F(FirstOfAnEpochTest, NothingIsMissingBeforeNumberOne) {
   EXPECT_FALSE(Missing());
 }
 
+// One that came in its turn and was refused is not missing; one that never came is.
+TEST_F(FirstOfAnEpochTest, WhatCameAndWasRefusedIsNotMissing) {
+  StartOver(alice_, alices_chat_);
+  const auto refuse = [&](const RelayEnvelope& envelope, const uint32_t epoch) {
+    bob_.rows->refuse = true;
+    const ThreadReceiveOutcome outcome = bob_.ReceiveDirect(envelope);
+    bob_.rows->refuse = false;
+    EXPECT_EQ(outcome.decision, IngestDecision::HardReject);
+    EXPECT_EQ(EpochOf(bob_, bobs_chat_), epoch) << "a refused message moves no epoch";
+  };
+  const RelayEnvelope one = Next("one");
+  refuse(one, 1);
+  refuse(one, 1); // it may come again
+  refuse(Next("two"), 1);
+  const ThreadReceiveOutcome third = bob_.ReceiveDirect(Next("three"));
+  EXPECT_EQ(third.decision, IngestDecision::AcceptEpochAdvance);
+  EXPECT_FALSE(third.opened_gap);
+  EXPECT_FALSE(Missing());
+  ExpectBobReads("four");
+  EXPECT_FALSE(Missing());
+
+  StartOver(alice_, alices_chat_);
+  const RelayEnvelope first = Next("first");
+  const RelayEnvelope second = Next("second");
+  refuse(second, 2);
+  const ThreadReceiveOutcome next = bob_.ReceiveDirect(Next("third"));
+  EXPECT_TRUE(next.persisted);
+  EXPECT_TRUE(next.opened_gap) << "the first never came";
+  EXPECT_TRUE(bob_.ReceiveDirect(first).persisted);
+  EXPECT_TRUE(Missing()) << "the second was not in its turn";
+  refuse(second, 3);
+  EXPECT_FALSE(Missing());
+}
+
 TEST_F(FirstOfAnEpochTest, ThePersonEndsIt) {
   StartOver(alice_, alices_chat_);
   const RelayEnvelope one = Next("one");

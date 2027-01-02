@@ -183,6 +183,8 @@ TEST_F(OutboundMessageTest, TheRowAndTheReactionCap) {
       AppendOutboundMessage(*alice_->store, *alice_->store, NewOutboundMessage(thread.id, "👍", options, "over", 1));
   ASSERT_FALSE(over);
   EXPECT_EQ(over.error().message, "Too many reactions on this message");
+  EXPECT_EQ(alice_->store->AllocateSenderSeq(thread.id).valueOr(0), kMaxAnnotationsPerTarget + 1)
+      << "it took no number: nobody waits for it";
 
   SendRelayOptions retract = options;
   retract.payload_json = BuildReactionPayloadJson(kAnnotationTypeRetract, "msg-1", "");
