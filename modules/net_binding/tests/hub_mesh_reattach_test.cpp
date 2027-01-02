@@ -137,6 +137,20 @@ private:
   mesh::AddressDisclosureGate disclosure_;
 };
 
+/** The app's session, asked to close while the first unlock brings the local stack up. */
+struct ClosesInTheFirstUnlock final : HubLifecycleListener {
+  explicit ClosesInTheFirstUnlock(ConversationsHub& hub) : hub(hub) {}
+  void OnMessagingBuilt() override { ++built; }
+  void OnLocalStackReady() override {
+    if (++unlocks == 1) {
+      hub.RequestShutdown();
+    }
+  }
+  ConversationsHub& hub;
+  int built = 0;
+  int unlocks = 0;
+};
+
 /**
  * A hub on an in-memory profile with its secrets unlocked, its local stack up and a running mesh to attach to, as the
  * app's profile session has them. Run under the sanitizers, a holder still reaching a transport that went is reported.
@@ -163,12 +177,25 @@ struct HubOnAMesh {
     auto opened = ProfileData::Open(InMemoryStorage(), data_dir_.string(), "");
     ASSERT_TRUE(opened) << opened.error().message;
     profile_ = std::move(*opened);
+    ClosesInTheFirstUnlock session(*hub_);
+    if (first_unlock_given_up_) {
+      hub_->SetLifecycleListener(&session);
+    }
     runtimes_.OpenProfile(*profile_);
     auto initialized = hub_->Initialize(HubSettings{}, *profile_);
     ASSERT_TRUE(initialized) << initialized.error().message;
     ASSERT_TRUE(secrets_.Unlock(SecretText("1234")));
+    if (first_unlock_given_up_) {
+      ASSERT_FALSE(hub_->EnsureMessagingReady());
+      hub_->CancelShutdownRequest(); // the app gave the closing up
+    }
     auto ready = hub_->EnsureMessagingReady();
     ASSERT_TRUE(ready) << ready.error().message;
+    if (first_unlock_given_up_) {
+      hub_->SetLifecycleListener(nullptr);
+      ASSERT_EQ(session.unlocks, 2);
+      ASSERT_EQ(session.built, 1); // Initialize's, and no other
+    }
   }
 
   /** As the app's profile session closes: messaging lets go of the mesh first, then the hub goes. */
@@ -219,6 +246,7 @@ struct HubOnAMesh {
   std::unique_ptr<ProfileData> profile_;
   SessionRuntimes runtimes_;
   test::TestOwner<ConversationsHub> hub_{runtimes_};
+  bool first_unlock_given_up_ = false;
 };
 
 class HubMeshReattachTest : public ::testing::Test, protected HubOnAMesh {
@@ -592,15 +620,21 @@ protected:
     ASSERT_TRUE(Until([&] { return ports->Guest()->GetLinkSnapshot(device).has_endpoint; }));
     ports->Prefetch(device);
     ASSERT_TRUE(Until([&] { return ports->Guest()->IsConnected(device); }));
+    their_account_ = bo.account_id;
+    ASSERT_NO_FATAL_FAILURE(SendAndSeeItCome());
+    ASSERT_EQ(ended_.load(), 0);
+  }
+
+  void SendAndSeeItCome() {
+    const int before = came_.load();
     ThreadMessage control;
     control.id = util::GenerateUuid();
     control.text = "call_invite";
     control.content_type = ChatContentType::System;
     control.timestamp = util::NowUnixMs();
-    const auto sent = hub_->MeshMessaging().SendControl(bo.account_id, control, /*urgent=*/true);
+    const auto sent = hub_->MeshMessaging().SendControl(their_account_, control, /*urgent=*/true);
     ASSERT_TRUE(sent) << sent.error().message;
-    ASSERT_TRUE(Until([&] { return came_.load() > 0; }));
-    ASSERT_EQ(ended_.load(), 0);
+    ASSERT_TRUE(Until([&] { return came_.load() > before; }));
   }
 
   static bool Until(const std::function<bool()>& met) {
@@ -613,6 +647,7 @@ protected:
 
   std::atomic<int> came_{0};
   std::atomic<int> ended_{0};
+  std::string their_account_;
   LoopbackMeshOwner theirs_;
   std::unique_ptr<PeerPorts> their_ports_;
   std::shared_ptr<PeerPort> server_;
@@ -637,6 +672,86 @@ TEST_F(HubSendWaitingTest, ANodeStoppedOnTheWayDownEndsItsSendsBeforeMessagingGo
   AppRuntime::ReopenAfterTeardown();
   EXPECT_EQ(mesh_.Host(), nullptr);
   EXPECT_EQ(session.failed_as_messaging_goes, failed + 1);
+  theirs_.Stop();
+}
+
+/**
+ * The app's session as the hub's listener, whose app is asked to close just as messaging attached to the mesh: an ask
+ * for a chat's history is under way then, and waits for a worker.
+ */
+struct ClosesAtTheAttach final : HubLifecycleListener {
+  ClosesAtTheAttach(ConversationsHub& hub, LoopbackMeshOwner& node, std::string chat)
+      : hub(hub), node(node), chat(std::move(chat)) {}
+  void OnMeshAttached() override {
+    const std::shared_future<void> held = let_go.get_future().share();
+    for (int i = 0; i < 64; ++i) { // more than there are workers
+      AppRuntime::PostWorkerNormal([held] { held.wait(); });
+    }
+    hub.MeshMessaging().SyncWithPeer(chat, [this](const Roe<ChatSyncResult>&) { ++answers; });
+    hub.RequestShutdown();
+  }
+  void StopMesh() override {
+    ++stops;
+    hub.DetachFromMesh();
+    node.Stop();
+  }
+  ConversationsHub& hub;
+  LoopbackMeshOwner& node;
+  const std::string chat;
+  std::promise<void> let_go;
+  std::atomic<int> answers{0};
+  int stops = 0;
+};
+
+// The app closes while messaging attaches to the mesh, a step of messaging's waiting for a worker. The step runs, then
+// the way down goes on as at any close.
+TEST_F(HubMeshReachTest, AShutdownAskedDuringTheAttachWaitsForMessagingsSteps) {
+  const auto chat = ChatWith(test::TestAccount::Make().account_id);
+  ASSERT_TRUE(chat);
+  ClosesAtTheAttach session(*hub_, mesh_, chat->id);
+  hub_->SetLifecycleListener(&session);
+  (void)hub_->AttachToMesh();
+  session.let_go.set_value();
+  ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(10)));
+  hub_->Shutdown();
+  hub_->SetLifecycleListener(nullptr);
+  AppRuntime::ReopenAfterTeardown();
+  EXPECT_EQ(mesh_.Host(), nullptr);
+  EXPECT_EQ(session.stops, 1);
+}
+
+// The same, but the work under way does not end in time and the app gives the closing up: messaging goes on as it was,
+// attached to the same mesh, and a message still goes.
+TEST_F(HubSendWaitingTest, AShutdownGivenUpAfterTheAttachLeavesMessagingSending) {
+  const auto chat = ChatWith(test::TestAccount::Make().account_id);
+  ASSERT_TRUE(chat);
+  ClosesAtTheAttach session(*hub_, mesh_, chat->id);
+  hub_->SetLifecycleListener(&session);
+  const MeshDeliveryOrchestrator* const before = hub_->MeshMessagingOrNull();
+  (void)hub_->AttachToMesh();
+  EXPECT_FALSE(AppRuntime::QuiesceForTeardown(std::chrono::milliseconds(50)));
+  AppRuntime::ReopenAfterTeardown();
+  hub_->CancelShutdownRequest();
+  session.let_go.set_value();
+  ASSERT_EQ(hub_->MeshMessagingOrNull(), before);
+  EXPECT_TRUE(hub_->IsMessagingReady());
+  EXPECT_TRUE(hub_->IsMeshReady());
+  EXPECT_EQ(session.stops, 0);
+  SendAndSeeItCome();
+  Close();
+  hub_->SetLifecycleListener(nullptr);
+  theirs_.Stop();
+}
+
+/** As HubSendWaitingTest, messaging brought up by the unlock after one that was given up. */
+class HubSecondUnlockTest : public HubSendWaitingTest {
+protected:
+  HubSecondUnlockTest() { first_unlock_given_up_ = true; }
+};
+
+TEST_F(HubSecondUnlockTest, AMessageGoesAfterAnUnlockThatWasGivenUp) {
+  SendAndSeeItCome();
+  Close();
   theirs_.Stop();
 }
 

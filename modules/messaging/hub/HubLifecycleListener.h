@@ -37,11 +37,10 @@ public:
    */
   virtual void UnregisterDekConsumers(ProfileSecretsEngine& secrets) {}
   /**
-   * A messaging stack was built: once at Initialize (UI), again at an unlock after a discarded bring-up
-   * (EnsureMessagingReady's thread: UI, or the PIN unlock's worker).
+   * The messaging stack was built: once, at Initialize (UI).
    */
   virtual void OnMessagingBuilt() {}
-  /** The policy prefs: after a messaging stack is built (its thread, as above) and on every change (Apply: UI). */
+  /** The policy prefs: after the messaging stack is built and on every change (Apply) (UI). */
   virtual void OnPolicyPrefs(const HubPolicyPrefs& prefs) {}
   /**
    * Messaging is up and starts its coordinator timers (EnsureMessagingReady's thread: UI, or the PIN unlock's worker):
@@ -49,15 +48,13 @@ public:
    */
   virtual void StartSessionTimers() {}
   /**
-   * Messaging stops its coordinator timers (Shutdown: UI; a discarded bring-up: its thread): the session stops its own.
-   * Also when none was started.
+   * Messaging stops its coordinator timers (Shutdown: UI): the session stops its own. Also when none was started.
    */
   virtual void StopSessionTimers() {}
   /** Shutdown starts: drop callbacks into UI-bound objects (UI). */
   virtual void OnTeardownStarting() {}
   /**
-   * The messaging stack is going (the mesh has stopped): drop what holds it. Shutdown (UI), or a discarded bring-up
-   * (EnsureMessagingReady's thread, or the mesh bring-up worker).
+   * The messaging stack is going (the mesh has stopped): drop what holds it. Shutdown (UI), and nothing else.
    */
   virtual void OnMessagingDropped() {}
   /** Shutdown's last step for what rides the hub: free everything (its DEK consumers are unregistered) (UI). */
@@ -72,13 +69,16 @@ public:
    */
   virtual void BringUpMesh() {}
   /**
-   * Messaging is going (Shutdown: UI; a discarded bring-up: its thread): stop the mesh now, before messaging drops.
+   * Messaging is going (Shutdown: UI, and nothing else): stop the mesh now, before messaging drops.
    * Messaging's transports detach on the way down (ConversationsHub::DetachFromMesh).
    */
   virtual void StopMesh() {}
   /**
    * The relay-capable stack is ready for an unlock (BuildLocalMessagingStack's thread): the contacts' endpoints go to
-   * delivery (through the orchestrator), and the mesh's admission follows.
+   * delivery (through the orchestrator), and the mesh's admission follows. It may come more than once for one messaging
+   * stack, with no OnMessagingDropped between: an unlock that was given up for a close, then the next one. What is
+   * booked here is booked again. Do not wait for the network or for another
+   * thread here, nor in StartSessionTimers and BringUpMesh: Shutdown may wait for the unlock these run in.
    */
   virtual void OnLocalStackReady() {}
   /** Messaging attached its transports to the running mesh (AttachToMesh, UI): what rides the mesh follows. */

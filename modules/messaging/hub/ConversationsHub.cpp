@@ -285,84 +285,6 @@ void ConversationsHub::CancelShutdownRequest() {
   shutdown_requested_.store(false, std::memory_order_release);
 }
 
-void ConversationsHub::DiscardMessagingBringUp() {
-  StopCoordinatorTimers();
-  if (router_) {
-    router_->SetOnLocalAction(nullptr);
-    router_->SetSharedAiConfirmCallback(nullptr);
-    router_.reset();
-  }
-  if (actions_) {
-    actions_->SetOnActionMessage(nullptr);
-    actions_.reset();
-  }
-  if (mesh_messaging_) {
-    mesh_messaging_->SetOnRelayPollChanged(nullptr);
-    mesh_messaging_->SetOnRelayNotRegistered(nullptr);
-    relays_.InvalidateRelayRegistrationSignals(kOwner);
-    mesh_messaging_->SetOnMessagesChanged(nullptr);
-    mesh_messaging_->SetOnDeliveryNotice(nullptr);
-    mesh_messaging_->SetOnSiblingCopy(nullptr);
-    mesh_messaging_->SetOnBackgroundUnread(nullptr);
-    mesh_messaging_->SetGroupMembership(nullptr);
-    mesh_messaging_->SetOnSiblingNotice(nullptr);
-    mesh_messaging_->OwnAccountCards().SetOnDeviceJoined(nullptr);
-    mesh_messaging_->SetOnInboxPolled(nullptr);
-    mesh_messaging_->SetOnOwnCardChanged(nullptr);
-    mesh_messaging_->SetAttachmentDownloads(nullptr);
-  }
-  files_.LetGoOfNodeStores(kOwner);
-  if (inbox_) {
-    inbox_->SetGroupMembership(nullptr);
-    inbox_->SetAttachmentDownloads(nullptr);
-    inbox_->SetCancelPendingSend(nullptr);
-    inbox_->SetFileAskSenders(nullptr);
-  }
-  system_controls_.Unbind(kGroupRosterSyncFamily);
-  system_controls_.Unbind(kCopyAskFamily);
-  system_controls_.Unbind(kCardAskFamily);
-  system_controls_.Unbind(kGroupLinkJoinFamily);
-  system_controls_.Unbind(relay_grant::kFamily);
-  system_controls_.Unbind(relay_invite::kFamily);
-  system_controls_.Unbind(device_features::kFamily);
-  system_controls_.Unbind(kFileAskFamily);
-  system_controls_.Unbind(kFileOfferFamily);
-  relays_.Clients(kOwner).SetRelaySendHooks({});
-  relays_.Clients(kOwner).Sender().SetRoutes({});
-  relays_.Clients(kOwner).Sender().SetOnCopyAccepted(nullptr);
-  if (peer_cards_) {
-    peer_cards_->SetOnDevicesAdded(nullptr);
-    peer_cards_->SetOnDevicesRemoved(nullptr);
-  }
-  if (watched_cards_) {
-    watched_cards_->Watch(nullptr, nullptr); // it calls into the messaging that goes below
-  }
-  own_account_.CloseLocker(kOwner);
-  DropGroupAssets();
-  group_links_.reset();
-  CloseGroups();
-  group_membership_.reset();
-  group_messaging_.reset();
-  // Unregister DEK consumers before StopMesh: DetachAmpTransports stops peer_blob.
-  if (secrets_ != nullptr) {
-    files_.LetGoOfSecrets(kOwner);
-    if (mesh_messaging_) {
-      if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
-        secrets_->UnregisterDekConsumer(peer_blob.get());
-      }
-    }
-  }
-  HubLifecycleListener* const listener = Listener();
-  if (listener) {
-    listener->StopMesh(); // the session stops the mesh; messaging's transports detach on its way down
-    listener->OnMessagingDropped();
-  }
-  UnbindLinkStatus();
-  mesh_messaging_.reset();
-  messaging_ready_ = false;
-  mesh_ready_ = false;
-}
-
 bool ConversationsHub::IsContactReachable(const Contact& contact) const {
   bool keys_known = false;
   if (account_keys_) {
@@ -982,7 +904,7 @@ void ConversationsHub::BuildMessagingObjects() {
   group_invite_gate_->SetInboundPolicy(policy_.group_invite_policy);
   group_membership_->SetInboundPolicy(policy_.group_invite_policy);
   NotifyPolicyPrefs(policy_);
-  groups_open_.store(true); // Initialize's build, and a bring-up's after a discarded one dropped them
+  groups_open_.store(true);
 }
 
 Roe<void> ConversationsHub::BuildLocalMessagingStack() {
@@ -990,11 +912,7 @@ Roe<void> ConversationsHub::BuildLocalMessagingStack() {
     return Error("shutdown in progress");
   }
   WireRelayAuthSigner();
-  // Initialize built the stack; keep it — workers and timers may already hold it. Build again only
-  // after a discarded bring-up dropped it.
-  if (!mesh_messaging_) {
-    BuildMessagingObjects();
-  }
+  // Initialize built the objects, and only Shutdown frees them: workers and timers may already hold them.
   // The session books the contacts' endpoints with delivery (and the mesh's admission follows).
   if (HubLifecycleListener* listener = Listener()) {
     listener->OnLocalStackReady();
@@ -1002,10 +920,6 @@ Roe<void> ConversationsHub::BuildLocalMessagingStack() {
   // The router exists with messaging, agent or not: a send to a person needs no agent.
   if (!router_) {
     router_ = MakeRouter();
-  }
-  if (shutdown_requested_.load(std::memory_order_acquire)) {
-    DiscardMessagingBringUp();
-    return Error("shutdown in progress");
   }
   return {};
 }
@@ -1048,15 +962,21 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
   if (HubLifecycleListener* listener = Listener()) {
     listener->OnMeshAttached(); // the mesh objects, the contacts' and the directory's endpoints follow
   }
-  if (shutdown_requested_.load(std::memory_order_acquire)) {
-    DiscardMessagingBringUp();
-    return Error("shutdown in progress");
-  }
-  return {};
+  return {}; // a shutdown asked meanwhile finds messaging attached, as one asked right after: Shutdown takes it down
 }
 
 Roe<void> ConversationsHub::EnsureMessagingReady() {
   logging::StartupPhase phase("ConversationsHub::EnsureMessagingReady");
+  Roe<void> brought_up = Error("shutdown in progress");
+  bring_up_lifetime_.Bind([this, &brought_up]() {
+    ++bring_ups_under_way_;
+    brought_up = BringUpMessaging();
+    --bring_ups_under_way_;
+  })();
+  return brought_up;
+}
+
+Roe<void> ConversationsHub::BringUpMessaging() {
   if (shutdown_requested_.load(std::memory_order_acquire) || AppRuntime::IsShuttingDown()) {
     return Error("shutdown in progress");
   }
@@ -1103,8 +1023,7 @@ Roe<void> ConversationsHub::EnsureMessagingReady() {
     return built.error();
   }
   if (shutdown_requested_.load(std::memory_order_acquire)) {
-    DiscardMessagingBringUp();
-    return Error("shutdown in progress");
+    return Error("shutdown in progress"); // given up: no timer and no mesh were started, and Shutdown frees the stack
   }
 
   // Our card back into the chat store's kept cards after a reset of it (it stays beside the identity), before anything
@@ -2101,6 +2020,10 @@ void ConversationsHub::Shutdown() {
   }
 
   shutdown_requested_.store(true, std::memory_order_release);
+  if (bring_ups_under_way_.load() > 0) {
+    log().error << "Shutdown with a bring-up under way: the runtime had not quiesced";
+  }
+  bring_up_lifetime_.InvalidateAndWait();
   if (const std::shared_ptr<GroupAssets> pictures = GroupPictures()) {
     pictures->Close(); // its transfers end; it asks the groups, the relays and messaging
   }
