@@ -1,5 +1,6 @@
 #include "messaging/hub/ConversationsHub.h"
 #include "net_binding/AmpChatHistoryTransport.h"
+#include "net_binding/AmpDirectChatTransport.h"
 #include "net_binding/AmpRelayTransport.h"
 #include "net_binding/HubMeshOwner.h"
 #include "messaging/hub/ProfileData.h"
@@ -522,6 +523,97 @@ TEST_F(HubMeshReachTest, AGapEndsByTheWordOfTheDeviceItsSendersCardNames) {
   them.Close();
   HubMeshReattachTest::Close();
   AppRuntime::ReopenAfterTeardown();
+}
+
+/** The app's session as the hub's listener: on the way down the node stops, and goes, before messaging does. */
+struct StopsTheNode final : HubLifecycleListener {
+  StopsTheNode(ConversationsHub& hub, LoopbackMeshOwner& node) : hub(hub), node(node) {}
+  void StopMesh() override {
+    hub.DetachFromMesh();
+    node.Stop();
+  }
+  ConversationsHub& hub;
+  LoopbackMeshOwner& node;
+};
+
+/**
+ * A hub with a control message on its way over a live link to a contact's device, which holds its answer back. The
+ * link, the channel and both nodes are real.
+ */
+class HubSendWaitingTest : public HubMeshReachTest {
+protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(HubMeshReachTest::SetUp());
+    const test::TestAccount bo = test::TestAccount::Make();
+    const std::string& device = bo.device.peer_id;
+    MlDsaKeyPair keys;
+    keys.secret_key = bo.device.signing_secret;
+    keys.public_key = bo.device.signing_public;
+    ASSERT_TRUE(theirs_.Start(std::move(keys)));
+    for (LoopbackMeshOwner* owner : {&mesh_, &theirs_}) {
+      owner->Host()->SetAddressDisclosure(&owner->AddressDisclosure());
+      owner->PublishAudience(mesh::DirectAudience::Everyone);
+    }
+    their_ports_ = MeshPeerPorts(theirs_.Connectivity());
+    server_ = their_ports_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
+    ASSERT_TRUE(server_->Serve([this](pp::amp::PortChannel channel) {
+      (void)channel.session->SetPolicy(AmpDirectChatTransport::InboundPolicy());
+      channel.session->SetFrameHandler([this, own = channel.session](Roe<std::vector<uint8_t>> frame) {
+        ++(frame ? came_ : ended_);
+        return static_cast<bool>(frame); // it stays open, unanswered
+      });
+    }));
+    ASSERT_TRUE(hub_->AttachToMesh());
+    ASSERT_TRUE(profile_->peer_cards->AddAccountCard(bo.DeviceCard(1'000), util::NowUnixMs(), "directory"));
+    ASSERT_TRUE(mesh_.Connectivity().Dial()->RegisterEndpoint(device, theirs_.Host()->AmpListenMultiaddr()));
+    const std::unique_ptr<PeerPorts> ports = MeshPeerPorts(mesh_.Connectivity());
+    ASSERT_TRUE(Until([&] { return ports->Guest()->GetLinkSnapshot(device).has_endpoint; }));
+    ports->Prefetch(device);
+    ASSERT_TRUE(Until([&] { return ports->Guest()->IsConnected(device); }));
+    ThreadMessage control;
+    control.id = util::GenerateUuid();
+    control.text = "call_invite";
+    control.content_type = ChatContentType::System;
+    control.timestamp = util::NowUnixMs();
+    const auto sent = hub_->MeshMessaging().SendControl(bo.account_id, control, /*urgent=*/true);
+    ASSERT_TRUE(sent) << sent.error().message;
+    ASSERT_TRUE(Until([&] { return came_.load() > 0; }));
+    ASSERT_EQ(ended_.load(), 0);
+  }
+
+  static bool Until(const std::function<bool()>& met) {
+    for (int i = 0; i < 2000 && !met(); ++i) {
+      AppRuntime::RunUIAndOwnerTasks();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return met();
+  }
+
+  std::atomic<int> came_{0};
+  std::atomic<int> ended_{0};
+  LoopbackMeshOwner theirs_;
+  std::unique_ptr<PeerPorts> their_ports_;
+  std::shared_ptr<PeerPort> server_;
+};
+
+// The end of the send's channel comes once the hub is gone: it reaches nothing of it.
+TEST_F(HubSendWaitingTest, AChannelThatEndsAfterTheHubIsGoneReachesNothingOfIt) {
+  Close();
+  theirs_.Stop();
+  mesh_.Stop();
+}
+
+// The node stops inside the hub's way down, as the app's session stops it: the send ends while messaging is still
+// there.
+TEST_F(HubSendWaitingTest, ANodeStoppedOnTheWayDownEndsItsSendsBeforeMessagingGoes) {
+  StopsTheNode session(*hub_, mesh_);
+  hub_->SetLifecycleListener(&session);
+  ASSERT_TRUE(AppRuntime::QuiesceForTeardown(std::chrono::seconds(10)));
+  hub_->Shutdown();
+  hub_->SetLifecycleListener(nullptr);
+  AppRuntime::ReopenAfterTeardown();
+  EXPECT_EQ(mesh_.Host(), nullptr);
+  theirs_.Stop();
 }
 
 // A relay of ours is called at its address while the audience is our contacts (PeerReach::Service).

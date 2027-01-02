@@ -124,7 +124,11 @@ class DeliveryOutbox : public Module {
 public:
   /** `direct_chat`: the attached direct-chat transport now (null: none — relay only). */
   explicit DeliveryOutbox(std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat);
-  /** Cancels the control lane's pending retries and waits out one that is running. */
+  /**
+   * Cancels the control lane's pending retries and waits out one that is running, and a link's answer that is running
+   * (LinkAnswer). A send whose answer is still to come ends with no outcome: who reads the outcomes goes with the
+   * outbox.
+   */
   ~DeliveryOutbox();
 
   /** Any thread: the sends on workers read it (the relay set's sender, stable once given). */
@@ -359,6 +363,12 @@ private:
                       std::function<void(const std::vector<std::string>& took)> on_done);
   /** Its end, final: delivered over a link when a device `took` it, else the relay's failure; and who was not reached. */
   void FinishFallback(const UnknownRecipient& send, const std::vector<std::string>& took);
+  /**
+   * What a link's answer runs: `on_done`, and nothing once the outbox is gone (the transport may outlive it). It runs
+   * on the transport's thread, and the destructor waits for one that is running: so it only logs or posts to a worker,
+   * and takes no lock of the outbox's or of its owner's.
+   */
+  std::function<void(DirectSendRoe)> LinkAnswer(std::function<void(DirectSendRoe)> on_done) const;
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
                   const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done);
@@ -408,7 +418,7 @@ private:
   /** By a sequence number of ours: the timer's id is not known until it is scheduled. */
   std::unordered_map<uint64_t, ControlRetry> control_retries_;
   uint64_t next_control_retry_ = 0;
-  /** What the retry timers run binds to it: nothing reaches a destroyed outbox. */
+  /** What the retry timers and the links' answers run binds to it: nothing reaches a destroyed outbox. */
   pp::Lifetime lifetime_;
 };
 

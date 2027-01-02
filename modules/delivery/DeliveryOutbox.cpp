@@ -422,14 +422,15 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     if (ControlAlsoGoesDirect(connected, request.relay_recipient.has_value(), request.critical_lane)) {
       // A live link carries it in milliseconds where the inbox can take tens of seconds; the relay copy still goes (the
       // outcome is its), and the receiver applies whichever lands first.
-      SendPairAsync(chat, request.amp_peer_key, request.envelope,
-                    [this, message_id = request.message_id, peer = request.amp_peer_key](DirectSendRoe direct) {
-                      if (!direct) {
-                        log().info << "control direct copy failed message_id=" << message_id
-                                   << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
-                                   << " (the relay copy stands)";
-                      }
-                    });
+      SendPairAsync(
+          chat, request.amp_peer_key, request.envelope,
+          LinkAnswer([this, message_id = request.message_id, peer = request.amp_peer_key](const DirectSendRoe& direct) {
+            if (!direct) {
+              log().info << "control direct copy failed message_id=" << message_id
+                         << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
+                         << " (the relay copy stands)";
+            }
+          }));
       finish_relay(std::nullopt);
       return;
     }
@@ -521,7 +522,11 @@ void DeliveryOutbox::SendDirect(const std::shared_ptr<IDirectMessageClient>& cha
                                  << " s";
                       return DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered");
                     },
-                    std::move(on_done)));
+                    LinkAnswer(std::move(on_done))));
+}
+
+std::function<void(DirectSendRoe)> DeliveryOutbox::LinkAnswer(std::function<void(DirectSendRoe)> on_done) const {
+  return lifetime_.Bind(std::move(on_done));
 }
 
 template <typename Answer>
