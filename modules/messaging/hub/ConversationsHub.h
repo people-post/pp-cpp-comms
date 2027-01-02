@@ -231,10 +231,10 @@ public:
   /**
    * Stops messaging and frees it, and lets go of the profile's stores and the runtimes' profile part (the session
    * closes them after this). Called once the runtime has quiesced (AppRuntime::QuiesceForTeardown), so no
-   * EnsureMessagingReady is under way on a worker. One that is all the same is given up and waited for before anything
-   * goes, and said in the log as an error: the workers' other steps were not waited for either. That wait is for the
-   * step it is in: reads and writes of the profile's stores (the kept cards' first read among them), and the listener's
-   * own points. None waits for the network.
+   * EnsureMessagingReady is under way on a worker. One that is all the same is waited for before anything goes (given
+   * up at its last look, if it has not passed that: RequestShutdown), and said in the log as an error: the workers'
+   * other steps were not waited for either. What is waited for is reads and writes of the profile's stores (the kept cards'
+   * first read among them) and the listener's own points. None waits for the network.
    */
   void Shutdown();
   /**
@@ -245,17 +245,20 @@ public:
   bool IsInitialized() const { return initialized_; }
 
   /**
-   * Mark app shutdown: a bring-up in flight is given up at its next step. Call before the runtime's quiesce and
-   * Shutdown. The listener hears OnShutdownRequested (what rides the hub unblocks its waits) before the mesh is told to
-   * stop. Any thread. The app asks it of the session.
+   * Mark app shutdown. No bring-up begins after it, and an EnsureMessagingReady in flight is given up if it has not
+   * passed its last look for a close, after the local stack. Call before the runtime's quiesce and Shutdown. The
+   * listener hears OnShutdownRequested (what rides the hub unblocks its waits) before the mesh is told to stop. Any thread. The
+   * app asks it of the session.
    *
    * It frees nothing, and neither does a bring-up it gives up: messaging's objects are built by Initialize and freed by
    * Shutdown alone, once the runtime has quiesced, so a step of theirs on a worker always finds them.
    *
-   *   asked during                                | what is left                                      | freed by
-   *   BuildLocalMessagingStack (unlock)           | Initialize's objects and the router; not ready    | Shutdown
-   *   EnsureMessagingReady, before it is ready    | the same: no timer runs, no mesh was asked for    | Shutdown
-   *   AttachToMesh (the mesh runs)                | messaging ready and attached, as when asked after | Shutdown
+   *   asked during                         | what is left                                            | freed by
+   *   EnsureMessagingReady, before its     | given up: Initialize's objects and the router, not      | Shutdown
+   *     last look, after the local stack   |   ready, no timer runs, no mesh was asked for           |
+   *   EnsureMessagingReady, after it       | ready, with its timers and the mesh asked for, as when  | Shutdown
+   *                                        |   asked after                                           |
+   *   AttachToMesh (the mesh runs)         | ready and attached, as when asked after                 | Shutdown
    *
    * From the moment messaging is ready the request changes nothing of it: it runs until Shutdown.
    */

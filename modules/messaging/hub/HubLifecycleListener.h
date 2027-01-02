@@ -75,7 +75,9 @@ public:
   virtual void StopMesh() {}
   /**
    * The relay-capable stack is ready for an unlock (BuildLocalMessagingStack's thread): the contacts' endpoints go to
-   * delivery (through the orchestrator), and the mesh's admission follows. Do not wait for the network or for another
+   * delivery (through the orchestrator), and the mesh's admission follows. It may come more than once for one messaging
+   * stack, with no OnMessagingDropped between: an unlock that was given up for a close, then the next one. What is
+   * booked here is booked again. Do not wait for the network or for another
    * thread here, nor in StartSessionTimers and BringUpMesh: Shutdown may wait for the unlock these run in.
    */
   virtual void OnLocalStackReady() {}
