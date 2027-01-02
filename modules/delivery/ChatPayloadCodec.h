@@ -35,4 +35,7 @@ public:
   static std::string BuildPayloadJson(const ThreadMessage& message);
 };
 
+/** The message `row` withdraws: a "delete for everyone" of its sender's own message. None for every other row. */
+std::optional<std::string> WithdrawnBy(const ThreadMessage& row);
+
 } // namespace pp::delivery
